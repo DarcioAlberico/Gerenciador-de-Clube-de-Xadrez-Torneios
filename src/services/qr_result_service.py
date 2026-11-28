@@ -15,6 +15,8 @@ from src.services.permissions import requires
 
 # RG2-40: o nome de quem enviou vem do formulário público, sem limite.
 SUBMITTER_MAX_LENGTH = 80
+# RG2-41: a chave que assina os QR, aleatória e por instalação.
+QR_KEY_SETTING = "qr_hmac_key"
 
 
 class QRResultService:
@@ -228,11 +230,14 @@ class QRResultService:
         return False
 
     def _validate_token(self, token: str) -> dict[str, Any]:
-        self._assert_signed_token_shape(token)
+        legacy = self._assert_signed_token_shape(token)
         token_hash = self._token_hash(token)
         token_row = self.db.get_public_token_by_hash(token_hash)
         if not token_row:
             raise AppError("Token de resultado inválido.")
+        if legacy and str(token_row.get("created_at") or "") > self._secret_created_at():
+            # RG2-41: só a súmula impressa antes da chave nova vale com a antiga.
+            raise AppError("Assinatura do token inválida.")
         if token_row.get("status") != "active":
             raise AppError("Token de resultado já utilizado ou cancelado.")
         if str(token_row.get("expires_at") or "") <= self.db.now():
@@ -271,16 +276,28 @@ class QRResultService:
         signature = hmac.new(secret or self._secret(), payload.encode("utf-8"), sha256).hexdigest()[:32]
         return f"{payload}:{signature}"
 
-    def _assert_signed_token_shape(self, token: str) -> None:
+    def _assert_signed_token_shape(self, token: str) -> bool:
+        """Confere a assinatura; True quando ela é da chave antiga (súmula de antes do RG2-41)."""
         parts = token.split(":")
         if len(parts) != 5:
             raise AppError("Token de resultado inválido.")
-        payload = ":".join(parts[:4])
-        expected = hmac.new(self._secret(), payload.encode("utf-8"), sha256).hexdigest()[:32]
-        if not hmac.compare_digest(expected, parts[4]):
-            raise AppError("Assinatura do token inválida.")
+        payload = ":".join(parts[:4]).encode("utf-8")
+        if hmac.compare_digest(hmac.new(self._secret(), payload, sha256).hexdigest()[:32], parts[4]):
+            return False
+        if hmac.compare_digest(hmac.new(self._legacy_secret(), payload, sha256).hexdigest()[:32], parts[4]):
+            return True
+        raise AppError("Assinatura do token inválida.")
 
     def _secret(self) -> bytes:
+        """32 bytes aleatórios criados uma vez por instalação, guardados pela DPAPI (RG2-41)."""
+        valor, _criado_em = self.db.ensure_secret_setting(QR_KEY_SETTING, lambda: secrets.token_hex(32))
+        return bytes.fromhex(valor)
+
+    def _secret_created_at(self) -> str:
+        return self.db.ensure_secret_setting(QR_KEY_SETTING, lambda: secrets.token_hex(32))[1]
+
+    def _legacy_secret(self) -> bytes:
+        """A chave de antes do RG2-41 (nome do operador + caminho): só lê súmula já impressa."""
         settings = self.db.get_app_settings()
         seed = str(settings.get("operator_name") or "albericus") + str(self.db.db_path)
         return sha256(seed.encode("utf-8")).digest()
