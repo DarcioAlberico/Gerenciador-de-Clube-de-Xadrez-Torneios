@@ -13,6 +13,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from src.services.federation_exporters.trf25 import TRF25Exporter
+from src.services.federation_exporters.trf25_records import record_240
 from src.services.integration_service import IntegrationService
 from src.services.rating.history import rating_history_lines
 
@@ -90,6 +92,57 @@ class HistoricoDeRatingTest(unittest.TestCase):
                 fonte = (raiz / tela).read_text(encoding="utf-8")
                 self.assertIn("rating_history_lines(", fonte)
                 self.assertNotIn("Torneio removido", fonte)
+
+
+class ByeSolicitado240Test(unittest.TestCase):
+    """``_requested_bye_records_240`` × ``_requested_team_bye_records_240`` (0,91)."""
+
+    # Rodada 1: dois F, um H, um U (alocado, fica fora), uma mesa jogada e um F
+    # de quem não tem rank (fica fora). Rodada 2: um Z e um código estranho.
+    RODADA_1 = [
+        {"is_bye": 1, "result": "F", "white": 30},
+        {"is_bye": 1, "result": "f", "white": 10},
+        {"is_bye": 1, "result": "H", "white": 20},
+        {"is_bye": 1, "result": "U", "white": 40},
+        {"is_bye": 0, "result": "F", "white": 50},
+        {"is_bye": 1, "result": "F", "white": 99},
+    ]
+    RODADA_2 = [
+        {"is_bye": 1, "result": " z ", "white": 10},
+        {"is_bye": 1, "result": "X", "white": 20},
+    ]
+    RANK = {10: 1, 20: 2, 30: 3, 40: 4, 50: 5}
+    #: (tipo, rodada, ranks): por rodada, na ordem F, H, Z, ranks crescentes.
+    ESPERADO = [("F", 1, [1, 3]), ("H", 1, [2]), ("Z", 2, [1])]
+
+    def _exportador(self, banco: object) -> TRF25Exporter:
+        return TRF25Exporter(mock.Mock(db=banco))
+
+    def _conferir(self, linhas: list[str]) -> None:
+        self.assertEqual([record_240(tipo, rodada, ranks) for tipo, rodada, ranks in self.ESPERADO], linhas)
+
+    def test_individual(self) -> None:
+        def mesas(rodada: list[dict]) -> list[dict]:
+            return [{"is_bye": m["is_bye"], "result": m["result"], "white_player_id": m["white"]} for m in rodada]
+
+        # Fora de ordem de propósito: o registro sai por rodada crescente.
+        por_rodada = {2: mesas(self.RODADA_2), 1: mesas(self.RODADA_1)}
+        linhas = self._exportador(mock.Mock())._requested_bye_records_240(por_rodada, self.RANK)
+        self._conferir(linhas)
+
+    def test_equipes(self) -> None:
+        def confrontos(rodada: list[dict]) -> list[dict]:
+            return [{"is_bye": m["is_bye"], "result": m["result"], "white_team_id": m["white"]} for m in rodada]
+
+        banco = mock.Mock()
+        banco.list_team_matches_for_round.side_effect = {
+            101: confrontos(self.RODADA_1),
+            102: confrontos(self.RODADA_2),
+        }.__getitem__
+        rodadas = [{"id": 102, "number": "2"}, {"id": 101, "number": 1}]
+        linhas = self._exportador(banco)._requested_team_bye_records_240(rodadas, self.RANK)
+        self._conferir(linhas)
+        self.assertEqual([mock.call(101), mock.call(102)], banco.list_team_matches_for_round.call_args_list)
 
 
 if __name__ == "__main__":
