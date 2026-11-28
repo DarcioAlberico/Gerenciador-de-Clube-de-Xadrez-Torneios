@@ -76,7 +76,11 @@ class InstanciaUnicaTest(unittest.TestCase):
         trava.release()
         outra = InstanceLock(self.banco)
         outra.acquire()
-        outra.release()
+        try:
+            with self.assertRaises(InstanceLockedError, msg="depois de pegar de novo, a trava vale"):
+                InstanceLock(self.banco).acquire()
+        finally:
+            outra.release()
 
 
 class AberturaDaJanelaTest(unittest.TestCase):
