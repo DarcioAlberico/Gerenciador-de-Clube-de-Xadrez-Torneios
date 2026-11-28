@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import secrets
+import sqlite3
 from datetime import datetime, timedelta
 from hashlib import sha256
 from typing import Any
@@ -129,15 +130,20 @@ class QRResultService:
             raise AppError("Mesa já possui resultado registrado no desktop.")
         if self._has_pending_submission(token_row):
             raise AppError("Já existe envio pendente para esta mesa.")
-        submission_id = self.db.create_result_submission(
-            tournament_id=int(token_row["tournament_id"]),
-            round_id=int(token_row["round_id"]),
-            pairing_id=int(token_row["pairing_id"]),
-            token_id=int(token_row["id"]),
-            board_number=int(token_row.get("board_number") or pairing.get("board_number") or 0),
-            submitted_result=result,
-            submitter=submitter,
-        )
+        try:
+            submission_id = self.db.create_result_submission(
+                tournament_id=int(token_row["tournament_id"]),
+                round_id=int(token_row["round_id"]),
+                pairing_id=int(token_row["pairing_id"]),
+                token_id=int(token_row["id"]),
+                board_number=int(token_row.get("board_number") or pairing.get("board_number") or 0),
+                submitted_result=result,
+                submitter=submitter,
+            )
+        except sqlite3.IntegrityError as exc:
+            # RG2-40: o índice UNIQUE barra o segundo pendente da mesma mesa
+            # (outro processo, outra conexão) — a mesma mensagem da conferência.
+            raise AppError("Já existe envio pendente para esta mesa.") from exc
         self.db.create_audit_event(
             action="result_submitted",
             tournament_id=int(token_row["tournament_id"]),

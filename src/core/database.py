@@ -466,7 +466,7 @@ class Database(
     RefereesMixin,
     UiPrefsMixin,
 ):
-    SCHEMA_VERSION = 62
+    SCHEMA_VERSION = 63
 
     def __init__(
         self,
