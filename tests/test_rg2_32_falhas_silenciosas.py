@@ -16,6 +16,7 @@ from unittest import mock
 
 from src.services import access_export
 from src.services.constants import AppError
+from src.services.pairing.tiebreak_criteria import read_player_tiebreak_sequence, read_team_tiebreak_sequence
 from tests.support.core_service_base import CoreServiceTestCase
 
 
@@ -95,6 +96,46 @@ class AccdbParcialTest(unittest.TestCase):
         with mock.patch.object(access_export, "access_driver_available", return_value=False):
             self.assertFalse(access_export.write_accdb({}, self.destino))
         self.assertFalse(self.destino.exists())
+
+
+class SequenciaDeDesempateTest(CoreServiceTestCase):
+    """Sequência gravada corrompida, ou com código desconhecido, virava o padrão calada."""
+
+    def test_json_corrompido_devolve_o_descarte(self) -> None:
+        leitura = read_player_tiebreak_sequence('["buchholz", ')
+        self.assertEqual([], leitura.sequence)
+        self.assertEqual(1, len(leitura.discards))
+        self.assertIn("ilegível", leitura.discards[0])
+
+    def test_codigo_desconhecido_e_repetido_sao_nomeados(self) -> None:
+        leitura = read_player_tiebreak_sequence(["buchholz", "xyz", "buchholz", 7])
+        self.assertEqual(["buchholz"], [item["code"] for item in leitura.sequence])
+        texto = " | ".join(leitura.discards)
+        self.assertIn("xyz", texto)
+        self.assertIn("repetido", texto)
+        self.assertEqual(3, len(leitura.discards))
+
+    def test_pontos_tirados_de_proposito_nao_sao_descarte(self) -> None:
+        self.assertEqual([], read_player_tiebreak_sequence(["points", "buchholz"]).discards)
+        self.assertEqual([], read_team_tiebreak_sequence(["match_points"]).discards)
+        self.assertEqual([], read_player_tiebreak_sequence("").discards)
+
+    def test_classificacao_avisa_e_audita_uma_vez(self) -> None:
+        self._create_players(4)
+        self.db.save_tournament_settings(self.tournament_id, {"tiebreak_sequence": '["buchholz", "xyz"]'})
+        with self.assertLogs("src.services.pairing_service", level="WARNING") as logs:
+            self.service.standings(self.tournament_id)
+            self.service.standings(self.tournament_id)
+        self.assertIn("xyz", " ".join(logs.output))
+        eventos = self.db.list_audit_events(self.tournament_id, action="tiebreak_sequence_discarded")
+        self.assertEqual(1, len(eventos), "uma vez por sequência gravada, não a cada classificação")
+        self.assertIn("xyz", str(eventos[0]))
+
+    def test_classificacao_de_equipes_tambem_avisa(self) -> None:
+        self.db.save_tournament_settings(self.tournament_id, {"team_tiebreak_sequence": "{quebrado"})
+        with self.assertLogs("src.services.pairing_service", level="WARNING"):
+            self.service.team_standings(self.tournament_id)
+        self.assertTrue(self.db.list_audit_events(self.tournament_id, action="tiebreak_sequence_discarded"))
 
 
 if __name__ == "__main__":

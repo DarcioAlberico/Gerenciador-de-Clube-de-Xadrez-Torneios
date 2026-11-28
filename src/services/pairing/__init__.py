@@ -164,6 +164,8 @@ from src.services.pairing.tiebreak_criteria import (
     normalize_criterion_params,
     parse_player_tiebreak_sequence,
     parse_team_tiebreak_sequence,
+    read_player_tiebreak_sequence,
+    read_team_tiebreak_sequence,
     serialize_tiebreak_sequence,
 )
 from src.services.pairing.tiebreaks import (
@@ -207,6 +209,8 @@ __all__ = [
     "ColorPreference",
     "parse_player_tiebreak_sequence",
     "parse_team_tiebreak_sequence",
+    "read_player_tiebreak_sequence",
+    "read_team_tiebreak_sequence",
     "player_tiebreak_value",
     "serialize_tiebreak_sequence",
     "acceleration_bonus",
