@@ -32,6 +32,43 @@ logger = logging.getLogger(__name__)
 
 
 
+def _time_control_number(texto: str, campo: str, *, obrigatorio: bool = False) -> str:
+    valor = str(texto or "").strip()
+    if not valor:
+        if obrigatorio:
+            raise AppError(f"Informe {campo}.")
+        return "0"
+    if not valor.isdigit():
+        raise AppError(f"{campo[0].upper()}{campo[1:]} precisa ser um número inteiro de minutos ou segundos: “{valor}”.")
+    return str(int(valor))
+
+
+def compose_time_control(
+    base: str,
+    increment: str,
+    *,
+    multiple: bool = False,
+    moves_1: str = "",
+    time_2: str = "",
+) -> str:
+    """O texto do ritmo montado pelo construtor ("90 min / 40 lances + 30 min + 30 s").
+
+    Recusa com ``AppError`` o campo que não é inteiro não negativo — antes,
+    "abc" virava "abc min" no ritmo do torneio (RG2-32).
+    """
+    minutos = _time_control_number(base, "o tempo base", obrigatorio=True)
+    incremento = _time_control_number(increment, "o incremento")
+    if multiple:
+        lances = _time_control_number(moves_1, "os lances do 1º período", obrigatorio=True)
+        segundo = _time_control_number(time_2, "o tempo do 2º período", obrigatorio=True)
+        texto = f"{minutos} min / {lances} lances + {segundo} min"
+    else:
+        texto = f"{minutos} min"
+    if incremento != "0":
+        texto += f" + {incremento} s"
+    return texto
+
+
 class TournamentOtherPagesMixin:
     def show_tournament_dashboard(self) -> None:
         if not self._require_tournament():
@@ -898,22 +935,19 @@ class TournamentOtherPagesMixin:
 
         def save() -> None:
             try:
-                base = base_time.get().strip() or "0"
-                inc = inc_time.get().strip() or "0"
-                if adv_var.get():
-                    m1 = moves_period_1.get().strip() or "0"
-                    t2 = time_period_2.get().strip() or "0"
-                    out = f"{base} min / {m1} lances + {t2} min"
-                    if inc != "0":
-                        out += f" + {inc} s"
-                else:
-                    out = f"{base} min"
-                    if inc != "0":
-                        out += f" + {inc} s"
-                result[0] = out
-                dialog.close()
-            except Exception:
-                logger.debug("Ritmo de jogo nao confirmado", exc_info=True)
+                result[0] = compose_time_control(
+                    base_time.get(),
+                    inc_time.get(),
+                    multiple=bool(adv_var.get()),
+                    moves_1=moves_period_1.get(),
+                    time_2=time_period_2.get(),
+                )
+            except AppError as exc:
+                # RG2-32: antes, `except Exception: logger.debug` — o Confirmar
+                # não fazia nada e não dizia por quê.
+                self._show_error(exc)
+                return
+            dialog.close()
 
         actions_bar(dialog, row=6, primary=("Confirmar", save), close_text="Cancelar")
 
