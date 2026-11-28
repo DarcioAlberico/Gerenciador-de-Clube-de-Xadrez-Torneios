@@ -158,6 +158,14 @@ class MudancaEstruturalTest(CoreServiceTestCase):
         self._com_rodada()
         atual = self.db.get_tournament_settings(self.tournament_id)
         self._perfil(initial_order=atual["initial_order"])
+        depois = self.db.get_tournament_settings(self.tournament_id)
+        self.assertEqual(atual["initial_order"], depois["initial_order"])
+        eventos = [
+            evento
+            for evento in self.db.list_audit_events(tournament_id=self.tournament_id)
+            if evento["action"] == "tournament_structural_change"
+        ]
+        self.assertEqual([], eventos)
 
     def test_desempates_tambem_sao_estruturais(self) -> None:
         self._com_rodada()

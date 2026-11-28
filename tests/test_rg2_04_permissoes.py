@@ -168,6 +168,8 @@ class ArbitroTest(_ComPapel):
     def test_arbitro_lanca_resultado(self) -> None:
         self._como("arbiter")
         self.service.update_result(self.tournament_id, int(self.mesa["id"]), "1-0")
+        mesas = self.db.get_pairings_for_round(int(self.rodada["id"]))
+        self.assertEqual("1-0", next(m for m in mesas if m["id"] == self.mesa["id"])["result"])
 
     def test_arbitro_lanca_ajuste_com_auditoria_junto(self) -> None:
         self._como("arbiter")
