@@ -343,7 +343,7 @@ class CorrectionDialog(Dialog):
             alvo = self.reason_entry if self.context.needs_reason else self
             getattr(alvo, "_entry", alvo).focus_set()
         except Exception:
-            pass  # diálogo fechado antes do foco
+            pass  # silencioso: diálogo fechado antes do foco (nada a tratar)
 
     def refuse(self, message: str, suggestion: str = "") -> None:
         """Recusa dentro do diálogo, em faixa fixa (RGS-26). Nada é apagado."""
@@ -351,7 +351,7 @@ class CorrectionDialog(Dialog):
             try:
                 self.banner.destroy()
             except Exception:
-                pass  # a faixa já foi destruída junto com o diálogo
+                pass  # silencioso: a faixa já foi destruída junto com o diálogo (nada a tratar)
         self.banner = rule_banner(
             self.banner_slot,
             message,

@@ -135,7 +135,7 @@ class _ModalDialog(ctk.CTkToplevel):
         try:
             self.transient(parent.winfo_toplevel())
         except Exception:
-            pass  # pai sem janela de topo (já fechado): o diálogo fica solto
+            pass  # silencioso: pai sem janela de topo, já fechado (o diálogo fica solto)
         self.grab_set()
         focus_button = (safe_button or main_button) if danger else main_button
         if focus_button is not None:
@@ -147,14 +147,14 @@ class _ModalDialog(ctk.CTkToplevel):
         try:
             self.grab_release()
         except Exception:
-            pass  # o diálogo já foi destruído; não há grab a soltar
+            pass  # silencioso: o diálogo já foi destruído; não há grab a soltar (nada a tratar)
         self.destroy()
         # devolve o grab ao modal pai, se havia um
         if self._previous_grab is not None:
             try:
                 self._previous_grab.grab_set()
             except Exception:
-                pass  # a janela que tinha o grab já fechou
+                pass  # silencioso: a janela que tinha o grab já fechou (nada a tratar)
 
     def _center_over(self, parent: Any) -> None:
         self.update_idletasks()
@@ -330,7 +330,7 @@ class _ReportDialog(ctk.CTkToplevel):
         try:
             self.transient(parent.winfo_toplevel())
         except Exception:
-            pass  # pai sem janela de topo (já fechado): o diálogo fica solto
+            pass  # silencioso: pai sem janela de topo, já fechado (o diálogo fica solto)
         self.grab_set()
         self._body = body
 
@@ -339,20 +339,20 @@ class _ReportDialog(ctk.CTkToplevel):
             self.clipboard_clear()
             self.clipboard_append(self._body)
             self.copy_button.configure(text=t("dialog.copied"))
-        except Exception:  # pragma: no cover - area de transferencia indisponivel
+        except Exception:  # pragma: no cover — silencioso: área de transferência indisponível (o texto continua visível para copiar à mão)
             pass
 
     def _close(self) -> None:
         try:
             self.grab_release()
         except Exception:
-            pass  # o diálogo já foi destruído; não há grab a soltar
+            pass  # silencioso: o diálogo já foi destruído; não há grab a soltar (nada a tratar)
         self.destroy()
         if self._previous_grab is not None:
             try:
                 self._previous_grab.grab_set()
             except Exception:
-                pass  # a janela que tinha o grab já fechou
+                pass  # silencioso: a janela que tinha o grab já fechou (nada a tratar)
 
     def _center_over(self, parent: Any) -> None:
         self.update_idletasks()
@@ -439,7 +439,7 @@ class Dialog(ctk.CTkToplevel):
         try:
             self.transient(parent.winfo_toplevel())
         except Exception:
-            pass  # pai sem janela de topo (já fechado): o diálogo fica solto
+            pass  # silencioso: pai sem janela de topo, já fechado (o diálogo fica solto)
         self.grab_set()
 
     def close(self) -> None:
@@ -452,13 +452,13 @@ class Dialog(ctk.CTkToplevel):
         try:
             self.grab_release()
         except Exception:
-            pass  # o diálogo já foi destruído; não há grab a soltar
+            pass  # silencioso: o diálogo já foi destruído; não há grab a soltar (nada a tratar)
         self.destroy()
         if self._previous_grab is not None:
             try:
                 self._previous_grab.grab_set()
             except Exception:
-                pass  # a janela que tinha o grab já fechou
+                pass  # silencioso: a janela que tinha o grab já fechou (nada a tratar)
 
     def _center_over(self, parent: Any, pedido: tuple[int, int]) -> None:
         self.update_idletasks()
@@ -472,7 +472,7 @@ class Dialog(ctk.CTkToplevel):
                 owner.winfo_width(),
                 owner.winfo_height(),
             )
-        except Exception:
+        except Exception:  # silencioso: dono já fechado ou sem tamanho (o diálogo abre na posição padrão do sistema)
             return
         x, y = centered_position(tamanho, owner=dono, screen=_screen_size(self))
         # Só a posição: reescrever o tamanho aqui o passaria pela escala de novo.
@@ -523,7 +523,7 @@ def actions_bar(
     if primary is not None and danger is None:
         try:
             dialog.bind("<Return>", lambda _e: primary[1]())
-        except Exception:  # pragma: no cover - dialogo sem bind
+        except Exception:  # pragma: no cover — silencioso: diálogo sem bind de teclado (o botão continua funcionando com o mouse)
             pass
     return barra
 

@@ -206,5 +206,5 @@ def submission_message(blockers: Sequence[str]) -> str:
 def _int(text: str) -> int:
     try:
         return int(str(text).strip() or 0)
-    except ValueError:
+    except ValueError:  # silencioso: campo ilegível do TRF vale 0, vazio (a checagem do arquivo aponta o vazio)
         return 0

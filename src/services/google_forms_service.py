@@ -80,7 +80,7 @@ class GoogleFormsService:
             import google.oauth2.credentials  # noqa: F401
             import google_auth_oauthlib.flow  # noqa: F401
             import googleapiclient.discovery  # noqa: F401
-        except ImportError:
+        except ImportError:  # silencioso: bibliotecas do Google ausentes (a tela oferece o formulário por script)
             return False
         return True
 

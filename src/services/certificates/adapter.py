@@ -29,7 +29,7 @@ def _position(recipient: Mapping[str, Any], certificate_type: str) -> int:
     raw = recipient.get("category_position") if certificate_type == "category_award" else recipient.get("position")
     try:
         return int(raw or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # silencioso: posição ilegível vale 0, sem posição (o modelo do diploma omite a posição)
         return 0
 
 

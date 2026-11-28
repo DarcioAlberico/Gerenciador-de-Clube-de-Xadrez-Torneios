@@ -81,7 +81,7 @@ def rating_category(rating: Any) -> str:
     """Categoria de rating no conjunto padrão (compatibilidade)."""
     try:
         value = int(rating or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # silencioso: rating ilegível não cai em faixa de rating (o cadastro do jogador já recusa o número)
         return ""
     return category_of_kind(
         default_categories(), RATING, player={}, reference_year=date.today().year, rating=value

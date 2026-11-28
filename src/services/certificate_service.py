@@ -1244,7 +1244,7 @@ class CertificateService:
     def _ordinal_label(value: Any) -> str:
         try:
             number = int(value or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError):  # silencioso: posição ilegível fica sem ordinal (o texto do diploma sai sem a posição)
             return ""
         return f"{number}o" if number else ""
 

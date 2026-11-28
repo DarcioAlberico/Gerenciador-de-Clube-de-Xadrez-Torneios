@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def result_submission_issue(submission: dict[str, Any]) -> dict[str, Any]:
@@ -132,6 +135,14 @@ def issue_matches_round(issue: dict[str, Any], round_id: int) -> bool:
     try:
         return int(raw_round_id) == int(round_id)
     except (TypeError, ValueError):
+        # Rodada ilegível: a pendência segue bloqueando todas (o lado seguro),
+        # mas fica no log de onde veio o bloqueio (RG2-32).
+        logger.warning(
+            "Pendencia %s/%s com round_id ilegivel (%r): vale para todas as rodadas.",
+            issue.get("source") or "",
+            issue.get("kind") or "",
+            raw_round_id,
+        )
         return True
 
 

@@ -192,7 +192,7 @@ class PendingTablesSection:
         for sequencia in ("<Button-3>", "<Shift-F10>", "<App>", "<Control-e>", "<Control-E>"):
             try:
                 tabela.bind(sequencia, self.correct_selected)
-            except Exception:  # tecla que esta plataforma não conhece (<App>)
+            except Exception:  # silencioso: tecla que esta plataforma não conhece, ex.: <App> (o menu abre pelo mouse)
                 pass
         for tecla, resultado in RESULT_SHORTCUTS.items():
             tabela.bind(

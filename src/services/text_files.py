@@ -27,7 +27,7 @@ def decode_text(data: bytes, label: str) -> str:
     for encoding in ENCODINGS:
         try:
             return data.decode(encoding)
-        except UnicodeDecodeError:
+        except UnicodeDecodeError:  # silencioso: tenta a codificação seguinte (sem nenhuma, decode_text levanta AppError)
             continue
     raise AppError(
         f"{label}: o texto não está em UTF-8 nem em Windows-1252 (ANSI). "

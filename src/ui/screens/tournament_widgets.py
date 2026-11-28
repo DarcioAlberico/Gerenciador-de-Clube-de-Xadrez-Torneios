@@ -69,7 +69,7 @@ class TiebreakSequenceEditor(ctk.CTkFrame):
         for (code, key), widget in list(self._param_widgets.items()):
             try:
                 bruto = widget.get()
-            except Exception:  # pragma: no cover - widget destruido
+            except Exception:  # pragma: no cover — silencioso: widget destruído não tem valor (o campo fica fora do que é lido)
                 continue
             valores = self._params.setdefault(code, {})
             valores[key] = self._choice_value(code, key, bruto)

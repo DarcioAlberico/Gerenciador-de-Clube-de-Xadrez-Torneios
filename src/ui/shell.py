@@ -128,7 +128,7 @@ class AppShell:
         try:
             palette.grab_set()
         except Exception:
-            pass  # a paleta ainda não é visível: o grab falha e ela segue sem modal
+            pass  # silencioso: a paleta ainda não é visível: o grab falha (ela segue sem modal)
 
         # Centraliza próximo ao topo da janela principal
         self.update_idletasks()
@@ -151,7 +151,7 @@ class AppShell:
             try:
                 palette.grab_release()
             except Exception:
-                pass  # a paleta já foi destruída; não há grab a soltar
+                pass  # silencioso: a paleta já foi destruída; não há grab a soltar (nada a tratar)
             palette.destroy()
 
         def execute(index: int) -> None:
@@ -285,7 +285,7 @@ class AppShell:
             if ts.date() == today:
                 return f"hoje {ts.strftime('%H:%M')}"
             return ts.strftime("%d/%m %H:%M")
-        except Exception:
+        except Exception:  # silencioso: pasta de backup ilegível (a barra de status mostra o último backup em branco)
             return ""
 
     def _refresh_statusbar(self) -> None:
@@ -382,7 +382,7 @@ class AppShell:
             try:
                 anterior.frame.destroy()
             except Exception:
-                pass  # a tela anterior já foi destruída
+                pass  # silencioso: a tela anterior já foi destruída (nada a tratar)
         # A janela e reconstruida na troca de tema: os inscritos antigos apontam
         # para widgets mortos e precisam sair antes de a nova barra assinar.
         self.navigator.clear_subscribers()
@@ -452,7 +452,7 @@ class AppShell:
             try:
                 self.after_cancel(self._arbitration_refresh_job)
             except Exception:
-                pass  # o job já rodou ou foi cancelado; nada a cancelar
+                pass  # silencioso: o job já rodou ou foi cancelado; nada a cancelar (nada a tratar)
             self._arbitration_refresh_job = None
         # Anota o show_* que disparou esta limpeza, para o F5 saber o que
         # recarregar. Fica aqui (e não só no Navigator.go) porque muita tela e

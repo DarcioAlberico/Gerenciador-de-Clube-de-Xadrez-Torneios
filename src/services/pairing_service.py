@@ -50,8 +50,8 @@ from src.services.pairing import (
     issue_metrics as _issue_metrics,
     knockout_pairings as _knockout_pairings,
     pairing_input_snapshot as _pairing_input_snapshot,
-    parse_player_tiebreak_sequence as _parse_player_tiebreak_sequence,
-    parse_team_tiebreak_sequence as _parse_team_tiebreak_sequence,
+    read_player_tiebreak_sequence as _read_player_tiebreak_sequence,
+    read_team_tiebreak_sequence as _read_team_tiebreak_sequence,
     plan_pairing_player_swap as _plan_pairing_player_swap,
     plan_team_board_player_swap as _plan_team_board_player_swap,
     played_pairs as _played_pairs,
@@ -254,7 +254,7 @@ def _json_or_empty(raw: Any) -> dict[str, Any]:
     """``before_json``/``after_json`` de um evento como dicionario (vazio se nao for)."""
     try:
         valor = json.loads(raw) if raw else {}
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # silencioso: JSON do evento ilegível vira vazio (quem lê trata o evento como sem dados)
         return {}
     return valor if isinstance(valor, dict) else {}
 
@@ -572,7 +572,7 @@ class PairingService:
         try:
             started = datetime.strptime(started_at, "%Y-%m-%d %H:%M:%S")
             ended = datetime.strptime(ended_at, "%Y-%m-%d %H:%M:%S")
-        except ValueError:
+        except ValueError:  # silencioso: horário ilegível não tem duração (o painel mostra a rodada sem tempo)
             return 0
         return max(0, int((ended - started).total_seconds()))
 
@@ -4372,7 +4372,7 @@ class PairingService:
             )
             adjustment_rows = _adjustments_up_to_round(adjustment_rows, int(up_to_round))
         settings = self.db.get_tournament_settings(tournament_id) or {}
-        sequence = _parse_player_tiebreak_sequence(settings.get("tiebreak_sequence"))
+        sequence = self._tiebreak_sequence(tournament_id, settings, "tiebreak_sequence", _read_player_tiebreak_sequence)
         gacrux_tiebreaks = self._gacrux_player_tiebreaks(
             tournament_id, tournament, settings, sequence, players, closed_pairings,
             honor_strict=honor_strict, current_round=up_to_round,
@@ -4845,6 +4845,49 @@ class PairingService:
         """Classificacao de EQUIPES para publicar. Ver `standings` (TBK-02)."""
         return self._team_standings(tournament_id, honor_strict=True)
 
+    def _tiebreak_sequence(
+        self,
+        tournament_id: int,
+        settings: dict[str, Any],
+        key: str,
+        reader: Callable[[Any], Any],
+    ) -> list[dict[str, Any]]:
+        """A sequência gravada do torneio, avisando o que dela foi descartado (RG2-32).
+
+        Antes, sequência ilegível ou código desconhecido viravam o padrão calados:
+        a classificação saía por outro critério e ninguém sabia. Agora cada
+        classificação loga o aviso, e o descarte entra na auditoria **uma vez por
+        valor gravado** — a classificação é recalculada a toda hora e não pode
+        encher a trilha.
+        """
+        raw = settings.get(key)
+        reading = reader(raw)
+        if reading.discards:
+            logger.warning(
+                "Torneio %s: desempates descartados de %s: %s",
+                tournament_id,
+                key,
+                "; ".join(reading.discards),
+            )
+            self._audit_tiebreak_discards(tournament_id, key, raw, reading.discards)
+        return list(reading.sequence)
+
+    def _audit_tiebreak_discards(self, tournament_id: int, key: str, raw: Any, discards: list[str]) -> None:
+        gravado = str(raw)
+        for evento in self.db.list_audit_events(tournament_id, action="tiebreak_sequence_discarded", limit=50):
+            metadata = json.loads(evento.get("metadata_json") or "{}")
+            if metadata.get("setting") == key and metadata.get("stored") == gravado:
+                return
+        self.db.create_audit_event(
+            action="tiebreak_sequence_discarded",
+            tournament_id=int(tournament_id),
+            entity_type="tournament",
+            entity_id=int(tournament_id),
+            reason="Desempates gravados que o programa não lê; a classificação usa o que sobrou (ou o padrão).",
+            after={"discards": list(discards)},
+            metadata={"setting": key, "stored": gravado},
+        )
+
     def _team_standings(
         self,
         tournament_id: int,
@@ -4883,7 +4926,9 @@ class PairingService:
             ]
             # E6: o retrato da rodada N não traz a equipe inscrita depois dela.
             teams = _teams_as_of_round(teams, closed_matches, int(up_to_round))
-        sequence = _parse_team_tiebreak_sequence(settings.get("team_tiebreak_sequence"))
+        sequence = self._tiebreak_sequence(
+            tournament_id, settings, "team_tiebreak_sequence", _read_team_tiebreak_sequence
+        )
         gacrux_tiebreaks = self._gacrux_team_tiebreaks(
             tournament_id, tournament, settings, sequence, teams, closed_matches,
             honor_strict=honor_strict, current_round=up_to_round,

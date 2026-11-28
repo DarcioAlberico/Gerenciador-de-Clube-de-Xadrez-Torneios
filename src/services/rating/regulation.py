@@ -57,7 +57,7 @@ class RatingRegulation:
                 continue
             try:
                 changes[field_name] = int(str(raw).strip())
-            except (TypeError, ValueError):
+            except (TypeError, ValueError):  # silencioso: ajuste ilegível do regulamento fica no valor oficial (vale o número do regulamento)
                 continue
         if not changes:
             return self

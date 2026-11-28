@@ -59,7 +59,7 @@ def _numeric(value: str) -> float | None:
     for candidato in (texto, texto.replace(",", ".")):
         try:
             return float(candidato)
-        except ValueError:
+        except ValueError:  # silencioso: tenta a forma com vírgula (sem nenhuma, _numeric devolve None e a ordenação é por texto)
             continue
     return None
 
@@ -81,7 +81,7 @@ class ThemedTreeview(ttk.Treeview):
         try:
             self.tag_configure(_ZEBRA_ODD, background=pick(THEME_TREE_ODD))
             self.tag_configure(_ZEBRA_EVEN, background=pick(THEME_TREE_EVEN))
-        except TclError:  # pragma: no cover - widget ja destruido durante a troca
+        except TclError:  # pragma: no cover — silencioso: widget já destruído durante a troca de tema (nada a tratar)
             pass
 
     def _on_appearance_change(self, _mode: str) -> None:
@@ -93,7 +93,7 @@ class ThemedTreeview(ttk.Treeview):
         off_theme_change(self._apply_zebra_colors)
         try:
             ctk.AppearanceModeTracker.remove(self._on_appearance_change)
-        except Exception:  # pragma: no cover - tracker sem o callback
+        except Exception:  # pragma: no cover — silencioso: o tracker já não tem o callback (nada a tratar)
             pass
 
     # ------------------------------------------------------- linhas e zebra

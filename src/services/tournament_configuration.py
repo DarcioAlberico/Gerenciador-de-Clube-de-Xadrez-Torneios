@@ -67,7 +67,7 @@ def agenda_perdida(agenda: Sequence[Mapping[str, Any]], total_rodadas: int) -> l
     for item in agenda:
         try:
             numero = int(item.get("round_number") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError):  # silencioso: rodada ilegível da agenda não conta como perdida (a validação da agenda recusa com a mensagem certa)
             continue
         if numero > int(total_rodadas) and (
             str(item.get("date", "")).strip() or str(item.get("time", "")).strip()

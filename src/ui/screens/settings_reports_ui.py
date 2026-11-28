@@ -479,6 +479,9 @@ class SettingsReportsMixin:
                                 "\n\n(.accdb real indisponível: instale o driver Microsoft Access "
                                 "para gerar o banco nativo; o pacote CSV já é importável.)"
                             )
+                        avisos = result.get("warnings") or []
+                        if avisos:
+                            message += "\n\nAtenção:\n" + "\n".join(f"• {aviso}" for aviso in avisos)
                         self._show_info(message)
 
                     self._run_background(

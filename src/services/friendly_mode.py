@@ -94,7 +94,7 @@ def played_as_friendly(db: Any, tournament_id: int) -> bool:
     for event in db.list_audit_events(int(tournament_id), action="free_mode_changed", limit=5000):
         try:
             metadata = json.loads(str(event.get("metadata_json") or "") or "{}")
-        except ValueError:  # metadado ilegível não prova que houve rodada amistosa
+        except ValueError:  # silencioso: metadado ilegível não prova que houve rodada amistosa (o evento é ignorado na contagem)
             continue
         if isinstance(metadata, dict) and int(metadata.get("rounds_generated") or 0) > 0:
             return True

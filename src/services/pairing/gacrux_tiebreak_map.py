@@ -241,7 +241,7 @@ def parse_competitors(
     for competitor in competitors:
         try:
             cid = int(competitor.get("cid"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError):  # silencioso: competidor sem cid na saída do Gacrux (response_problems aponta quem faltou)
             continue
         raw_scores = competitor.get("tiebreakScore") or []
         scores: dict[str, float] = {}

@@ -53,7 +53,7 @@ class Tooltip:
             try:
                 self.widget.after_cancel(self._after_id)
             except Exception:
-                pass  # o atraso já disparou ou o widget morreu
+                pass  # silencioso: o atraso já disparou ou o widget morreu (nada a tratar)
             self._after_id = None
 
     def _show(self) -> None:
@@ -62,7 +62,7 @@ class Tooltip:
         try:
             x = self.widget.winfo_rootx() + 12
             y = self.widget.winfo_rooty() + self.widget.winfo_height() + 6
-        except Exception:
+        except Exception:  # silencioso: widget destruído antes de a dica abrir (nada a tratar)
             return
         face = 1 if ctk.get_appearance_mode() == "Dark" else 0
         try:
@@ -92,5 +92,5 @@ class Tooltip:
             try:
                 self._tip.destroy()
             except Exception:
-                pass  # a dica já foi destruída junto com o widget
+                pass  # silencioso: a dica já foi destruída junto com o widget (nada a tratar)
             self._tip = None

@@ -100,7 +100,7 @@ def _parse_rating(value: str) -> int:
         return 0
     try:
         return int(float(text))
-    except ValueError:
+    except ValueError:  # silencioso: rating ilegível do Chess-Results vale 0 (a importação trata 0 como sem rating)
         return 0
 
 
