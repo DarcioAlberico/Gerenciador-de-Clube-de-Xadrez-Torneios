@@ -7,9 +7,14 @@ espec observa o aviso: ``assertLogs``, ``warnings`` do retorno ou ``AppError``.
 """
 from __future__ import annotations
 
+import sys
+import tempfile
+import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
+from src.services import access_export
 from src.services.constants import AppError
 from tests.support.core_service_base import CoreServiceTestCase
 
@@ -44,6 +49,52 @@ class PacoteAccessTest(CoreServiceTestCase):
         resultado = self.export_service.export_access(self.tournament_id, self.temp_dir.name)
         self.assertEqual([], resultado["warnings"])
         self.assertIn("Emparceiramentos", resultado["tables"])
+
+
+class AccdbParcialTest(unittest.TestCase):
+    """``write_accdb`` deixava o ``.accdb`` pela metade no disco e a conexão aberta."""
+
+    def setUp(self) -> None:
+        self.pasta = tempfile.TemporaryDirectory()
+        self.destino = Path(self.pasta.name) / "torneio_access.accdb"
+        self.conexao = mock.Mock()
+        self.conexao.cursor.return_value.execute.side_effect = RuntimeError("disco cheio")
+        destino = self.destino
+
+        class Catalogo:
+            def Create(self, _texto: str) -> None:  # noqa: N802 - nome da API ADOX
+                destino.write_bytes(b"parcial")
+
+        pyodbc = types.SimpleNamespace(
+            drivers=lambda: ["Microsoft Access Driver (*.mdb, *.accdb)"],
+            connect=lambda _texto: self.conexao,
+        )
+        win32com = types.ModuleType("win32com")
+        client = types.ModuleType("win32com.client")
+        client.Dispatch = lambda _nome: Catalogo()  # type: ignore[attr-defined]
+        win32com.client = client  # type: ignore[attr-defined]
+        self.modulos = mock.patch.dict(
+            sys.modules, {"pyodbc": pyodbc, "win32com": win32com, "win32com.client": client}
+        )
+        self.modulos.start()
+
+    def tearDown(self) -> None:
+        self.modulos.stop()
+        self.pasta.cleanup()
+
+    def test_falha_no_meio_apaga_o_parcial_fecha_e_avisa(self) -> None:
+        tabelas = {"Jogadores": (["Nome"], [["Ana"]])}
+        with self.assertLogs("src.services.access_export", level="WARNING") as logs:
+            gerado = access_export.write_accdb(tabelas, self.destino)
+        self.assertFalse(gerado)
+        self.assertFalse(self.destino.exists(), "o .accdb pela metade ficou no disco")
+        self.conexao.close.assert_called_once()
+        self.assertIn("disco cheio", " ".join(logs.output))
+
+    def test_sem_driver_nao_avisa_nem_cria(self) -> None:
+        with mock.patch.object(access_export, "access_driver_available", return_value=False):
+            self.assertFalse(access_export.write_accdb({}, self.destino))
+        self.assertFalse(self.destino.exists())
 
 
 if __name__ == "__main__":

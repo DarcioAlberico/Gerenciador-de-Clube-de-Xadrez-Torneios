@@ -84,7 +84,10 @@ def write_accdb(tables: Tables, dest_path: str | Path) -> bool:
     """Best-effort: cria um ``.accdb`` real quando o stack (ADOX + ACE) existe.
 
     Devolve ``False`` (sem levantar) quando o driver/pywin32 não estão disponíveis
-    ou em qualquer falha — nesse caso o pacote CSV é o entregável.
+    ou em qualquer falha — nesse caso o pacote CSV é o entregável. Falha **no
+    meio** da gravação não deixa um ``.accdb`` pela metade no disco (parece o
+    banco certo e não é): o arquivo parcial é apagado, a conexão é fechada e o
+    motivo vai para o log como aviso.
     """
     path = Path(dest_path)
     if not access_driver_available():
@@ -92,7 +95,12 @@ def write_accdb(tables: Tables, dest_path: str | Path) -> bool:
     try:
         import pyodbc  # type: ignore
         import win32com.client  # type: ignore
+    except Exception as exc:  # sem pywin32/pyodbc, o pacote CSV é o entregável
+        logger.info("Nao foi possivel gerar .accdb real (%s); usando pacote CSV.", exc)
+        return False
 
+    connection = None
+    try:
         if path.exists():
             path.unlink()
         catalog = win32com.client.Dispatch("ADOX.Catalog")
@@ -113,9 +121,29 @@ def write_accdb(tables: Tables, dest_path: str | Path) -> bool:
             for row in rows:
                 cursor.execute(insert, ["" if cell is None else str(cell) for cell in row])
         connection.commit()
-        connection.close()
-        logger.info("Banco Access (.accdb) gerado em %s", path)
-        return True
-    except Exception as exc:  # driver ausente, ADOX indisponível, etc.
-        logger.info("Nao foi possivel gerar .accdb real (%s); usando pacote CSV.", exc)
+    except Exception as exc:
+        logger.warning("Falha ao gravar o .accdb em %s (%s); o parcial foi apagado, vale o pacote CSV.", path, exc)
+        _close_quietly(connection)
+        connection = None
+        _remove_partial(path)
         return False
+    finally:
+        _close_quietly(connection)
+    logger.info("Banco Access (.accdb) gerado em %s", path)
+    return True
+
+
+def _close_quietly(connection: Any) -> None:
+    if connection is None:
+        return
+    try:
+        connection.close()
+    except Exception as exc:  # fechar é limpeza; o erro que importa já foi logado
+        logger.warning("Conexao do .accdb nao fechou: %s", exc)
+
+
+def _remove_partial(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("Nao foi possivel apagar o .accdb parcial %s: %s", path, exc)
