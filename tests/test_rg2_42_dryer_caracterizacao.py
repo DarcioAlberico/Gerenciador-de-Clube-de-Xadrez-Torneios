@@ -17,6 +17,7 @@ from src.services.federation_exporters.trf25 import TRF25Exporter
 from src.services.federation_exporters.trf25_records import record_240
 from src.services.integration_service import IntegrationService
 from src.services.rating.history import rating_history_lines
+from tests.support.core_service_base import CoreServiceTestCase
 
 URLOPEN = "src.services.integration_service.urllib.request.urlopen"
 
@@ -144,6 +145,71 @@ class ByeSolicitado240Test(unittest.TestCase):
         self._conferir(linhas)
         self.assertEqual([mock.call(101), mock.call(102)], banco.list_team_matches_for_round.call_args_list)
 
+
+class CalendarioFixoTest(CoreServiceTestCase):
+    """``_round_robin_round`` × ``_scheveningen_round`` (0,89).
+
+    Um cenário que acende todos os avisos de uma vez — rodadas configuradas
+    que não fecham com o calendário, inscrito depois do sorteio e desistente
+    com mesa — e fixa a lista inteira, na ordem, mais as mesas da prévia.
+    """
+
+    def _cenario(self, metodo: str) -> dict:
+        self._set_individual_pairing_method(metodo)
+        ids = self._create_players(6)
+        with self.db.connect() as conexao:
+            conexao.execute("UPDATE tournaments SET rounds_count = 9 WHERE id = ?", (self.tournament_id,))
+        rodada = self.service.generate_next_round(self.tournament_id)
+        for mesa in self.db.get_pairings_for_round(int(rodada["id"])):
+            if not mesa["is_bye"]:
+                self.service.update_result(self.tournament_id, int(mesa["id"]), "1-0")
+        self.service.close_round(self.tournament_id, int(rodada["id"]))
+        self.service.set_player_participation(self.tournament_id, ids[2], "withdrawn", reason="viagem")
+        self.db.create_player(self.tournament_id, name="Atrasado", rating=2500, club="Clube", category="Absoluto")
+        return self.service.preview_next_round(self.tournament_id)
+
+    @staticmethod
+    def _mesas(previa: dict) -> list[tuple[str, str]]:
+        return [(str(m["white_name"]), str(m.get("black_name") or "")) for m in previa["pairings"]]
+
+    def _conferir(self, previa: dict, avisos: list[str], mesas: list[tuple[str, str]]) -> None:
+        self.assertEqual(avisos, previa["warnings"])
+        self.assertEqual(mesas, self._mesas(previa))
+
+    def test_rodizio(self) -> None:
+        previa = self._cenario("round_robin")
+        self._conferir(previa, RODIZIO_AVISOS, RODIZIO_MESAS)
+
+    def test_scheveningen(self) -> None:
+        previa = self._cenario("scheveningen")
+        self._conferir(previa, SCHEVENINGEN_AVISOS, SCHEVENINGEN_MESAS)
+
+
+_CAMPO = "Jogador 3"
+RODIZIO_AVISOS = [
+    "O rodízio de turno único deste campo tem 5 rodada(s), e o torneio está configurado com 9. "
+    "Ajuste as rodadas do torneio para o calendário fechar.",
+    "Fora do calendário do rodizio: Atrasado. Os números foram distribuídos quando a primeira rodada foi "
+    "gerada e o calendário é fixo — incluir alguém agora mudaria os confrontos de todo mundo. Quem entra "
+    "depois joga o próximo torneio, ou o calendário e refeito antes da rodada 1.",
+    f"Mesa(s) com jogador fora do torneio: {_CAMPO}. No rodizio o calendário não se recalcula, então a mesa "
+    "é gerada e o resultado sai por W.O. (ausência). Lance o W.O. na mesa para fechar a rodada.",
+    f"Desistência com menos de metade das partidas jogadas: {_CAMPO} (calendário de 5 rodada(s)). A regra "
+    "FIDE do rodízio (C.05) manda anular os resultados de quem desiste antes da metade; o Albericus NÃO "
+    "anula sozinho, porque isso reescreve a classificação publicada — a decisão e sua, com o regulamento "
+    "do evento.",
+]
+RODIZIO_MESAS = [("Jogador 6", "Jogador 4"), ("Jogador 5", ""), ("Jogador 1", "Jogador 2")]
+SCHEVENINGEN_AVISOS = [
+    "O Scheveningen deste campo tem 3 rodada(s), e o torneio está configurado com 9. "
+    "Ajuste as rodadas do torneio para o calendário fechar.",
+    "Fora do calendário do Scheveningen: Atrasado. Os números foram distribuídos quando a primeira rodada "
+    "foi gerada e o calendário é fixo — incluir alguém agora mudaria os confrontos de todo mundo. Quem "
+    "entra depois joga o próximo torneio, ou o calendário e refeito antes da rodada 1.",
+    f"Mesa(s) com jogador fora do torneio: {_CAMPO}. No Scheveningen o calendário não se recalcula, então a "
+    "mesa é gerada e o resultado sai por W.O. (ausência). Lance o W.O. na mesa para fechar a rodada.",
+]
+SCHEVENINGEN_MESAS = [("Jogador 5", "Jogador 1"), ("Jogador 2", "Jogador 6"), ("Jogador 4", "")]
 
 if __name__ == "__main__":
     unittest.main()

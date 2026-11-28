@@ -2124,30 +2124,21 @@ class PairingService:
         da rotação" sem desmanchar o torneio inteiro.
         """
         numeros = self._round_robin_calendar(tournament_id, settings, persist=persist)
-        jogadores = {
-            int(player["id"]): player
-            for player in self.db.list_players(tournament_id, active_only=False)
-        }
         double = bool(settings.get("round_robin_double"))
-
-        configuradas = int(tournament.get("rounds_count") or 0)
         do_calendario = _calendar_rounds(len(numeros), double=double)
-        if configuradas != do_calendario:
-            avisos.append(_rounds_mismatch_warning(configuradas, do_calendario, double=double))
-
-        ativos = [
-            int(player_id)
-            for player_id, player in jogadores.items()
-            if int(player.get("active") or 0)
-        ]
-        fora = _missing_from_calendar(numeros, ativos)
-        if fora:
-            avisos.append(_late_entry_warning(self._player_names(jogadores, fora)))
-
         pairings = _round_robin_pairings_from_numbers(numeros, round_number, double=double)
-        ausentes = self._inactive_on_boards(pairings, jogadores)
+        jogadores, ausentes = self._fixed_calendar_warnings(
+            tournament_id,
+            tournament,
+            avisos,
+            pairings,
+            calendar_rounds=do_calendario,
+            missing=lambda ativos: _missing_from_calendar(numeros, ativos),
+            rounds_warning=lambda configuradas: _rounds_mismatch_warning(configuradas, do_calendario, double=double),
+            late_warning=_late_entry_warning,
+            withdrawn_warning=_withdrawn_on_board_warning,
+        )
         if ausentes:
-            avisos.append(_withdrawn_on_board_warning(self._player_names(jogadores, ausentes)))
             avisos.extend(self._round_robin_annulment_warnings(tournament_id, do_calendario, ausentes, jogadores))
         return pairings
 
@@ -2170,30 +2161,63 @@ class PairingService:
         cadeira: a mesa sai por W.O.
         """
         escala = self._scheveningen_scale(tournament_id, settings, persist=persist)
+        do_calendario = _scheveningen_calendar_rounds(escala)
+        pairings = _scheveningen_pairings_from_scale(escala, round_number)
+        self._fixed_calendar_warnings(
+            tournament_id,
+            tournament,
+            avisos,
+            pairings,
+            calendar_rounds=do_calendario,
+            missing=lambda ativos: _missing_from_scale(escala, ativos),
+            rounds_warning=lambda configuradas: _scheveningen_rounds_mismatch_warning(configuradas, do_calendario),
+            late_warning=_scheveningen_late_entry_warning,
+            withdrawn_warning=_scheveningen_withdrawn_warning,
+        )
+        return pairings
+
+    def _fixed_calendar_warnings(
+        self,
+        tournament_id: int,
+        tournament: dict[str, Any],
+        avisos: list[str],
+        pairings: list[dict[str, Any]],
+        *,
+        calendar_rounds: int,
+        missing: Callable[[list[int]], list[int]],
+        rounds_warning: Callable[[int], str],
+        late_warning: Callable[[list[str]], str],
+        withdrawn_warning: Callable[[list[str]], str],
+    ) -> tuple[dict[int, dict[str, Any]], list[int]]:
+        """Os avisos comuns ao calendário fixo — rodízio e Scheveningen (PAR-01/03).
+
+        O confronto já está decidido; o árbitro precisa saber, nesta ordem, se as
+        rodadas configuradas não fecham com o calendário, quem entrou depois do
+        sorteio (fica fora) e quem saiu e continua com mesa (sai por W.O.).
+        Devolve os jogadores (todos, ativos ou não) e os ausentes com mesa, para
+        o aviso que só o rodízio tem (anulação, C.05).
+        """
         jogadores = {
             int(player["id"]): player
             for player in self.db.list_players(tournament_id, active_only=False)
         }
-
         configuradas = int(tournament.get("rounds_count") or 0)
-        do_calendario = _scheveningen_calendar_rounds(escala)
-        if configuradas != do_calendario:
-            avisos.append(_scheveningen_rounds_mismatch_warning(configuradas, do_calendario))
+        if configuradas != calendar_rounds:
+            avisos.append(rounds_warning(configuradas))
 
         ativos = [
             int(player_id)
             for player_id, player in jogadores.items()
             if int(player.get("active") or 0)
         ]
-        fora = _missing_from_scale(escala, ativos)
+        fora = missing(ativos)
         if fora:
-            avisos.append(_scheveningen_late_entry_warning(self._player_names(jogadores, fora)))
+            avisos.append(late_warning(self._player_names(jogadores, fora)))
 
-        pairings = _scheveningen_pairings_from_scale(escala, round_number)
         ausentes = self._inactive_on_boards(pairings, jogadores)
         if ausentes:
-            avisos.append(_scheveningen_withdrawn_warning(self._player_names(jogadores, ausentes)))
-        return pairings
+            avisos.append(withdrawn_warning(self._player_names(jogadores, ausentes)))
+        return jogadores, ausentes
 
     def _scheveningen_scale(
         self,
