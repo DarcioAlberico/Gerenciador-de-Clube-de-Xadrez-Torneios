@@ -1000,12 +1000,20 @@ class PairingResultsMixin:
         return f"Mesa {detail.get('board_number', '?')}"
 
     def _offer_result_undo(
-        self, entry_id: int, detail: dict[str, Any] | None, *, applied: str, previous: str
+        self,
+        entry_id: int,
+        detail: dict[str, Any] | None,
+        *,
+        applied: str,
+        previous: str,
+        on_undone: Callable[[], None] | None = None,
     ) -> None:
         """Toast "Mesa 7 → 1-0 · Desfazer (Ctrl+Z)" depois de um lançamento.
 
         O botão do toast desfaz ESTE lançamento; o Ctrl+Z, o ultimo. Sem
-        mudança (mesmo resultado de novo) não há o que desfazer.
+        mudança (mesmo resultado de novo) não há o que desfazer. O painel do
+        árbitro usa o mesmo toast (RG2-36.3), com ``on_undone`` remontando o
+        painel em vez da tabela de Rodadas.
         """
         if applied == previous:
             return
@@ -1016,6 +1024,7 @@ class PairingResultsMixin:
             "previous": previous,
             "label": rotulo,
             "done": False,
+            "on_undone": on_undone,
         }
         self._last_result_entry = entrada
         self._show_toast(
@@ -1072,7 +1081,11 @@ class PairingResultsMixin:
             entrada["done"] = True
             if getattr(self, "_last_result_entry", None) is entrada:
                 self._last_result_entry = None
-        self._reload_selecting(int(entrada["entry_id"]))
+        depois = entrada.get("on_undone")
+        if depois is not None:
+            depois()
+        else:
+            self._reload_selecting(int(entrada["entry_id"]))
         self._show_toast(
             f"Desfeito: {entrada['label']} → {entrada['previous'] or 'pendente'}", kind="info"
         )

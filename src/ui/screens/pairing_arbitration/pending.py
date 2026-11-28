@@ -310,8 +310,19 @@ class PendingTablesSection:
                 raise self._app_error(t("arbitration.error.table_not_found"))
             if not self._confirmed(tabela, selecionado[0], result):
                 return "break"
+            mesa = tabela.item(selecionado[0], "values")[0]
+            anterior = self.controller.current_result(int(pairing_id))
             self.controller.save_result(self.tournament_id, int(pairing_id), result)
             host.show_arbitration_panel()
+            # O mesmo "Desfazer" da tela Rodadas (RG2-36.3): o dedo torto no
+            # "1" da mesa errada se conserta sem trocar de tela.
+            host._offer_result_undo(
+                int(pairing_id),
+                {"board_number": mesa},
+                applied=result,
+                previous=anterior,
+                on_undone=host.show_arbitration_panel,
+            )
         except Exception as exc:
             host._show_error(exc)
         return "break"

@@ -162,3 +162,47 @@ class RetirarComMesaAbertaTest(_ArbitroBase):
         self.assertIsNone(dialogo.walkover_check)
         self.assertEqual("", dialogo.open_board_label.cget("text"))
         dialogo.window.close()
+
+
+class _PainelBase(_ArbitroBase):
+    JOGADORES = 12
+
+    def _abrir_painel(self) -> Any:
+        self.app.show_arbitration_panel()
+        self.app.update()
+        return self.app.arbitration_pending_tree
+
+    def _linha_da_mesa(self, tabela: Any, numero: int) -> str:
+        for iid in tabela.get_children():
+            if str(tabela.item(iid, "values")[0]) == str(numero):
+                return str(iid)
+        raise AssertionError(f"mesa {numero} não está na lista do painel")
+
+
+class DesfazerNoPainelTest(_PainelBase):
+    """Item 3: o lançamento pelo painel tem o mesmo "Desfazer" da tela Rodadas."""
+
+    def test_lancar_pelo_painel_mostra_toast_com_desfazer_que_volta_a_mesa_a_pendente(self) -> None:
+        toasts: list[tuple[str, Any]] = []
+        self.app._show_toast = lambda msg, *a, action=None, **kw: toasts.append((str(msg), action))
+        tabela = self._abrir_painel()
+        linha = self._linha_da_mesa(tabela, 2)
+        pairing_id = self.app.arbitration_pending_row_map[linha]
+        tabela.selection_set(linha)
+
+        self.app._save_arbitration_panel_result("1-0")
+        self.app.update()
+
+        self.assertEqual("1-0", self.db.get_pairing(pairing_id)["result"])
+        com_acao = [(m, a) for m, a in toasts if a is not None]
+        self.assertEqual(1, len(com_acao), toasts)
+        mensagem, (rotulo, desfazer) = com_acao[0]
+        self.assertIn("Mesa 2", mensagem)
+        self.assertIn("Desfazer", rotulo)
+
+        desfazer()
+        self.app.update()
+
+        self.assertEqual("", self.db.get_pairing(pairing_id)["result"] or "")
+        # O painel foi remontado: a mesa voltou para a lista de pendentes.
+        self.assertIn(pairing_id, self.app.arbitration_pending_row_map.values())

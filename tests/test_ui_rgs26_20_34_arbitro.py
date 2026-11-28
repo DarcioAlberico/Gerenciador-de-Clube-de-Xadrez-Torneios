@@ -69,6 +69,7 @@ class _ArbitroBase(unittest.TestCase):
 
     RODADAS_FECHADAS = 2
     GERAR_SEGUINTE = True
+    JOGADORES = 6
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -78,7 +79,7 @@ class _ArbitroBase(unittest.TestCase):
             {"name": "Árbitro prático", "rounds_count": "5", "bye_points": "1"}
         )
         servico = PairingService(self.db)
-        for indice in range(6):
+        for indice in range(self.JOGADORES):
             self.db.create_player(
                 self.tournament_id, name=f"Jogador {indice + 1}", rating=2000 - indice * 40
             )
