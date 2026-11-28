@@ -4,7 +4,8 @@ Antes, ``GacruxEngine.pair_round`` pulava em silêncio o número sem
 mapeamento e aceitava jogador repetido: uma saída corrompida virava uma rodada
 com gente faltando ou em duas mesas. Agora cada jogador a parear aparece
 exatamente uma vez, ninguém de fora aparece, e o contrário é ``AppError`` com
-o TRF de entrada no log.
+o TRF de entrada guardado para reproduzir o caso — numa cópia privada, com hash
+e caminho no log (RG2-41: o TRF tem nomes e IDs).
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from src.services.constants import AppError
+from src.services.pairing import gacrux_engine
 from src.services.pairing.gacrux_engine import GacruxEngine, pairings_from_gacrux
 from tests.support.core_service_base import CoreServiceTestCase
 
@@ -90,7 +92,11 @@ class SaidaCorrompidaNoMotorTest(CoreServiceTestCase):
             with self.assertRaises(AppError):
                 motor.pair_round(self.tournament_id, jogadores, 1)
         texto = "\n".join(log.output)
-        self.assertIn("001", texto)  # o TRF que gerou a saída vai junto
+        self.assertIn("sha256=", texto)
+        self.assertNotIn("Jogador 1", texto, "nomes não vão ao log (RG2-41)")
+        (copia,) = gacrux_engine.diagnostics_dir().glob("*.trf")
+        self.assertIn(str(copia), texto)
+        self.assertIn("001", copia.read_text(encoding="utf-8"))  # o TRF que gerou a saída fica guardado
 
 
 if __name__ == "__main__":
