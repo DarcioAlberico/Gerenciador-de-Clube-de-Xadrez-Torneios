@@ -284,5 +284,25 @@ class RatingOnlineDoMembroTest(CoreServiceTestCase):
         self.assertEqual(1450, self.db.get_member(membro_id)["online_blitz_rating"])
 
 
+class PerfisDeMapeamentoTest(CoreServiceTestCase):
+    """Achado no caminho, mesma forma do RG2-32: perfis ilegíveis sumiam e o próximo salvar apagava."""
+
+    CHAVE = "import_mapping_profiles"
+    CORROMPIDO = '{"Forms 2025": {"name": "NOME"'
+
+    def test_salvar_e_excluir_recusam_e_nao_sobrescrevem(self) -> None:
+        self.db.save_app_settings({self.CHAVE: self.CORROMPIDO})
+        with self.assertRaisesRegex(AppError, "perfis"):
+            self.import_service.save_mapping_profile("Forms 2026", {"name": "NOME"})
+        with self.assertRaisesRegex(AppError, "perfis"):
+            self.import_service.delete_mapping_profile("Forms 2025")
+        self.assertEqual(self.CORROMPIDO, self.db.get_app_settings()[self.CHAVE])
+
+    def test_listar_avisa(self) -> None:
+        self.db.save_app_settings({self.CHAVE: self.CORROMPIDO})
+        with self.assertLogs("src.services.import_service", level="WARNING"):
+            self.assertEqual({}, self.import_service.list_mapping_profiles())
+
+
 if __name__ == "__main__":
     unittest.main()

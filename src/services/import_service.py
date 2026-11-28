@@ -288,20 +288,39 @@ class ImportService:
 
     # --- REG-02: perfis de mapeamento reutilizáveis -----------------------
 
+    MAPPING_PROFILES_SETTING = "import_mapping_profiles"
+
     def list_mapping_profiles(self) -> dict[str, dict[str, str]]:
-        raw = str(self.db.get_app_settings().get("import_mapping_profiles") or "").strip()
+        """Perfis de mapeamento gravados; ilegíveis listam vazio e avisam no log (RG2-32)."""
+        profiles, legivel = self._stored_mapping_profiles()
+        if not legivel:
+            logger.warning("Perfis de mapeamento (%s) ilegiveis; nenhum listado.", self.MAPPING_PROFILES_SETTING)
+        return profiles
+
+    def _stored_mapping_profiles(self) -> tuple[dict[str, dict[str, str]], bool]:
+        raw = str(self.db.get_app_settings().get(self.MAPPING_PROFILES_SETTING) or "").strip()
         if not raw:
-            return {}
+            return {}, True
         try:
             data = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
-            return {}
+            return {}, False
         if not isinstance(data, dict):
-            return {}
+            return {}, False
         profiles: dict[str, dict[str, str]] = {}
         for name, mapping in data.items():
             if isinstance(mapping, dict):
                 profiles[str(name)] = {str(k): str(v) for k, v in mapping.items() if v}
+        return profiles, True
+
+    def _writable_mapping_profiles(self) -> dict[str, dict[str, str]]:
+        """Os perfis gravados, para regravar; recusa se ilegíveis — regravar apagaria todos."""
+        profiles, legivel = self._stored_mapping_profiles()
+        if not legivel:
+            raise AppError(
+                "Os perfis de mapeamento gravados estão ilegíveis. Nada foi gravado, para não apagar "
+                "os perfis existentes; restaure um backup ou peça suporte."
+            )
         return profiles
 
     @requires("tournament_write")
@@ -309,19 +328,19 @@ class ImportService:
         name = str(name or "").strip()
         if not name:
             raise AppError("Informe um nome para o perfil de mapeamento.")
-        profiles = self.list_mapping_profiles()
+        profiles = self._writable_mapping_profiles()
         profiles[name] = {str(k): str(v) for k, v in mapping.items() if v}
         self.db.save_app_settings(
-            {"import_mapping_profiles": json.dumps(profiles, ensure_ascii=False)}
+            {self.MAPPING_PROFILES_SETTING: json.dumps(profiles, ensure_ascii=False)}
         )
 
     @requires("tournament_write")
     def delete_mapping_profile(self, name: str) -> None:
-        profiles = self.list_mapping_profiles()
+        profiles = self._writable_mapping_profiles()
         if str(name) in profiles:
             del profiles[str(name)]
             self.db.save_app_settings(
-                {"import_mapping_profiles": json.dumps(profiles, ensure_ascii=False)}
+                {self.MAPPING_PROFILES_SETTING: json.dumps(profiles, ensure_ascii=False)}
             )
 
     def import_players_csv(self, tournament_id: int, file_path: str | Path) -> dict[str, Any]:
