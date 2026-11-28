@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ..support import *
+from src.services.rating.history import rating_history_lines
 from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce
 
 
@@ -523,28 +524,7 @@ class CalendarRankingMixin:
                 if not history:
                     self._show_warning("Este membro ainda não possui histórico de rating interno.")
                     return
-                lines = []
-                for item in history:
-                    old_rating = int(item["old_rating"] or 0)
-                    new_rating = int(item["new_rating"] or 0)
-                    delta = new_rating - old_rating
-                    sign = "+" if delta >= 0 else ""
-                    tournament_name = item.get("tournament_name") or "Torneio removido"
-                    lines.append(
-                        "{created_at} - {tournament}: {old} -> {new} ({sign}{delta}), "
-                        "perf. {performance}, {games} partidas, {points:g} pts".format(
-                            created_at=item["created_at"],
-                            tournament=tournament_name,
-                            old=old_rating,
-                            new=new_rating,
-                            sign=sign,
-                            delta=delta,
-                            performance=item["performance"],
-                            games=item["games"],
-                            points=float(item["points"] or 0.0),
-                        )
-                    )
-                self._show_info("\n".join(lines))
+                self._show_info("\n".join(rating_history_lines(history)))
             except Exception as exc:
                 self._show_error(exc)
 
