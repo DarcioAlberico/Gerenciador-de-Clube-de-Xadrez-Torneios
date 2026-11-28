@@ -957,10 +957,12 @@ class PairingResultsMixin:
                 self.result_option.set((pairing_detail or {}).get("result") or "")
                 return False
             anterior = self._current_entry_result(int(pairing_id))
+            linha = self._selected_row_index()
             self.pairing_service.update_result(
                 self.current_tournament_id, pairing_id, result, ""
             )
             self._load_selected_round_pairings()
+            self._select_row_after(linha)
             self._offer_result_undo(int(pairing_id), pairing_detail, applied=result, previous=anterior)
             return True
         except Exception as exc:
@@ -1473,23 +1475,33 @@ class PairingResultsMixin:
             if not self._selected_pairing_id():
                 return "break"
             self.result_option.set(result)
-            selected_before = self.pairing_tree.selection()
-            children_before = list(self.pairing_tree.get_children())
-            selected_index = children_before.index(selected_before[0]) if selected_before else -1
-            if not self._save_selected_result():
-                return "break"
-            if selected_index >= 0 and hasattr(self, "pairing_tree"):
-                children = list(self.pairing_tree.get_children())
-                next_index = selected_index + 1
-                if 0 <= next_index < len(children):
-                    next_item = children[next_index]
-                    self.pairing_tree.selection_set(next_item)
-                    self.pairing_tree.focus(next_item)
-                    self.pairing_tree.see(next_item)
+            self._save_selected_result()
             return "break"
         except Exception as exc:
             self._show_error(exc)
             return "break"
+
+    def _selected_row_index(self) -> int:
+        """Posição da mesa selecionada na tabela; ``-1`` sem seleção."""
+        selecionadas = self.pairing_tree.selection()
+        linhas = list(self.pairing_tree.get_children())
+        return linhas.index(selecionadas[0]) if selecionadas and selecionadas[0] in linhas else -1
+
+    def _select_row_after(self, index: int) -> None:
+        """Depois de gravar, o cursor vai para a linha SEGUINTE (RG2-36.7).
+
+        Uma regra só para o botão, o Enter e as teclas de resultado: o botão
+        mandava para a primeira pendente e o teclado para a linha de baixo, e o
+        árbitro não sabia onde o cursor ia cair. Na última linha fica a
+        primeira pendente, que a recarga já escolheu.
+        """
+        linhas = list(self.pairing_tree.get_children())
+        if index < 0 or index + 1 >= len(linhas):
+            return
+        alvo = linhas[index + 1]
+        self.pairing_tree.selection_set(alvo)
+        self.pairing_tree.focus(alvo)
+        self.pairing_tree.see(alvo)
 
     # ---- Trocas na mesa: ponte para o módulo (B-6) -------------------------- #
 

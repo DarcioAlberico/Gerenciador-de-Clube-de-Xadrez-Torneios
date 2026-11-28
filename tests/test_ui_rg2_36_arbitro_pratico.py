@@ -371,3 +371,60 @@ class RejeitarQrTest(_ArbitroBase):
 
         self.assertEqual(1, len(self.perguntas))
         self.assertEqual("rejected", self._status())
+
+
+class CursorDepoisDeSalvarTest(_ArbitroBase):
+    """Item 7: botão e teclado deixam o cursor na mesma linha — a seguinte.
+
+    Mesa do meio selecionada, com a de cima ainda pendente: o botão levava o
+    cursor para a primeira pendente (a de cima) e o teclado, para a de baixo.
+    """
+
+    JOGADORES = 8
+
+    def _preparar(self) -> list[str]:
+        self._abrir_rodadas(3)
+        linhas = list(self.app.pairing_tree.get_children())
+        self._selecionar_mesa(1)
+        return linhas
+
+    def _linha_selecionada(self) -> int:
+        linhas = list(self.app.pairing_tree.get_children())
+        return linhas.index(self.app.pairing_tree.selection()[0])
+
+    def test_pelo_botao(self) -> None:
+        self._preparar()
+        self.app.result_option.set("1-0")
+        botao = next(
+            w for w in _todos(self.app) if getattr(w, "cget", None) and _texto(w) == "Salvar resultado"
+        )
+        botao.invoke()
+        self.app.update()
+        self.assertEqual(2, self._linha_selecionada())
+
+    def test_pelo_teclado(self) -> None:
+        self._preparar()
+        self.app._quick_save_result("1-0")
+        self.app.update()
+        self.assertEqual(2, self._linha_selecionada())
+
+    def test_pelo_enter(self) -> None:
+        self._preparar()
+        self.app.result_option.set("0-1")
+        self.app._save_selected_result_from_tree()
+        self.app.update()
+        self.assertEqual(2, self._linha_selecionada())
+
+
+def _todos(widget: Any) -> list[Any]:
+    filhos = list(widget.winfo_children())
+    for filho in list(filhos):
+        filhos.extend(_todos(filho))
+    return filhos
+
+
+def _texto(widget: Any) -> str:
+    try:
+        return str(widget.cget("text"))
+    except Exception:  # noqa: BLE001 — widget sem texto
+        return ""
