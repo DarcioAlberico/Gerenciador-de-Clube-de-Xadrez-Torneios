@@ -104,3 +104,61 @@ class MenuDoJogadorNaMesaTest(_MenuCapturado):
         self.assertEqual(1, len(abertos))
         self.assertEqual([], self.menus)
 
+
+class RetirarComMesaAbertaTest(_ArbitroBase):
+    """Item 1 (F5.2): retirar quem ainda está numa mesa sem resultado oferece o W.O."""
+
+    def _abrir_retirada(self) -> tuple[Any, dict[str, Any]]:
+        self._abrir_rodadas(3)
+        mesa = self.db.get_pairings_for_round(self.round_ids[2])[0]
+        dialogo = self.app.pairing_player_actions.open_withdraw(int(mesa["white_player_id"]))
+        self.app.update()
+        return dialogo, dict(mesa)
+
+    def test_mostra_a_mesa_aberta_e_com_a_opcao_marcada_lanca_o_wo(self) -> None:
+        dialogo, mesa = self._abrir_retirada()
+        self.assertIn(
+            f"A mesa {mesa['board_number']} da rodada 3 continua sem resultado",
+            dialogo.open_board_label.cget("text"),
+        )
+        self.assertEqual("Lançar W.O. e retirar", dialogo.walkover_check.cget("text"))
+        self.assertEqual(1, dialogo.walkover_check.get(), "a opção nasce marcada")
+        dialogo.reason.insert(0, "passou mal e foi embora")
+        dialogo.confirm()
+        self.app.update()
+
+        self.assertTrue(dialogo.done)
+        self.assertEqual("0F-1F", self.db.get_pairing(int(mesa["id"]))["result"])
+        self.assertEqual("withdrawn", self.db.get_player(int(mesa["white_player_id"]))["player_status"])
+        self.assertEqual(1, len(self._eventos("absence_walkover")))
+
+    def test_sem_a_opcao_a_mesa_continua_aberta(self) -> None:
+        dialogo, mesa = self._abrir_retirada()
+        dialogo.walkover_check.deselect()
+        dialogo.reason.insert(0, "passou mal e foi embora")
+        dialogo.confirm()
+        self.app.update()
+
+        self.assertTrue(dialogo.done)
+        self.assertEqual("", self.db.get_pairing(int(mesa["id"]))["result"] or "")
+        self.assertEqual("withdrawn", self.db.get_player(int(mesa["white_player_id"]))["player_status"])
+
+    def test_recusa_da_retirada_nao_deixa_o_wo_gravado(self) -> None:
+        """W.O. e retirada são uma operação só: sem motivo, nenhum dos dois entra."""
+        dialogo, mesa = self._abrir_retirada()
+        dialogo.confirm()
+        self.app.update()
+
+        self.assertFalse(dialogo.done)
+        self.assertEqual("", self.db.get_pairing(int(mesa["id"]))["result"] or "")
+        dialogo.window.close()
+
+    def test_sem_mesa_aberta_nao_ha_aviso(self) -> None:
+        self._abrir_rodadas(3)
+        mesa = self.db.get_pairings_for_round(self.round_ids[2])[0]
+        self.app.pairing_service.update_result(self.tournament_id, int(mesa["id"]), "1-0")
+        dialogo = self.app.pairing_player_actions.open_withdraw(int(mesa["white_player_id"]))
+        self.app.update()
+        self.assertIsNone(dialogo.walkover_check)
+        self.assertEqual("", dialogo.open_board_label.cget("text"))
+        dialogo.window.close()
