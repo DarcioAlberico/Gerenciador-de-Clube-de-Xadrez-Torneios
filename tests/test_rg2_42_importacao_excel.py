@@ -109,5 +109,49 @@ class ImportarPlanilhaOficialTest(unittest.TestCase):
         self.assertIn("Erro HTML", str(erro.exception))
 
 
+class LinhasDaListaEstrangeiraTest(unittest.TestCase):
+    """``_tabular_rows`` (CRAP 138, cobertura 22 %): CSV e XLSX viram dicts com os cabeçalhos originais."""
+
+    def setUp(self) -> None:
+        self.pasta = tempfile.TemporaryDirectory()
+        self.base = Path(self.pasta.name)
+
+    def tearDown(self) -> None:
+        self.pasta.cleanup()
+
+    def test_csv_em_cp1252_com_ponto_e_virgula(self) -> None:
+        caminho = self.base / "lista.csv"
+        caminho.write_bytes("Nome;Rating\nJoão;1700\nMaria;\n".encode("cp1252"))
+        self.assertEqual(
+            [{"Nome": "João", "Rating": "1700"}, {"Nome": "Maria", "Rating": ""}],
+            OfficialRatingService._tabular_rows(caminho),
+        )
+
+    def test_xlsx_mantem_o_cabecalho_original_sem_espaco_e_troca_vazio_por_texto_vazio(self) -> None:
+        livro = openpyxl.Workbook()
+        folha = livro.active
+        folha.append([" Nome ", "Rating", None])
+        folha.append(["Ana", 1500, "sobra"])
+        folha.append(["Bia", None])
+        caminho = self.base / "lista.xlsx"
+        livro.save(caminho)
+        linhas = OfficialRatingService._tabular_rows(caminho)
+        self.assertEqual({"Nome": "Ana", "Rating": 1500, "": "sobra"}, linhas[0])
+        # O openpyxl completa a linha curta até a coluna mais larga: a célula que falta vem vazia.
+        self.assertEqual({"Nome": "Bia", "Rating": "", "": ""}, linhas[1])
+
+    def test_xlsx_vazio_e_recusado(self) -> None:
+        caminho = self.base / "vazia.xlsx"
+        openpyxl.Workbook().save(caminho)
+        with self.assertRaisesRegex(AppError, "Planilha vazia"):
+            OfficialRatingService._tabular_rows(caminho)
+
+    def test_formato_desconhecido_e_recusado(self) -> None:
+        caminho = self.base / "lista.ods"
+        caminho.write_bytes(b"x")
+        with self.assertRaisesRegex(AppError, "Formato não suportado"):
+            OfficialRatingService._tabular_rows(caminho)
+
+
 if __name__ == "__main__":
     unittest.main()
