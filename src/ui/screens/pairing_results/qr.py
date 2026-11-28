@@ -75,11 +75,26 @@ class QrResultActions:
             logger.debug("Mesas da rodada nao recarregadas apos o QR", exc_info=True)
         host._show_toast("Resultado QR aprovado.", kind="success")
 
-    def reject(self, submission_id: int) -> None:
+    def reject(self, submission_id: int) -> bool:
+        """Rejeita o envio depois de confirmar (RG2-36.6). Devolve se rejeitou.
+
+        Aprovar tem volta (é um lançamento, com Desfazer e correção); rejeitar
+        some com o que a mesa mandou — então pergunta, nomeando a mesa.
+        """
         host = self.host
+        envio = host.db.get_result_submission(int(submission_id)) or {}
+        mesa = (host.db.get_pairing(int(envio.get("pairing_id") or 0)) or {}).get("board_number", "?")
+        if not host._confirm_action(
+            "Rejeitar envio do QR",
+            f"Rejeitar o resultado {envio.get('submitted_result', '')} enviado pelo QR "
+            f"para a mesa {mesa}?\n\nO envio sai da fila e a mesa fica como está.",
+            danger=True,
+        ):
+            return False
         reviewer, _role = host.db._operator_context()
         host.qr_result_service.reject_submission(submission_id, reviewer=reviewer)
         host._show_toast("Resultado QR rejeitado.", kind="success")
+        return True
 
     def open_queue(self) -> None:
         host = self.host
@@ -151,8 +166,8 @@ class QrResultActions:
 
         def reject() -> None:
             try:
-                self.reject(selected_submission_id())
-                window.close()
+                if self.reject(selected_submission_id()):
+                    window.close()
             except Exception as exc:
                 host._show_error(exc)
 

@@ -1460,8 +1460,8 @@ class PairingResultsMixin:
     def _approve_qr_submission(self, submission_id: int) -> None:
         self._qr_actions().approve(submission_id)
 
-    def _reject_qr_submission(self, submission_id: int) -> None:
-        self._qr_actions().reject(submission_id)
+    def _reject_qr_submission(self, submission_id: int) -> bool:
+        return self._qr_actions().reject(submission_id)
 
     def _open_qr_submissions_queue(self) -> None:
         self._qr_actions().open_queue()

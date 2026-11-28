@@ -1387,7 +1387,10 @@ class UiLayoutSmokeTest(unittest.TestCase):
         tree = self._first_tree()
         first_row = tree.get_children()[0]
         tree.selection_set(first_row)
-        self._click_button("Rejeitar QR")
+        # RG2-36.6: rejeitar pede confirmação (o teste do cancelar está em
+        # test_ui_rg2_36_arbitro_pratico).
+        with mock.patch("src.ui.components.dialogs.confirm_dialog", return_value=True):
+            self._click_button("Rejeitar QR")
 
         self.assertEqual("", self.db.get_pairing(int(pairing["id"]))["result"])
         self.assertEqual("rejected", self.db.get_result_submission(int(submission["id"]))["status"])

@@ -333,3 +333,41 @@ class TrocarJogadorPorEquipesTest(CoreServiceTestCase):
         self.assertEqual(self.reserva, int(atual["white_player_id"]))
         (troca,) = self.db.list_team_substitution_events(self.tid)
         self.assertEqual("Titular chegou atrasado", troca["reason"])
+
+
+class RejeitarQrTest(_ArbitroBase):
+    """Item 6: rejeitar um envio do QR pede confirmação; cancelar não muda o envio."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        mesa = self.db.get_pairings_for_round(self.round_ids[2])[0]
+        self.mesa = dict(mesa)
+        token = self.app.qr_result_service.result_url_for_pairing(self.tournament_id, int(mesa["id"]))
+        self.envio = int(self.app.qr_result_service.submit_result(token["token"], "1-0")["id"])
+        self.perguntas: list[str] = []
+        self.resposta = False
+
+        def confirmar(titulo: str, mensagem: str, **_kw: Any) -> bool:
+            self.perguntas.append(f"{titulo}\n{mensagem}")
+            return self.resposta
+
+        self.app._confirm_action = confirmar
+
+    def _status(self) -> str:
+        return str(self.db.get_result_submission(self.envio)["status"])
+
+    def test_cancelar_a_confirmacao_nao_rejeita(self) -> None:
+        self.app._reject_qr_submission(self.envio)
+        self.app.update()
+
+        self.assertEqual(1, len(self.perguntas))
+        self.assertIn(f"mesa {self.mesa['board_number']}", self.perguntas[0])
+        self.assertEqual("submitted", self._status())
+
+    def test_confirmar_rejeita(self) -> None:
+        self.resposta = True
+        self.app._reject_qr_submission(self.envio)
+        self.app.update()
+
+        self.assertEqual(1, len(self.perguntas))
+        self.assertEqual("rejected", self._status())
