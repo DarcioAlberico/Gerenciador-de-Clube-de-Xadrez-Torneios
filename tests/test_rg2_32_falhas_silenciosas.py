@@ -7,10 +7,12 @@ espec observa o aviso: ``assertLogs``, ``warnings`` do retorno ou ``AppError``.
 """
 from __future__ import annotations
 
+import io
 import sys
 import tempfile
 import types
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -21,6 +23,7 @@ from src.services.pairing.tiebreak_criteria import read_player_tiebreak_sequence
 from src.services.rating import regulation_for
 from src.services.rating.kfactor import DEFAULT, OVERRIDE, k_factor
 from tests.support.core_service_base import CoreServiceTestCase
+from tests.test_core_fed05 import CABECALHO, _linha
 
 
 class PacoteAccessTest(CoreServiceTestCase):
@@ -206,6 +209,79 @@ class PendenciaComRodadaIlegivelTest(unittest.TestCase):
             self.assertTrue(issue_matches_round({"round_id": "3"}, 3))
             self.assertFalse(issue_matches_round({"round_id": 4}, 3))
             self.assertTrue(issue_matches_round({"round_id": None}, 3))
+
+
+class QrDoSiteTest(CoreServiceTestCase):
+    """O QR que não se gerava sumia do site: ``<img src=''>`` quebrado, sem aviso."""
+
+    def test_qr_indisponivel_aparece_na_pagina_e_no_log(self) -> None:
+        self._create_players(4)
+        self.service.generate_next_round(self.tournament_id)
+        qrcode = types.ModuleType("qrcode")
+        qrcode.make = mock.Mock(side_effect=RuntimeError("sem PIL"))  # type: ignore[attr-defined]
+        with mock.patch.dict(sys.modules, {"qrcode": qrcode}):
+            with self.assertLogs("src.services.export_web", level="WARNING") as logs:
+                indice = self.export_service.export_site(self.tournament_id, Path(self.temp_dir.name) / "site")
+        html = indice.read_text(encoding="utf-8")
+        self.assertIn("QR indisponível", html)
+        self.assertNotIn("src=''", html)
+        self.assertEqual(1, sum("QR" in linha for linha in logs.output), "um aviso por exportação, não por mesa")
+
+
+class ListaFideComBytesIlegiveisTest(CoreServiceTestCase):
+    """``errors="replace"`` trocava bytes ilegíveis por � no nome, calado."""
+
+    def _zip(self, conteudo: bytes) -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as arquivo:
+            arquivo.writestr("players_list.txt", conteudo)
+        return buffer.getvalue()
+
+    def _importar(self, conteudo: bytes) -> dict:
+        resposta = mock.MagicMock()
+        resposta.__enter__.return_value.read.return_value = self._zip(conteudo)
+        with mock.patch("urllib.request.urlopen", return_value=resposta):
+            return self.official_rating_service.import_fide_list_from_url()
+
+    def test_nome_com_byte_ilegivel_vira_aviso(self) -> None:
+        linhas = [CABECALHO, _linha(nome="Silva, Joao"), _linha(fide_id="2900002", nome="Mu#ller, Ana")]
+        conteudo = "\n".join(linhas).encode("utf-8").replace(b"#", bytes([0xFC]))  # ü em Latin-1: inválido em UTF-8
+        resultado = self._importar(conteudo)
+        self.assertEqual(2, resultado["imported"])
+        self.assertTrue(any("ilegív" in erro for erro in resultado["errors"]), resultado["errors"])
+
+    def test_lista_limpa_sem_aviso(self) -> None:
+        conteudo = "\n".join([CABECALHO, _linha(nome="Müller, Ana")]).encode("utf-8")
+        resultado = self._importar(conteudo)
+        self.assertEqual([], resultado["errors"])
+
+
+class NivelDoMembroImportadoTest(CoreServiceTestCase):
+    """Nível de aprendizagem inexistente virava ``None`` calado na importação de membros."""
+
+    def test_nivel_inexistente_importa_sem_nivel_e_avisa(self) -> None:
+        resultado = self.import_service._import_member_rows(
+            [(2, {"nome": "Ana Souza", "nivel": "Faixa Roxa"}), (3, {"nome": "Bia Lima", "nivel_id": "999"})]
+        )
+        self.assertEqual(2, resultado["imported"])
+        texto = " | ".join(resultado["errors"])
+        self.assertIn("Linha 2", texto)
+        self.assertIn("Faixa Roxa", texto)
+        self.assertIn("Linha 3", texto)
+        self.assertIn("999", texto)
+
+
+class RatingOnlineDoMembroTest(CoreServiceTestCase):
+    """Rating online digitado inválido virava 0 calado no cadastro de membro."""
+
+    def test_rating_online_ilegivel_e_recusado(self) -> None:
+        for campo in ("online_blitz_rating", "online_rapid_rating"):
+            with self.subTest(campo=campo), self.assertRaisesRegex(AppError, "online"):
+                self.member_service.create_member({"name": "Ana", campo: "mil e duzentos"})
+
+    def test_rating_online_valido_e_gravado(self) -> None:
+        membro_id = self.member_service.create_member({"name": "Ana", "online_blitz_rating": "1450"})
+        self.assertEqual(1450, self.db.get_member(membro_id)["online_blitz_rating"])
 
 
 if __name__ == "__main__":

@@ -343,6 +343,16 @@ class OfficialRatingService:
                 "sido uma página de erro). Tente de novo mais tarde."
             ) from exc
 
+        # `errors="replace"` deixa a importação seguir com o byte que não é
+        # UTF-8, mas o nome sai com "�" — o aviso diz quantos (RG2-32).
+        ilegiveis = sum(1 for payload in payloads if "�" in str(payload.get("name") or ""))
+        if ilegiveis:
+            errors = [
+                *errors,
+                f"{ilegiveis} nome(s) com bytes ilegíveis no arquivo da FIDE (aparecem com “�”); "
+                "confira esses jogadores antes de usar o nome.",
+            ]
+
         snapshot_id = None
         if payloads:
             snapshot_id = self.db.create_official_rating_snapshot_with_players(

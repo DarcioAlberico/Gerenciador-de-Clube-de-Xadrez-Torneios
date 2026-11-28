@@ -60,6 +60,7 @@ class WebExportMixin:
         )
         rounds = sorted(self.db.list_rounds(tournament_id), key=lambda item: item["number"])
 
+        self._site_qr_failure_logged = False
         index_html = self._site_html(tournament, settings, schedule, players, rounds, standings)
         (path / "index.html").write_text(index_html, encoding="utf-8")
         (path / "styles.css").write_text(self._site_css(), encoding="utf-8")
@@ -665,10 +666,12 @@ footer {
             qr_cell = ""
             if not pairing["is_bye"] and round_data.get("status") != "closed":
                 url = self._qr_result_url(int(round_data["tournament_id"]), int(pairing["id"]))
-                qr_cell = (
-                    f"<a href='{self._escape(url)}'>Enviar</a><br>"
+                imagem = self._qr_image_data_uri(url)
+                qr_cell = f"<a href='{self._escape(url)}'>Enviar</a><br>" + (
                     f"<img alt='QR mesa {pairing['board_number']}' width='84' height='84' "
-                    f"src='{self._escape(self._qr_image_data_uri(url))}'>"
+                    f"src='{self._escape(imagem)}'>"
+                    if imagem
+                    else "<small>QR indisponível: use o link</small>"
                 )
             rows.append(
                 "<tr>"
@@ -691,8 +694,13 @@ footer {
             "</section>"
         )
 
-    @staticmethod
-    def _qr_image_data_uri(url: str) -> str:
+    def _qr_image_data_uri(self, url: str) -> str:
+        """A imagem do QR em ``data:``; vazio quando não se gera.
+
+        Antes, a falha era engolida e o site saía com ``<img src=''>`` quebrado
+        no lugar do QR. Agora a célula diz "QR indisponível" (o link segue) e o
+        motivo vai ao log — uma vez por exportação, não uma por mesa (RG2-32).
+        """
         try:
             import qrcode
 
@@ -700,7 +708,10 @@ footer {
             buffer = io.BytesIO()
             image.save(buffer, format="PNG")
             return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
-        except Exception:
+        except Exception as exc:
+            if not getattr(self, "_site_qr_failure_logged", False):
+                logger.warning("QR do site indisponivel (%s); as mesas saem so com o link.", exc)
+                self._site_qr_failure_logged = True
             return ""
 
     def _site_team_round_section(self, round_data: dict[str, Any]) -> str:
