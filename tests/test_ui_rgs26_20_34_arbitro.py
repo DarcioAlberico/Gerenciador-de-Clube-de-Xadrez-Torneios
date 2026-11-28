@@ -252,12 +252,13 @@ def _enter(campo: Any) -> None:
 
 
 class CorrigirResultadoNaMesaTest(_ArbitroBase):
-    """RGS-20: clique direito/Shift+F10/Ctrl+E → um diálogo → resultado → motivo + Enter."""
+    """RGS-20: Ctrl+E → um diálogo → resultado → motivo + Enter.
 
-    def _clique_direito(self, item: str) -> None:
-        tree = self.app.pairing_tree
-        x, y, _w, _h = tree.bbox(item)
-        tree.event_generate("<Button-3>", x=x + 5, y=y + 5)
+    O clique direito e o Shift+F10 abriam este diálogo direto; desde o RG2-36.2
+    eles abrem o menu da mesa (com "Corrigir resultado…" no topo e as ações dos
+    dois jogadores — ver ``test_ui_rg2_36_arbitro_pratico``). O caminho de 3
+    ações segue pelo Ctrl+E.
+    """
 
     def _tecla(self, sequencia: str) -> None:
         tree = self.app.pairing_tree
@@ -268,7 +269,7 @@ class CorrigirResultadoNaMesaTest(_ArbitroBase):
 
     def test_corrigir_rodada_fechada_em_3_acoes_sem_abrir_configuracoes(self) -> None:
         self._abrir_rodadas(2)
-        item = self.app.pairing_tree.get_children()[0]
+        item = self._selecionar_mesa(0)
         mesa = self.app.pairing_detail_map[item]
         self.assertEqual("1-0", mesa["result"])
         acoes: list[str] = []
@@ -283,8 +284,8 @@ class CorrigirResultadoNaMesaTest(_ArbitroBase):
             _enter(dialogo.reason_entry)
 
         self._quando_abrir(no_dialogo)
-        acoes.append("clique direito")
-        self._clique_direito(item)
+        acoes.append("Ctrl+E")
+        self._tecla("<Control-e>")
         self.app.update()
 
         self.assertLessEqual(len(acoes), 3, acoes)
@@ -362,7 +363,7 @@ class CorrigirResultadoNaMesaTest(_ArbitroBase):
             _enter(dialogo.reason_entry)
 
         self._quando_abrir(no_dialogo)
-        self._tecla("<Shift-F10>")
+        self._tecla("<Control-e>")
         self.app.update()
 
         self.assertIn("Correções desta mesa", historicos[0])
@@ -377,7 +378,7 @@ class CorrigirResultadoNaMesaTest(_ArbitroBase):
 
     def test_reparear_rodada_seguinte_sem_resultados(self) -> None:
         self._abrir_rodadas(2)
-        item = self._selecionar_mesa(0)
+        self._selecionar_mesa(0)
         antiga = self.round_ids[2]
 
         def no_dialogo(dialogo: Any) -> None:
@@ -389,7 +390,7 @@ class CorrigirResultadoNaMesaTest(_ArbitroBase):
             _enter(dialogo.reason_entry)
 
         self._quando_abrir(no_dialogo)
-        self._clique_direito(item)
+        self._tecla("<Control-e>")
         self.app.update()
 
         self.assertIsNone(self.db.get_round(antiga), "a rodada 3 antiga devia ter sido excluída")
@@ -403,7 +404,7 @@ class CorrigirResultadoNaMesaTest(_ArbitroBase):
         for mesa in self.db.get_pairings_for_round(self.round_ids[2])[:2]:
             self.app.pairing_service.update_result(self.tournament_id, int(mesa["id"]), "1-0")
         self._abrir_rodadas(2)
-        item = self._selecionar_mesa(0)
+        self._selecionar_mesa(0)
         textos: list[str] = []
 
         def na_exclusao(dialogo: Any) -> None:
@@ -421,7 +422,7 @@ class CorrigirResultadoNaMesaTest(_ArbitroBase):
             _enter(dialogo.reason_entry)
 
         self._quando_abrir(no_dialogo)
-        self._clique_direito(item)
+        self._tecla("<Control-e>")
         self.app.update()
 
         self.assertIn("2 resultados serão apagados", textos[0])

@@ -1,0 +1,106 @@
+"""RG2-36 — fluxos do árbitro ainda com atrito (Fase 5), um teste de janela por item.
+
+Mesma base do ``test_ui_rgs26_20_34_arbitro``: 6 jogadores, R1 e R2 fechadas,
+R3 gerada sem resultados. O menu de contexto do Tk é modal no Windows
+(``tk_popup`` só volta quando o menu fecha), então os testes trocam o
+``popup_menu`` da tela por um que guarda os itens — o que o árbitro veria — e
+executam o item escolhido, como o clique faria.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from src.ui.screens.pairing_results import view as rodadas_view
+from src.ui.screens.player_actions.dialogs import WithdrawDialog
+from tests.test_ui_rgs26_20_34_arbitro import _ArbitroBase
+
+pytestmark = pytest.mark.gui
+
+
+def _item(itens: list[Any], rotulo_comeca: str) -> Any:
+    for item in itens:
+        if item is not None and str(item[0]).startswith(rotulo_comeca):
+            return item[1]
+    raise AssertionError(f"item {rotulo_comeca!r} ausente em {[i and i[0] for i in itens]}")
+
+
+class _MenuCapturado(_ArbitroBase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.menus: list[list[Any]] = []
+        original = rodadas_view.popup_menu
+
+        def capturar(_widget: Any, itens: list[Any], _x: int, _y: int) -> None:
+            self.menus.append(itens)
+
+        rodadas_view.popup_menu = capturar
+        self.addCleanup(setattr, rodadas_view, "popup_menu", original)
+
+    def _clique_direito(self, item: str) -> None:
+        tree = self.app.pairing_tree
+        x, y, _w, _h = tree.bbox(item)
+        tree.event_generate("<Button-3>", x=x + 5, y=y + 5)
+        self.app.update()
+
+
+class MenuDoJogadorNaMesaTest(_MenuCapturado):
+    """Item 2 (F5.1): clique direito na mesa mostra as ações dos dois jogadores."""
+
+    def test_clique_direito_mostra_retirar_das_brancas_e_abre_o_dialogo_dele(self) -> None:
+        self._abrir_rodadas(3)
+        item = self.app.pairing_tree.get_children()[1]
+        mesa = self.app.pairing_detail_map[item]
+
+        self._clique_direito(item)
+
+        self.assertEqual(1, len(self.menus), "o clique direito devia abrir o menu da mesa")
+        itens = self.menus[0]
+        self.assertTrue(callable(_item(itens, "Corrigir resultado")))
+        brancas = _item(itens, "Brancas: ")
+        pretas = _item(itens, "Pretas: ")
+        self.assertIsInstance(brancas, list)
+        self.assertIsInstance(pretas, list)
+        rotulo_brancas = next(i[0] for i in itens if i and str(i[0]).startswith("Brancas: "))
+        self.assertIn(mesa["white_display_name"], rotulo_brancas)
+
+        _item(brancas, "Retirar do torneio")()
+        self.app.update()
+
+        dialogo = self.app.pairing_player_actions.last_dialog
+        self.assertIsInstance(dialogo, WithdrawDialog)
+        self.assertEqual(int(mesa["white_player_id"]), dialogo.player_id)
+        dialogo.window.close()
+
+    def test_corrigir_resultado_do_menu_abre_o_dialogo_da_mesa_clicada(self) -> None:
+        self._abrir_rodadas(2)
+        item = self.app.pairing_tree.get_children()[1]
+        abertos: list[int] = []
+        self.app._result_corrections = lambda: type(
+            "Fake", (), {"open": lambda _s, pid, **_kw: abertos.append(pid)}
+        )()
+
+        self._clique_direito(item)
+        _item(self.menus[0], "Corrigir resultado")()
+
+        self.assertEqual([int(self.app.pairing_row_map[item])], abertos)
+
+    def test_ctrl_e_continua_abrindo_a_correcao_direto(self) -> None:
+        """RGS-20: o caminho de 3 ações segue pelo Ctrl+E, sem menu no meio."""
+        self._abrir_rodadas(2)
+        self._selecionar_mesa(0)
+        abertos: list[int] = []
+        self.app._result_corrections = lambda: type(
+            "Fake", (), {"open": lambda _s, pid, **_kw: abertos.append(pid)}
+        )()
+        tree = self.app.pairing_tree
+        self.app.focus_force()
+        tree.focus_set()
+        self.app.update()
+        tree.event_generate("<Control-e>")
+        self.app.update()
+
+        self.assertEqual(1, len(abertos))
+        self.assertEqual([], self.menus)
+

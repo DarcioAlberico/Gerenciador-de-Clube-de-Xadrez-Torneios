@@ -34,7 +34,47 @@ from .state import (
     player_menu,
 )
 
-MenuItems = list[tuple[str, Callable[[], Any] | None] | None]
+# ``(rótulo, comando)``: comando ``None`` = item inativo; uma lista = submenu
+# (o menu da mesa na tela de Rodadas oferece "Brancas: …" / "Pretas: …").
+MenuItems = list[tuple[str, Any] | None]
+
+
+def _fill_menu(menu: tk.Menu, itens: MenuItems, cores: dict[str, Any]) -> None:
+    for item in itens:
+        if item is None:
+            menu.add_separator()
+            continue
+        rotulo, comando = item
+        if isinstance(comando, list):
+            submenu = tk.Menu(menu, tearoff=0, **cores)
+            _fill_menu(submenu, comando, cores)
+            menu.add_cascade(label=rotulo, menu=submenu)
+            continue
+        menu.add_command(label=rotulo, command=comando, state="normal" if comando else "disabled")
+
+
+def popup_menu(widget: Any, itens: MenuItems, x: int, y: int) -> None:
+    """Desenha ``itens`` como menu de contexto em (x, y) — o único desenho de menu.
+
+    O menu da linha do jogador e o da mesa usam este; os testes o trocam, porque
+    no Windows o ``tk_popup`` é modal e só volta quando o menu fecha.
+    """
+    face = 1 if ctk.get_appearance_mode() == "Dark" else 0
+    cores = {
+        "bd": 0,
+        "activeborderwidth": 0,
+        "bg": THEME_PANEL_BG[face],
+        "fg": THEME_TEXT_MAIN[face],
+        "activebackground": THEME_ACCENT[face],
+        "activeforeground": THEME_PANEL_BG[face],
+        "disabledforeground": THEME_TEXT_SUB[face],
+    }
+    menu = tk.Menu(widget, tearoff=0, **cores)
+    _fill_menu(menu, itens, cores)
+    try:
+        menu.tk_popup(x, y)
+    finally:
+        menu.grab_release()
 
 
 class PlayerActions:
@@ -72,30 +112,7 @@ class PlayerActions:
         except Exception as exc:  # noqa: BLE001 — erro vira recado, nunca traceback
             self.host._show_error(exc)
             return
-        face = 1 if ctk.get_appearance_mode() == "Dark" else 0
-        menu = tk.Menu(
-            widget,
-            tearoff=0,
-            bd=0,
-            activeborderwidth=0,
-            bg=THEME_PANEL_BG[face],
-            fg=THEME_TEXT_MAIN[face],
-            activebackground=THEME_ACCENT[face],
-            activeforeground=THEME_PANEL_BG[face],
-            disabledforeground=THEME_TEXT_SUB[face],
-        )
-        for item in itens:
-            if item is None:
-                menu.add_separator()
-                continue
-            rotulo, comando = item
-            menu.add_command(
-                label=rotulo, command=comando, state="normal" if comando else "disabled"
-            )
-        try:
-            menu.tk_popup(x, y)
-        finally:
-            menu.grab_release()
+        popup_menu(widget, itens, x, y)
 
     def bind_tree(self, tree: Any, player_id_of: Callable[[str], int | None]) -> None:
         """Clique direito, Shift+F10 e a tecla Menu abrem o menu da linha."""

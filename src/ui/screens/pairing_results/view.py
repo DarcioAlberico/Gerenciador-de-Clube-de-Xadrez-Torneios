@@ -47,6 +47,8 @@ from .knockout import KnockoutActions
 from .qr import QrResultActions
 from .swaps import BoardSwapActions
 from .correction import ResultCorrectionActions
+from ..player_actions import PlayerActions
+from ..player_actions.menu import MenuItems, popup_menu
 from .state import (
     RESULT_COLUMN_INDEX,
     RESULT_SHORTCUTS,
@@ -382,14 +384,18 @@ class PairingResultsMixin:
         # letra e letra.
         for tecla, resultado in WALKOVER_SHORTCUTS.items():
             self.pairing_tree.bind(tecla, lambda event, valor=resultado: self._quick_save_result(valor))
-        # "Corrigir resultado…" (RGS-20): a ação mora na mesa. Clique direito,
-        # Shift+F10 (a tecla de menu de contexto) e Ctrl+E abrem o MESMO
-        # diálogo — sem menu no meio, que custaria uma ação a mais.
-        for sequencia in ("<Button-3>", "<Shift-F10>", "<App>", "<Control-e>", "<Control-E>"):
+        # Menu da mesa (RG2-36.2): clique direito, Shift+F10 e a tecla Menu
+        # mostram "Corrigir resultado…" e as ações dos dois jogadores — a
+        # queixa original do árbitro era não achar "Retirar" aqui. O Ctrl+E
+        # segue abrindo a correção direto (RGS-20: 3 ações, sem menu no meio).
+        for sequencia in ("<Button-3>", "<Shift-F10>", "<App>"):
             try:
-                self.pairing_tree.bind(sequencia, self._open_result_correction)
+                self.pairing_tree.bind(sequencia, self._open_pairing_menu)
             except TclError:  # tecla que esta plataforma não conhece (<App>)
                 pass
+        for sequencia in ("<Control-e>", "<Control-E>"):
+            self.pairing_tree.bind(sequencia, self._open_result_correction)
+        self.pairing_player_actions = PlayerActions(self, on_changed=self._reload_current_round)
         self._bind_pairing_result_shortcuts()
         self._bind_screen_undo()
         self.pairing_tree.focus_set()
@@ -1236,23 +1242,66 @@ class PairingResultsMixin:
     def _result_corrections(self) -> ResultCorrectionActions:
         return ResultCorrectionActions(self)
 
-    def _open_result_correction(self, event: Any = None) -> str:
-        """Clique direito / Shift+F10 / Ctrl+E numa mesa: abre o dialogo unico."""
+    def _pairing_menu_items(self, item: str) -> MenuItems:
+        """O menu da mesa: corrigir o resultado e as ações de cada jogador (RG2-36.2)."""
+        detalhe = self.pairing_detail_map.get(item) or {}
+        itens: MenuItems = [("Corrigir resultado… (Ctrl+E)", self._open_result_correction)]
+        lados = (
+            ("Brancas", "white_player_id", "white_display_name"),
+            ("Pretas", "black_player_id", "black_display_name"),
+        )
+        jogadores: MenuItems = []
+        for lado, chave_id, chave_nome in lados:
+            player_id = int(detalhe.get(chave_id) or 0)
+            if not player_id or (lado == "Pretas" and detalhe.get("is_bye")):
+                continue
+            nome = str(detalhe.get(chave_nome) or "")
+            jogadores.append((f"{lado}: {nome}", self.pairing_player_actions.menu_items(player_id)))
+        if jogadores:
+            itens.append(None)
+            itens.extend(jogadores)
+        return itens
+
+    def _open_pairing_menu(self, event: Any = None) -> str:
+        """Clique direito / Shift+F10 / tecla Menu numa mesa: o menu da mesa."""
         tree = getattr(self, "pairing_tree", None)
         if tree is None:
             return "break"
         if event is not None and getattr(event, "num", None) == 3:
-            # Clique direito numa linha não selecionada corrige ESSA linha.
+            # Clique direito numa linha não selecionada vale para ESSA linha.
             linha = tree.identify_row(event.y)
-            if linha:
-                tree.selection_set(linha)
-                tree.focus(linha)
+            if not linha:
+                return "break"
+            tree.selection_set(linha)
+            tree.focus(linha)
+            x, y = event.x_root, event.y_root
+        else:
+            selecionadas = tree.selection()
+            linha = tree.focus() or (selecionadas[0] if selecionadas else "")
+            if not linha:
+                return "break"
+            caixa = tree.bbox(linha) or (0, 0, 0, 0)
+            x = tree.winfo_rootx() + int(caixa[0]) + 24
+            y = tree.winfo_rooty() + int(caixa[1]) + int(caixa[3])
+        try:
+            itens = self._pairing_menu_items(linha)
+        except Exception as exc:  # noqa: BLE001 — erro vira recado, nunca traceback
+            self._show_error(exc)
+            return "break"
+        popup_menu(tree, itens, x, y)
+        return "break"
+
+    def _open_result_correction(self, _event: Any = None) -> str:
+        """Ctrl+E numa mesa, ou "Corrigir resultado…" do menu: o diálogo único."""
+        tree = getattr(self, "pairing_tree", None)
+        if tree is None:
+            return "break"
         target_id = self._selected_pairing_id()
         if not target_id:
             self._show_error(
                 AppError(
                     "Selecione um tabuleiro." if getattr(self, "pairing_team_mode", False) else "Selecione uma mesa.",
-                    suggestion="Clique com o botão direito na mesa, ou selecione-a e tecle Ctrl+E.",
+                    suggestion="Selecione a mesa e tecle Ctrl+E, ou use o clique direito.",
                 )
             )
             return "break"
