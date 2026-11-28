@@ -25,3 +25,14 @@ os.environ.setdefault("ALBERICUS_INITIAL_COLOR", "W")
 # skips de criação de raiz (ver cancel_pending_callbacks), mas NÃO funciona: a
 # âncora vira o _default_root do tkinter e os menus da AlbericusApp passam a ser
 # criados no interpretador errado, quebrando ~6 testes de layout. Já tentado.
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _diagnostico_do_gacrux_no_temporario(tmp_path, monkeypatch):
+    """O TRF de uma falha do Gacrux (RG2-41) vai para a pasta do teste, não para o AppData do usuário."""
+    from src.services.pairing import gacrux_engine
+
+    monkeypatch.setattr(gacrux_engine, "diagnostics_dir", lambda: tmp_path / "diagnostico")

@@ -123,7 +123,7 @@ class ToastStack:
         try:
             toast.destroy()
         except Exception:
-            pass  # o toast já foi destruído (fechado antes do prazo)
+            pass  # silencioso: o toast já foi destruído, fechado antes do prazo (nada a tratar)
         self.restack()
 
     def clear(self) -> None:
@@ -140,7 +140,7 @@ class ToastStack:
                 toast.place(relx=1.0, rely=1.0, x=-self._margin, y=-offset, anchor="se")
                 offset += height + self._gap
             except Exception:
-                pass  # toast destruído durante o reposicionamento
+                pass  # silencioso: toast destruído durante o reposicionamento (os outros seguem empilhados)
 
     def _fire(self, toast: ctk.CTkFrame, callback: Callable[[], None]) -> None:
         """Clique na ação: fecha o toast antes de agir, para o callback poder

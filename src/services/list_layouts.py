@@ -71,7 +71,7 @@ def normalize_column_specs(raw: Any, report_key: str) -> list[dict[str, Any]]:
             return []
         try:
             items = json.loads(raw)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError):  # silencioso: colunas gravadas ilegíveis voltam ao padrão (a lista usa as colunas padrão)
             return []
     if not isinstance(items, list):
         return []

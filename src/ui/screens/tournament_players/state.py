@@ -151,7 +151,7 @@ def parse_rating(text: str) -> int | None:
         return 0
     try:
         return int(limpo)
-    except ValueError:
+    except ValueError:  # silencioso: None é o sinal de número inválido (o chamador mostra a mensagem do campo)
         return None
 
 

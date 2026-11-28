@@ -244,10 +244,19 @@ class FederationReportsMixin:
 
         pairing_headers: list[str] | None = None
         pairing_rows: list[list[Any]] = []
+        warnings: list[str] = []
         for round_data in sorted(self.db.list_rounds(tournament_id), key=lambda item: item["number"]):
             try:
                 _, headers, rows = self._pairings_section(round_data["id"])
-            except Exception:
+            except AppError as exc:
+                # A rodada fica fora do pacote, mas quem exporta fica sabendo.
+                logger.warning(
+                    "Exportacao Access do torneio %s: rodada %s fora do pacote (%s)",
+                    tournament_id,
+                    round_data["number"],
+                    exc,
+                )
+                warnings.append(f"Rodada {round_data['number']} ficou fora do pacote: {exc}")
                 continue
             if pairing_headers is None:
                 pairing_headers = ["Rodada", *headers]
@@ -274,6 +283,7 @@ class FederationReportsMixin:
             "accdb": accdb,
             "driver_available": access_driver_available(),
             "tables": list(tables.keys()),
+            "warnings": warnings,
         }
 
     def export_round_package(

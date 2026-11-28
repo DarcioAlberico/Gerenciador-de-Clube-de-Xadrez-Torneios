@@ -114,6 +114,7 @@ class LegacyMigrations:
             60: self._migrate_to_v60,
             61: self._migrate_to_v61,
             62: self._migrate_to_v62,
+            63: self._migrate_to_v63,
         }
 
     def _ensure_current_schema(self, connection: sqlite3.Connection) -> None:
@@ -241,6 +242,8 @@ class LegacyMigrations:
             self._migrate_to_v61(connection)
         if self.db.SCHEMA_VERSION >= 62:
             self._migrate_to_v62(connection)
+        if self.db.SCHEMA_VERSION >= 63:
+            self._migrate_to_v63(connection)
 
     def _migrate_to_v1(self, connection: sqlite3.Connection) -> None:
         now = self.db.now()
@@ -583,7 +586,7 @@ class LegacyMigrations:
             try:
                 connection.execute(f"ALTER TABLE members ADD COLUMN {col} {col_type}")
             except sqlite3.OperationalError:
-                pass  # coluna já existe: a migração e idempotente
+                pass  # silencioso: coluna já existe: a migração é idempotente (nada a tratar)
 
     def _migrate_to_v15(self, connection: sqlite3.Connection) -> None:
         connection.execute(
@@ -2573,6 +2576,35 @@ class LegacyMigrations:
             connection.execute(
                 "ALTER TABLE tournament_categories ADD COLUMN accepts_below INTEGER NOT NULL DEFAULT 0"
             )
+
+    def _migrate_to_v63(self, connection: sqlite3.Connection) -> None:
+        """Um envio pendente por mesa (RG2-40).
+
+        Antes do índice ``UNIQUE(pairing_id) WHERE status = 'submitted'``, dois
+        celulares podiam deixar dois pendentes da mesma mesa. Fica o mais antigo
+        (o primeiro que chegou); os outros viram "rejected", com o motivo, e
+        continuam no histórico. O índice é criado depois, por ``_create_indexes``.
+        """
+        if "result_submissions" not in {
+            str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }:
+            return
+        connection.execute(
+            """
+            UPDATE result_submissions
+            SET status = 'rejected',
+                reviewer = 'sistema',
+                reviewed_at = ?,
+                reason = 'Envio duplicado da mesma mesa: ficou o primeiro (RG2-40).'
+            WHERE status = 'submitted'
+              AND id NOT IN (
+                  SELECT MIN(id) FROM result_submissions
+                  WHERE status = 'submitted'
+                  GROUP BY pairing_id
+              )
+            """,
+            (self.db.now(),),
+        )
 
     def _acentuar_semeado(
         self, connection: sqlite3.Connection, tabela: str, padrao: dict[str, Any]

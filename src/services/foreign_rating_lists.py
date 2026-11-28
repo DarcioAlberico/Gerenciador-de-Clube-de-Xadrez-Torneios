@@ -69,7 +69,7 @@ def _parse_int(value: Any) -> int:
         return 0
     try:
         return int(float(text))
-    except ValueError:
+    except ValueError:  # silencioso: número ilegível da lista estrangeira vale 0 (a importação trata 0 como sem rating)
         return 0
 
 

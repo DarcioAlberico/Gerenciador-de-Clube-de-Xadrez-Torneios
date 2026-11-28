@@ -245,7 +245,7 @@ class ImportService:
     def _birth_year_from_age(value: str) -> str:
         try:
             age = int(float(str(value).strip()))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError):  # silencioso: idade ilegível não vira ano de nascimento (o jogador entra sem nascimento)
             return ""
         if age <= 0 or age > 120:
             return ""
@@ -288,20 +288,39 @@ class ImportService:
 
     # --- REG-02: perfis de mapeamento reutilizáveis -----------------------
 
+    MAPPING_PROFILES_SETTING = "import_mapping_profiles"
+
     def list_mapping_profiles(self) -> dict[str, dict[str, str]]:
-        raw = str(self.db.get_app_settings().get("import_mapping_profiles") or "").strip()
+        """Perfis de mapeamento gravados; ilegíveis listam vazio e avisam no log (RG2-32)."""
+        profiles, legivel = self._stored_mapping_profiles()
+        if not legivel:
+            logger.warning("Perfis de mapeamento (%s) ilegiveis; nenhum listado.", self.MAPPING_PROFILES_SETTING)
+        return profiles
+
+    def _stored_mapping_profiles(self) -> tuple[dict[str, dict[str, str]], bool]:
+        raw = str(self.db.get_app_settings().get(self.MAPPING_PROFILES_SETTING) or "").strip()
         if not raw:
-            return {}
+            return {}, True
         try:
             data = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
-            return {}
+            return {}, False
         if not isinstance(data, dict):
-            return {}
+            return {}, False
         profiles: dict[str, dict[str, str]] = {}
         for name, mapping in data.items():
             if isinstance(mapping, dict):
                 profiles[str(name)] = {str(k): str(v) for k, v in mapping.items() if v}
+        return profiles, True
+
+    def _writable_mapping_profiles(self) -> dict[str, dict[str, str]]:
+        """Os perfis gravados, para regravar; recusa se ilegíveis — regravar apagaria todos."""
+        profiles, legivel = self._stored_mapping_profiles()
+        if not legivel:
+            raise AppError(
+                "Os perfis de mapeamento gravados estão ilegíveis. Nada foi gravado, para não apagar "
+                "os perfis existentes; restaure um backup ou peça suporte."
+            )
         return profiles
 
     @requires("tournament_write")
@@ -309,19 +328,19 @@ class ImportService:
         name = str(name or "").strip()
         if not name:
             raise AppError("Informe um nome para o perfil de mapeamento.")
-        profiles = self.list_mapping_profiles()
+        profiles = self._writable_mapping_profiles()
         profiles[name] = {str(k): str(v) for k, v in mapping.items() if v}
         self.db.save_app_settings(
-            {"import_mapping_profiles": json.dumps(profiles, ensure_ascii=False)}
+            {self.MAPPING_PROFILES_SETTING: json.dumps(profiles, ensure_ascii=False)}
         )
 
     @requires("tournament_write")
     def delete_mapping_profile(self, name: str) -> None:
-        profiles = self.list_mapping_profiles()
+        profiles = self._writable_mapping_profiles()
         if str(name) in profiles:
             del profiles[str(name)]
             self.db.save_app_settings(
-                {"import_mapping_profiles": json.dumps(profiles, ensure_ascii=False)}
+                {self.MAPPING_PROFILES_SETTING: json.dumps(profiles, ensure_ascii=False)}
             )
 
     def import_players_csv(self, tournament_id: int, file_path: str | Path) -> dict[str, Any]:
@@ -521,7 +540,7 @@ class ImportService:
         seen_keys: set[tuple[str, str]] = set()
 
         for line_number, row in rows:
-            payload, row_errors = self._member_payload_from_row(row)
+            payload, row_errors, row_warnings = self._member_payload_from_row(row)
             if row_errors:
                 skipped += 1
                 errors.extend(f"Linha {line_number}: {error}" for error in row_errors)
@@ -539,6 +558,7 @@ class ImportService:
                 skipped += 1
                 errors.append(f"Linha {line_number}: {exc}")
                 continue
+            errors.extend(f"Linha {line_number}: {aviso}" for aviso in row_warnings)
 
             created = self.db.get_member(member_id)
             if created:
@@ -548,8 +568,10 @@ class ImportService:
 
         return {"imported": imported, "skipped": skipped, "errors": errors}
 
-    def _member_payload_from_row(self, row: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    def _member_payload_from_row(self, row: dict[str, Any]) -> tuple[dict[str, Any], list[str], list[str]]:
+        """``(payload, erros, avisos)``: erro recusa a linha; aviso a importa e fica na lista."""
         errors: list[str] = []
+        warnings: list[str] = []
         full_name = self._pick(row, "name", "nome", "membro", "aluno", "jogador", "nome completo")
         surname = self._pick(row, "surname", "sobrenome")
         name = full_name
@@ -575,10 +597,12 @@ class ImportService:
         if class_error:
             errors.append(class_error)
 
-        learning_level_id = self._resolve_learning_level_id(
+        learning_level_id, level_warning = self._resolve_learning_level_id(
             self._pick(row, "learning_level_id", "nivel_id", "id_nivel"),
             self._pick(row, "learning_level", "nivel", "nivel de aprendizagem"),
         )
+        if level_warning:
+            warnings.append(level_warning)
         member_birth_date, birth_error = self._pick_date(
             row, "birth_date", "nascimento", "data nascimento", "data de nascimento", label="data de nascimento"
         )
@@ -615,7 +639,7 @@ class ImportService:
                 row, errors, "rating rápido online", "online_rapid_rating", "rapid online", "rating rapid"
             ),
         }
-        return payload, errors
+        return payload, errors, warnings
 
     def _resolve_club_id(self, raw_id: str, raw_name: str) -> tuple[int, str]:
         if raw_id:
@@ -663,19 +687,23 @@ class ImportService:
             return class_id, ""
         return None, ""
 
-    def _resolve_learning_level_id(self, raw_id: str, raw_name: str) -> int | None:
+    def _resolve_learning_level_id(self, raw_id: str, raw_name: str) -> tuple[int | None, str]:
+        """``(id, aviso)``: nível que não existe importa o membro sem nível e diz qual (RG2-32)."""
         if raw_id:
             try:
                 level_id = int(raw_id)
             except ValueError:
-                return None
-            return level_id if self.db.get_learning_level(level_id) else None
+                return None, f"nível de aprendizagem “{raw_id}” ilegível; membro importado sem nível."
+            if self.db.get_learning_level(level_id):
+                return level_id, ""
+            return None, f"nível de aprendizagem {level_id} não existe; membro importado sem nível."
         if raw_name:
             normalized = self._normalize_text(raw_name)
             for level in self.db.list_learning_levels(active_only=False):
                 if self._normalize_text(str(level.get("name") or "")) == normalized:
-                    return int(level["id"])
-        return None
+                    return int(level["id"]), ""
+            return None, f"nível de aprendizagem “{raw_name}” não existe; membro importado sem nível."
+        return None, ""
 
     @classmethod
     def _matches_existing_member(cls, payload: dict[str, Any], existing_members: list[dict[str, Any]]) -> bool:
@@ -854,7 +882,7 @@ class ImportService:
             if pd.isna(value):
                 return ""
         except Exception:
-            pass  # pandas ausente ou valor não escalar: a célula segue como veio
+            pass  # silencioso: pandas ausente ou valor não escalar: a célula segue como veio (o leitor da linha valida o campo)
         return value
 
     def _online_registration_rows(self, tournament_id: int, file_path: str | Path) -> list[dict[str, Any]]:

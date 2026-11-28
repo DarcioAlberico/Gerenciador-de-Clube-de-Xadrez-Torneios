@@ -197,7 +197,7 @@ class CommunicationService:
         for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
             try:
                 return datetime.strptime(text, fmt).strftime("%Y-%m-%d %H:%M:%S")
-            except ValueError:
+            except ValueError:  # silencioso: tenta o formato seguinte (sem nenhum, o ValueError abaixo diz o formato certo)
                 continue
         raise ValueError("Data/hora inválida. Use o formato AAAA-MM-DD HH:MM.")
 

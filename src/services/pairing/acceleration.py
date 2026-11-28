@@ -278,7 +278,7 @@ def acceleration_spec(method: str) -> dict[str, Any]:
                     spec["bonus"] = float(value)
                 elif key in ("upper", "upper_fraction"):
                     spec["upper_fraction"] = max(0.0, min(1.0, float(value)))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError):  # silencioso: parâmetro ilegível da aceleração fica no padrão do esquema (a seleção do esquema segue valendo)
                 continue
         return spec
 

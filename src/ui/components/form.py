@@ -136,7 +136,7 @@ class FormStack:
         alvo = getattr(campo, "_entry", None) or campo
         try:
             alvo.bind("<Return>", lambda _e: self._submit(), add="+")  # type: ignore[misc]
-        except Exception:  # pragma: no cover - widget sem bind
+        except Exception:  # pragma: no cover — silencioso: widget sem bind (o envio continua pelo botão)
             pass
 
     def focus_first(self) -> None:
@@ -146,7 +146,7 @@ class FormStack:
             try:
                 alvo.focus_set()
                 return
-            except Exception:  # pragma: no cover
+            except Exception:  # pragma: no cover — silencioso: campo destruído ou sem foco possível (o foco tenta o campo seguinte)
                 continue
 
     def widget(self, widget: Any, *, label: str = "", help_text: str = "") -> Any:

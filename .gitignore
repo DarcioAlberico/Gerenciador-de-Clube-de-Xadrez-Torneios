@@ -33,3 +33,5 @@ tests/gacrux_pair_*.out.json
 tests/stress_failures.jsonl
 tests/bench_*.log
 tests/*pyspy*.txt
+# RG2-41: listas oficiais baixadas têm dados pessoais de jogadores (o repositório é público)
+Listas Jogadores CBX/

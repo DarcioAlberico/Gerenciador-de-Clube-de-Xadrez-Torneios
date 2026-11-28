@@ -146,7 +146,7 @@ class PlayerActions:
         for sequencia in ("<Shift-F10>", "<App>"):
             try:
                 tree.bind(sequencia, pelo_teclado, add="+")
-            except tk.TclError:  # pragma: no cover - tecla inexistente na plataforma
+            except tk.TclError:  # pragma: no cover — silencioso: tecla inexistente na plataforma (o menu abre pelo mouse)
                 continue
 
     # ---- Diálogos --------------------------------------------------------- #

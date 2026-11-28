@@ -391,7 +391,7 @@ class PairingResultsMixin:
         for sequencia in ("<Button-3>", "<Shift-F10>", "<App>"):
             try:
                 self.pairing_tree.bind(sequencia, self._open_pairing_menu)
-            except TclError:  # tecla que esta plataforma não conhece (<App>)
+            except TclError:  # silencioso: tecla que esta plataforma não conhece, ex.: <App> (o menu abre pelo mouse)
                 pass
         for sequencia in ("<Control-e>", "<Control-E>"):
             self.pairing_tree.bind(sequencia, self._open_result_correction)
@@ -1430,7 +1430,7 @@ class PairingResultsMixin:
                     logger.exception("Falha ao mostrar o aviso da reconciliacao")
             try:
                 self.after(self._RECONCILE_POLL_MS, drenar)
-            except Exception:  # janela destruída: o laço acaba aqui
+            except Exception:  # silencioso: janela destruída: o laço de reconciliação acaba aqui (a pendência fica no banco)
                 pass
 
         drenar()

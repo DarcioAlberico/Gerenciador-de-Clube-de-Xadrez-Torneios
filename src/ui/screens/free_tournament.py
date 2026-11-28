@@ -42,7 +42,7 @@ class FreeTournamentMixin:
         """True se o operador pediu para nao ver mais o aviso do Modo Livre."""
         try:
             return str(self.db.get_app_settings().get("free_mode_notice_hidden") or "0") == "1"
-        except Exception:
+        except Exception:  # silencioso: sem conseguir ler a preferência, o aviso aparece (é o lado seguro)
             return False
 
     def show_free_tournament_mode(self) -> ctk.CTkToplevel | None:
@@ -168,7 +168,7 @@ class FreeTournamentMixin:
         def _grab() -> None:
             try:
                 dialog.grab_set()
-            except Exception:  # janela ainda não visível em alguns gerenciadores
+            except Exception:  # silencioso: janela ainda não visível em alguns gerenciadores (o diálogo segue sem modal)
                 pass
 
         dialog.after(50, _grab)

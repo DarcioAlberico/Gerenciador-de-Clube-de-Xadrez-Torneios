@@ -197,7 +197,10 @@ class ColumnLayoutServiceTest(unittest.TestCase):
             raise RuntimeError("disco cheio")
 
         self.db.save_column_layout = explode  # type: ignore[method-assign]
-        self.service.remember(1, self.chave, PADROES, {**PADROES, "nome": 350})
+        with self.assertLogs("src.services.column_layout_service", level="ERROR") as registro:
+            guardado = self.service.remember(1, self.chave, PADROES, {**PADROES, "nome": 350})
+        self.assertEqual({"nome": 350}, guardado)
+        self.assertIn(self.chave, registro.output[0])
 
 
 class MigracaoV44Test(unittest.TestCase):

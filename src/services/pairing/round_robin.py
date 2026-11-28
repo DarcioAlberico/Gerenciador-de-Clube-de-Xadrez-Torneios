@@ -136,11 +136,11 @@ def missing_from_calendar(
 
 
 def late_entry_warning(names: Sequence[str]) -> str:
-    return _late_entry_warning(names, formato="rodizio")
+    return _late_entry_warning(names, formato="rodízio")
 
 
 def withdrawn_on_board_warning(names: Sequence[str]) -> str:
-    return _withdrawn_on_board_warning(names, formato="rodizio")
+    return _withdrawn_on_board_warning(names, formato="rodízio")
 
 
 def rounds_mismatch_warning(configured: int, calendar: int, *, double: bool) -> str:
@@ -176,5 +176,5 @@ def annulment_warning(names: Sequence[str], scheduled_rounds: int) -> str:
         f"de {scheduled_rounds} rodada(s)). A regra FIDE do rodízio (C.05) manda "
         "anular os resultados de quem desiste antes da metade; o Albericus NÃO "
         "anula sozinho, porque isso reescreve a classificação publicada — a "
-        "decisão e sua, com o regulamento do evento."
+        "decisão é sua, com o regulamento do evento."
     )

@@ -467,14 +467,16 @@ class MemberService:
         if learning_level_id and not self.db.get_learning_level(learning_level_id):
             raise AppError("Nível de aprendizagem não encontrado.")
 
+        # Antes, rating online ilegível virava 0 calado (RG2-32); agora é recusado
+        # como o rating do clube, logo acima.
         try:
             online_blitz_rating = int(data.get("online_blitz_rating") or 0)
-        except ValueError:
-            online_blitz_rating = 0
+        except ValueError as exc:
+            raise AppError("Rating online de blitz do membro inválido.") from exc
         try:
             online_rapid_rating = int(data.get("online_rapid_rating") or 0)
-        except ValueError:
-            online_rapid_rating = 0
+        except ValueError as exc:
+            raise AppError("Rating online de rápido do membro inválido.") from exc
 
         sexo_digitado = str(data.get("sex") or "").strip()
         sex = normalized_sex(sexo_digitado)

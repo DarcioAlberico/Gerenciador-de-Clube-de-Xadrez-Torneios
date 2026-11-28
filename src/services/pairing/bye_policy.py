@@ -67,7 +67,7 @@ class ByePolicy:
 def _as_int(value: Any) -> int:
     try:
         return max(0, int(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # silencioso: limite ilegível vale 0, que é sem essa regra (a política de byes segue sem ela)
         return 0
 
 

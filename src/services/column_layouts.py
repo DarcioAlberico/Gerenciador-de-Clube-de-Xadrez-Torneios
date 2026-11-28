@@ -50,7 +50,7 @@ def clamp_width(value: Any) -> int:
     """Converte para inteiro dentro de [piso, teto]; 0 quando não é número."""
     try:
         width = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # silencioso: largura ilegível vale 0, o mesmo que sem largura (quem chama não grava nem aplica largura 0)
         return 0
     if width <= 0:
         return 0
@@ -70,7 +70,7 @@ def normalize_widths(raw: Any) -> dict[str, int]:
             return {}
         try:
             data = json.loads(raw)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError):  # silencioso: larguras gravadas ilegíveis voltam ao padrão (a tabela abre com as larguras padrão)
             return {}
     if not isinstance(data, dict):
         return {}

@@ -36,12 +36,42 @@ def k_factor(
     """
     value = int(rating or 0)
 
-    if k_override:
-        try:
-            return _capped(regulation, int(k_override), games, OVERRIDE)
-        except (TypeError, ValueError):
-            pass  # K digitado inválido: vale a regra do regulamento, abaixo
+    override, problema = _override_k(k_override)
+    if override:
+        return _capped(regulation, override, games, OVERRIDE)
+    k, origem = _regulation_k(regulation, value, games_played, birth_year, tournament_year, games)
+    if problema:
+        # O K do cadastro não se lê: vale o regulamento, mas a origem diz por quê
+        # (RG2-32) — antes voltava ao regulamento calado, e K negativo passava.
+        return k, f"{problema}; {origem}"
+    return k, origem
 
+
+K_OVERRIDE_MAX = 100
+
+
+def _override_k(k_override: object) -> tuple[int, str]:
+    """`(K, "")` do cadastro, `(0, "")` sem K no cadastro, `(0, motivo)` quando inválido."""
+    if k_override is None or k_override == "" or k_override == 0:
+        return 0, ""
+    texto = str(k_override).strip()
+    try:
+        numero = float(texto.replace(",", "."))
+    except ValueError:
+        return 0, f"K do cadastro inválido ({texto})"
+    if not numero.is_integer() or not 1 <= numero <= K_OVERRIDE_MAX:
+        return 0, f"K do cadastro inválido ({texto})"
+    return int(numero), ""
+
+
+def _regulation_k(
+    regulation: RatingRegulation,
+    value: int,
+    games_played: int | None,
+    birth_year: int | None,
+    tournament_year: int | None,
+    games: int,
+) -> tuple[int, str]:
     if games_played is not None and int(games_played) < regulation.k_new_games:
         return _capped(regulation, regulation.k_new, games, NEW_PLAYER)
 

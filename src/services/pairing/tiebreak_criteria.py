@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 
 @dataclass(frozen=True)
@@ -295,28 +295,43 @@ def dedup_codes(codes: list[str]) -> list[str]:
     return ordered
 
 
-def _parse_tiebreak_sequence(
+class TiebreakReading(NamedTuple):
+    """Sequência de desempates lida e o que ficou de fora (RG2-32).
+
+    ``discards`` diz, em português, cada item descartado: a sequência que não
+    se lê, o código que o programa não conhece, o repetido, o item sem forma.
+    Vazio quando a leitura foi limpa. ``points``/critério principal tirados de
+    propósito (``drop``) não são descarte: nunca foram desempate.
+    """
+
+    sequence: list[dict[str, Any]]
+    discards: list[str]
+
+
+def _read_tiebreak_sequence(
     raw: Any,
     registry: dict[str, TiebreakCriterion],
     drop: set[str],
-) -> list[dict[str, Any]]:
+) -> TiebreakReading:
     """Normaliza uma sequência de desempates vinda do banco/UI.
 
     Aceita string JSON ou lista; cada item pode ser um código (str) ou um dict
     {"code", "params"}. Descarta códigos desconhecidos, duplicados e os de
-    `drop`. Sequência inválida/vazia retorna [] (= usar o padrão).
+    `drop`. Sequência inválida/vazia vira [] (= usar o padrão) — e o motivo de
+    cada descarte volta junto, para quem lê avisar (RG2-32).
     """
     if not raw:
-        return []
+        return TiebreakReading([], [])
     items: Any = raw
     if isinstance(raw, str):
         try:
             items = json.loads(raw)
         except (ValueError, TypeError):
-            return []
+            return TiebreakReading([], ["sequência gravada ilegível; vale o padrão"])
     if not isinstance(items, list):
-        return []
+        return TiebreakReading([], ["sequência gravada não é uma lista; vale o padrão"])
     result: list[dict[str, Any]] = []
+    discards: list[str] = []
     seen: set[str] = set()
     for entry in items:
         if isinstance(entry, str):
@@ -326,23 +341,38 @@ def _parse_tiebreak_sequence(
             raw_params = entry.get("params")
             params = dict(raw_params) if isinstance(raw_params, dict) else {}
         else:
+            discards.append(f"item sem forma de desempate: {entry!r}")
             continue
-        if code in drop or code not in registry or code in seen:
+        if code in drop:
+            continue
+        if code not in registry:
+            discards.append(f"desempate desconhecido: {code or '(vazio)'}")
+            continue
+        if code in seen:
+            discards.append(f"desempate repetido: {code}")
             continue
         seen.add(code)
         # Normaliza na porta de entrada (TBK-04): o que estiver salvo no banco
         # passa a chegar completo e validado a quem calcula, e um parâmetro que
         # o critério perdeu numa versão nova some aqui, sem quebrar a sequência.
         result.append({"code": code, "params": normalize_criterion_params(code, params, registry)})
-    return result
+    return TiebreakReading(result, discards)
+
+
+def read_player_tiebreak_sequence(raw: Any) -> TiebreakReading:
+    return _read_tiebreak_sequence(raw, PLAYER_TIEBREAKS, drop={"points"})
+
+
+def read_team_tiebreak_sequence(raw: Any) -> TiebreakReading:
+    return _read_tiebreak_sequence(raw, TEAM_TIEBREAKS, drop=set())
 
 
 def parse_player_tiebreak_sequence(raw: Any) -> list[dict[str, Any]]:
-    return _parse_tiebreak_sequence(raw, PLAYER_TIEBREAKS, drop={"points"})
+    return read_player_tiebreak_sequence(raw).sequence
 
 
 def parse_team_tiebreak_sequence(raw: Any) -> list[dict[str, Any]]:
-    return _parse_tiebreak_sequence(raw, TEAM_TIEBREAKS, drop=set())
+    return read_team_tiebreak_sequence(raw).sequence
 
 
 def serialize_tiebreak_sequence(sequence: list[dict[str, Any]]) -> str:

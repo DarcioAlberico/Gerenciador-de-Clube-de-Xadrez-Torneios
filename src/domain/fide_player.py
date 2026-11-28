@@ -51,7 +51,7 @@ _TRANSLITERATION = str.maketrans(
 def _int(value: Any) -> int:
     try:
         number = int(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # silencioso: rating ilegível conta como sem rating (fide_rating/seed_rating tratam 0 como sem rating)
         return 0
     return max(number, 0)
 

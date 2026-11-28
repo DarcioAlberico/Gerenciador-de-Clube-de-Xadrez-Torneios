@@ -64,7 +64,7 @@ def _is_number(value: Any) -> bool:
         return False
     try:
         return math.isfinite(float(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # silencioso: valor que não é número não é finito (o desempate cai no cálculo próprio)
         return False
 
 

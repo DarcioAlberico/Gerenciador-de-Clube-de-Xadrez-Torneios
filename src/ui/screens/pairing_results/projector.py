@@ -275,7 +275,7 @@ class ProjectorWindow:
         if self._after is not None:
             try:
                 self.dialog.after_cancel(self._after)
-            except Exception:  # pragma: no cover - janela em destruicao
+            except Exception:  # pragma: no cover — silencioso: janela em destruição (nada a tratar)
                 pass
             self._after = None
 
@@ -289,7 +289,7 @@ class ProjectorWindow:
         self._cancel_timer()
         try:
             self.dialog.destroy()
-        except Exception:  # pragma: no cover
+        except Exception:  # pragma: no cover — silencioso: janela do projetor já fechada (nada a tratar)
             pass
 
     # ---- desenho ---------------------------------------------------------- #

@@ -58,7 +58,7 @@ class Debounced:
             try:
                 self._cancel(self._pending)
             except Exception:
-                pass  # o callback já rodou ou o widget morreu; nada a cancelar
+                pass  # silencioso: o callback já rodou ou o widget morreu; nada a cancelar (nada a tratar)
             self._pending = None
 
     @property

@@ -81,7 +81,7 @@ class BusyIndicator:
             self.bar.set(0)
             self.bar.grid_remove()
         except Exception:
-            pass  # barra já destruída junto com a janela; nada a esconder
+            pass  # silencioso: barra já destruída junto com a janela; nada a esconder (nada a tratar)
 
     def reset(self) -> None:
         """Zera o contador e esconde a barra (uso em teardown/troca de tela)."""
@@ -91,4 +91,4 @@ class BusyIndicator:
             self.bar.set(0)
             self.bar.grid_remove()
         except Exception:
-            pass  # barra já destruída junto com a janela; nada a esconder
+            pass  # silencioso: barra já destruída junto com a janela; nada a esconder (nada a tratar)

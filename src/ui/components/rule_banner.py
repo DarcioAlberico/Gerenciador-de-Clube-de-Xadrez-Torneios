@@ -172,7 +172,7 @@ class RuleBannerHost:
         try:
             faixa.destroy()
         except Exception:
-            pass  # a faixa já foi destruída junto com a tela
+            pass  # silencioso: a faixa já foi destruída junto com a tela (nada a tratar)
 
     def _place(self, faixa: ctk.CTkFrame) -> None:
         alvo = None
@@ -190,4 +190,4 @@ class RuleBannerHost:
         try:
             faixa.lift()
         except Exception:
-            pass  # a faixa já foi destruída junto com a tela
+            pass  # silencioso: a faixa já foi destruída junto com a tela (nada a tratar)

@@ -31,11 +31,35 @@ def main(argv: list[str]) -> int:
 
         return selftest_main(argv[1:])
 
-    from src.ui.app import AlbericusApp
+    from src.core.database import default_db_path
+    from src.core.instance_lock import InstanceLock, InstanceLockedError
 
-    app = AlbericusApp()
-    app.mainloop()
+    # RG2-40: uma janela por banco. Duas gravariam no mesmo arquivo, cada uma
+    # com a sua tela desatualizada.
+    trava = InstanceLock(default_db_path())
+    try:
+        trava.acquire()
+    except InstanceLockedError as exc:
+        _show_already_open(str(exc))
+        return 1
+    try:
+        from src.ui.app import AlbericusApp
+
+        app = AlbericusApp()
+        app.mainloop()
+    finally:
+        trava.release()
     return 0
+
+
+def _show_already_open(mensagem: str) -> None:
+    """Avisa, numa caixa do Windows, que já há um Albericus aberto (o `.exe` não tem console)."""
+    from tkinter import Tk, messagebox
+
+    raiz = Tk()
+    raiz.withdraw()
+    messagebox.showerror("Albericus", mensagem, parent=raiz)
+    raiz.destroy()
 
 
 if __name__ == "__main__":

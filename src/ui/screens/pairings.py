@@ -541,7 +541,7 @@ class PairingPagesMixin(ArbitrationPagesMixin, PairingResultsMixin):
                 if anterior.winfo_exists():
                     anterior.destroy()
             except TclError:
-                pass  # a janela anterior já foi fechada pelo usuário
+                pass  # silencioso: a janela anterior já foi fechada pelo usuário (nada a tratar)
         self._standings_legend_label = None
         if not any(has_adjustment(item) for item in standings):
             return
