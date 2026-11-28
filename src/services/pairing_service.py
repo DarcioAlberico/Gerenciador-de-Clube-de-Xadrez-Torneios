@@ -1344,6 +1344,34 @@ class PairingService:
         )
         return {"board_number": situacao["board_number"], "result": situacao["walkover_result"]}
 
+    @requires("tournament_write")
+    @atomic
+    def withdraw_after_walkover(
+        self,
+        tournament_id: int,
+        player_id: int,
+        round_number: int,
+        status: str,
+        reason: str = "",
+        *,
+        next_round_only: bool = False,
+    ) -> dict[str, Any]:
+        """W.O. na mesa aberta e a retirada, numa operação só (RG2-36.1).
+
+        Quem vai embora no meio da rodada deixava a mesa sem resultado: o
+        árbitro retirava e só descobria a mesa pendente ao fechar a rodada.
+        Os dois entram juntos, ou nenhum — retirada recusada (sem motivo, por
+        exemplo) não deixa o W.O. gravado. ``next_round_only`` é o escopo
+        "Só a rodada N": bye Z na próxima, sem mudar o status.
+        """
+        feito = self.forfeit_absent_player(tournament_id, player_id, round_number, reason)
+        if next_round_only:
+            rodada = self.next_round_number(int(tournament_id))
+            self.miss_round(tournament_id, player_id, rodada, reason)
+        else:
+            rodada = self.set_player_participation(tournament_id, player_id, status, reason)
+        return {**feito, "effective_round": int(rodada)}
+
     def late_entry_plan(
         self,
         tournament_id: int,
@@ -4114,6 +4142,15 @@ class PairingService:
         replacement_player_id: int,
         reason: str = "",
     ) -> None:
+        """Substituição num tabuleiro de equipe da rodada gerada.
+
+        Motivo obrigatório (RG2-36.5), com a mesma regra da troca individual
+        (RGS-16, C.04.2): é alteração manual do emparceiramento.
+        """
+        reason = " ".join(str(reason or "").split())
+        erro_motivo = _manual_adjustment_reason_error(reason)
+        if erro_motivo:
+            raise AppError(erro_motivo)
         round_data = self.db.get_round(round_id)
         if not round_data or int(round_data["tournament_id"]) != int(tournament_id):
             raise AppError("Rodada não encontrada para o torneio selecionado.")

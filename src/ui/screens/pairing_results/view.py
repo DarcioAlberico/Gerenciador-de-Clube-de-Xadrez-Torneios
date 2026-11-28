@@ -47,6 +47,8 @@ from .knockout import KnockoutActions
 from .qr import QrResultActions
 from .swaps import BoardSwapActions
 from .correction import ResultCorrectionActions
+from ..player_actions import PlayerActions
+from ..player_actions.menu import MenuItems, popup_menu
 from .state import (
     RESULT_COLUMN_INDEX,
     RESULT_SHORTCUTS,
@@ -382,14 +384,18 @@ class PairingResultsMixin:
         # letra e letra.
         for tecla, resultado in WALKOVER_SHORTCUTS.items():
             self.pairing_tree.bind(tecla, lambda event, valor=resultado: self._quick_save_result(valor))
-        # "Corrigir resultado…" (RGS-20): a ação mora na mesa. Clique direito,
-        # Shift+F10 (a tecla de menu de contexto) e Ctrl+E abrem o MESMO
-        # diálogo — sem menu no meio, que custaria uma ação a mais.
-        for sequencia in ("<Button-3>", "<Shift-F10>", "<App>", "<Control-e>", "<Control-E>"):
+        # Menu da mesa (RG2-36.2): clique direito, Shift+F10 e a tecla Menu
+        # mostram "Corrigir resultado…" e as ações dos dois jogadores — a
+        # queixa original do árbitro era não achar "Retirar" aqui. O Ctrl+E
+        # segue abrindo a correção direto (RGS-20: 3 ações, sem menu no meio).
+        for sequencia in ("<Button-3>", "<Shift-F10>", "<App>"):
             try:
-                self.pairing_tree.bind(sequencia, self._open_result_correction)
+                self.pairing_tree.bind(sequencia, self._open_pairing_menu)
             except TclError:  # tecla que esta plataforma não conhece (<App>)
                 pass
+        for sequencia in ("<Control-e>", "<Control-E>"):
+            self.pairing_tree.bind(sequencia, self._open_result_correction)
+        self.pairing_player_actions = PlayerActions(self, on_changed=self._reload_current_round)
         self._bind_pairing_result_shortcuts()
         self._bind_screen_undo()
         self.pairing_tree.focus_set()
@@ -984,10 +990,12 @@ class PairingResultsMixin:
                 self.result_option.set((pairing_detail or {}).get("result") or "")
                 return False
             anterior = self._current_entry_result(int(pairing_id))
+            linha = self._selected_row_index()
             self.pairing_service.update_result(
                 self.current_tournament_id, pairing_id, result, ""
             )
             self._load_selected_round_pairings()
+            self._select_row_after(linha)
             self._offer_result_undo(int(pairing_id), pairing_detail, applied=result, previous=anterior)
             return True
         except Exception as exc:
@@ -1027,12 +1035,20 @@ class PairingResultsMixin:
         return f"Mesa {detail.get('board_number', '?')}"
 
     def _offer_result_undo(
-        self, entry_id: int, detail: dict[str, Any] | None, *, applied: str, previous: str
+        self,
+        entry_id: int,
+        detail: dict[str, Any] | None,
+        *,
+        applied: str,
+        previous: str,
+        on_undone: Callable[[], None] | None = None,
     ) -> None:
         """Toast "Mesa 7 → 1-0 · Desfazer (Ctrl+Z)" depois de um lançamento.
 
         O botão do toast desfaz ESTE lançamento; o Ctrl+Z, o ultimo. Sem
-        mudança (mesmo resultado de novo) não há o que desfazer.
+        mudança (mesmo resultado de novo) não há o que desfazer. O painel do
+        árbitro usa o mesmo toast (RG2-36.3), com ``on_undone`` remontando o
+        painel em vez da tabela de Rodadas.
         """
         if applied == previous:
             return
@@ -1043,6 +1059,7 @@ class PairingResultsMixin:
             "previous": previous,
             "label": rotulo,
             "done": False,
+            "on_undone": on_undone,
         }
         self._last_result_entry = entrada
         self._show_toast(
@@ -1099,7 +1116,11 @@ class PairingResultsMixin:
             entrada["done"] = True
             if getattr(self, "_last_result_entry", None) is entrada:
                 self._last_result_entry = None
-        self._reload_selecting(int(entrada["entry_id"]))
+        depois = entrada.get("on_undone")
+        if depois is not None:
+            depois()
+        else:
+            self._reload_selecting(int(entrada["entry_id"]))
         self._show_toast(
             f"Desfeito: {entrada['label']} → {entrada['previous'] or 'pendente'}", kind="info"
         )
@@ -1186,17 +1207,35 @@ class PairingResultsMixin:
         else:
             self.show_standings()
 
+    def _show_round(self, round_id: int) -> None:
+        """Põe a rodada indicada na tabela, se ainda não é ela."""
+        if self.current_round_id == round_id:
+            return
+        rotulo = next(
+            (r for r, rid in getattr(self, "round_option_map", {}).items() if rid == round_id),
+            None,
+        )
+        if rotulo is not None:
+            self.round_option.set(rotulo)
+            self._load_selected_round_pairings()
+
     def _focus_round_pending(self, round_id: int) -> None:
         """Leva a rodada indicada para a tela e o cursor para a 1a mesa pendente."""
-        if self.current_round_id != round_id:
-            rotulo = next(
-                (r for r, rid in getattr(self, "round_option_map", {}).items() if rid == round_id),
-                None,
-            )
-            if rotulo is not None:
-                self.round_option.set(rotulo)
-                self._load_selected_round_pairings()
+        self._show_round(round_id)
         self._select_first_pending_pairing()
+
+    def _focus_pairing(self, pairing_id: int) -> None:
+        """Leva a rodada da mesa para a tela e o cursor para ESSA mesa (RG2-36.4)."""
+        mesa = self.db.get_pairing(int(pairing_id))
+        if not mesa or not hasattr(self, "pairing_tree"):
+            return
+        self._show_round(int(mesa["round_id"]))
+        for item, pid in getattr(self, "pairing_row_map", {}).items():
+            if pid == int(pairing_id):
+                self.pairing_tree.selection_set(item)
+                self.pairing_tree.focus(item)
+                self.pairing_tree.see(item)
+                return
 
     def _confirm_and_close_round(self, rodada: dict[str, Any]) -> None:
         """Fechar rodada com a lista de pendencias na frente (RGS-25)."""
@@ -1269,23 +1308,66 @@ class PairingResultsMixin:
     def _result_corrections(self) -> ResultCorrectionActions:
         return ResultCorrectionActions(self)
 
-    def _open_result_correction(self, event: Any = None) -> str:
-        """Clique direito / Shift+F10 / Ctrl+E numa mesa: abre o dialogo unico."""
+    def _pairing_menu_items(self, item: str) -> MenuItems:
+        """O menu da mesa: corrigir o resultado e as ações de cada jogador (RG2-36.2)."""
+        detalhe = self.pairing_detail_map.get(item) or {}
+        itens: MenuItems = [("Corrigir resultado… (Ctrl+E)", self._open_result_correction)]
+        lados = (
+            ("Brancas", "white_player_id", "white_display_name"),
+            ("Pretas", "black_player_id", "black_display_name"),
+        )
+        jogadores: MenuItems = []
+        for lado, chave_id, chave_nome in lados:
+            player_id = int(detalhe.get(chave_id) or 0)
+            if not player_id or (lado == "Pretas" and detalhe.get("is_bye")):
+                continue
+            nome = str(detalhe.get(chave_nome) or "")
+            jogadores.append((f"{lado}: {nome}", self.pairing_player_actions.menu_items(player_id)))
+        if jogadores:
+            itens.append(None)
+            itens.extend(jogadores)
+        return itens
+
+    def _open_pairing_menu(self, event: Any = None) -> str:
+        """Clique direito / Shift+F10 / tecla Menu numa mesa: o menu da mesa."""
         tree = getattr(self, "pairing_tree", None)
         if tree is None:
             return "break"
         if event is not None and getattr(event, "num", None) == 3:
-            # Clique direito numa linha não selecionada corrige ESSA linha.
+            # Clique direito numa linha não selecionada vale para ESSA linha.
             linha = tree.identify_row(event.y)
-            if linha:
-                tree.selection_set(linha)
-                tree.focus(linha)
+            if not linha:
+                return "break"
+            tree.selection_set(linha)
+            tree.focus(linha)
+            x, y = event.x_root, event.y_root
+        else:
+            selecionadas = tree.selection()
+            linha = tree.focus() or (selecionadas[0] if selecionadas else "")
+            if not linha:
+                return "break"
+            caixa = tree.bbox(linha) or (0, 0, 0, 0)
+            x = tree.winfo_rootx() + int(caixa[0]) + 24
+            y = tree.winfo_rooty() + int(caixa[1]) + int(caixa[3])
+        try:
+            itens = self._pairing_menu_items(linha)
+        except Exception as exc:  # noqa: BLE001 — erro vira recado, nunca traceback
+            self._show_error(exc)
+            return "break"
+        popup_menu(tree, itens, x, y)
+        return "break"
+
+    def _open_result_correction(self, _event: Any = None) -> str:
+        """Ctrl+E numa mesa, ou "Corrigir resultado…" do menu: o diálogo único."""
+        tree = getattr(self, "pairing_tree", None)
+        if tree is None:
+            return "break"
         target_id = self._selected_pairing_id()
         if not target_id:
             self._show_error(
                 AppError(
                     "Selecione um tabuleiro." if getattr(self, "pairing_team_mode", False) else "Selecione uma mesa.",
-                    suggestion="Clique com o botão direito na mesa, ou selecione-a e tecle Ctrl+E.",
+                    suggestion="Selecione a mesa e tecle Ctrl+E, ou use o clique direito.",
                 )
             )
             return "break"
@@ -1413,8 +1495,8 @@ class PairingResultsMixin:
     def _approve_qr_submission(self, submission_id: int) -> None:
         self._qr_actions().approve(submission_id)
 
-    def _reject_qr_submission(self, submission_id: int) -> None:
-        self._qr_actions().reject(submission_id)
+    def _reject_qr_submission(self, submission_id: int) -> bool:
+        return self._qr_actions().reject(submission_id)
 
     def _open_qr_submissions_queue(self) -> None:
         self._qr_actions().open_queue()
@@ -1426,23 +1508,33 @@ class PairingResultsMixin:
             if not self._selected_pairing_id():
                 return "break"
             self.result_option.set(result)
-            selected_before = self.pairing_tree.selection()
-            children_before = list(self.pairing_tree.get_children())
-            selected_index = children_before.index(selected_before[0]) if selected_before else -1
-            if not self._save_selected_result():
-                return "break"
-            if selected_index >= 0 and hasattr(self, "pairing_tree"):
-                children = list(self.pairing_tree.get_children())
-                next_index = selected_index + 1
-                if 0 <= next_index < len(children):
-                    next_item = children[next_index]
-                    self.pairing_tree.selection_set(next_item)
-                    self.pairing_tree.focus(next_item)
-                    self.pairing_tree.see(next_item)
+            self._save_selected_result()
             return "break"
         except Exception as exc:
             self._show_error(exc)
             return "break"
+
+    def _selected_row_index(self) -> int:
+        """Posição da mesa selecionada na tabela; ``-1`` sem seleção."""
+        selecionadas = self.pairing_tree.selection()
+        linhas = list(self.pairing_tree.get_children())
+        return linhas.index(selecionadas[0]) if selecionadas and selecionadas[0] in linhas else -1
+
+    def _select_row_after(self, index: int) -> None:
+        """Depois de gravar, o cursor vai para a linha SEGUINTE (RG2-36.7).
+
+        Uma regra só para o botão, o Enter e as teclas de resultado: o botão
+        mandava para a primeira pendente e o teclado para a linha de baixo, e o
+        árbitro não sabia onde o cursor ia cair. Na última linha fica a
+        primeira pendente, que a recarga já escolheu.
+        """
+        linhas = list(self.pairing_tree.get_children())
+        if index < 0 or index + 1 >= len(linhas):
+            return
+        alvo = linhas[index + 1]
+        self.pairing_tree.selection_set(alvo)
+        self.pairing_tree.focus(alvo)
+        self.pairing_tree.see(alvo)
 
     # ---- Trocas na mesa: ponte para o módulo (B-6) -------------------------- #
 

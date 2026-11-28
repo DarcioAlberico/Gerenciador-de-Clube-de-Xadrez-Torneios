@@ -186,7 +186,7 @@ class PendingTablesSection:
             )
             host.arbitration_pending_row_map[iid] = int(item["pairing_id"])
 
-        tabela.bind("<Double-1>", lambda _evento: host.show_pairings())
+        tabela.bind("<Double-1>", lambda evento: self.open_in_rounds(tabela, evento))
         # "Corrigir resultado…" (RGS-20): o mesmo diálogo da tela Rodadas, pela
         # mesma tecla — o árbitro não decora um atalho por tela.
         for sequencia in ("<Button-3>", "<Shift-F10>", "<App>", "<Control-e>", "<Control-E>"):
@@ -286,6 +286,21 @@ class PendingTablesSection:
 
     # ---- Ponte ------------------------------------------------------------ #
 
+    def open_in_rounds(self, tabela: Any, event: Any = None) -> str:
+        """Duplo clique: a tela Rodadas aberta NA mesa clicada (RG2-36.4).
+
+        Abria na primeira pendente — o árbitro clicava na mesa 5 e caía na 1.
+        """
+        linha = tabela.identify_row(event.y) if event is not None else ""
+        if not linha:
+            selecionadas = tabela.selection()
+            linha = selecionadas[0] if selecionadas else ""
+        pairing_id = self.host.arbitration_pending_row_map.get(linha)
+        self.host.show_pairings()
+        if pairing_id:
+            self.host._focus_pairing(int(pairing_id))
+        return "break"
+
     def apply_query(self, _event: Any = None) -> None:
         entrada = self.host.arbitration_pending_query_entry
         self.host._arbitration_pending_query = entrada.get().strip()
@@ -310,8 +325,19 @@ class PendingTablesSection:
                 raise self._app_error(t("arbitration.error.table_not_found"))
             if not self._confirmed(tabela, selecionado[0], result):
                 return "break"
+            mesa = tabela.item(selecionado[0], "values")[0]
+            anterior = self.controller.current_result(int(pairing_id))
             self.controller.save_result(self.tournament_id, int(pairing_id), result)
             host.show_arbitration_panel()
+            # O mesmo "Desfazer" da tela Rodadas (RG2-36.3): o dedo torto no
+            # "1" da mesa errada se conserta sem trocar de tela.
+            host._offer_result_undo(
+                int(pairing_id),
+                {"board_number": mesa},
+                applied=result,
+                previous=anterior,
+                on_undone=host.show_arbitration_panel,
+            )
         except Exception as exc:
             host._show_error(exc)
         return "break"

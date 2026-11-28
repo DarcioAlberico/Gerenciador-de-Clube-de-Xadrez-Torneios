@@ -133,6 +133,10 @@ class ArbitrationController:
             int(tournament_id), int(pairing_id), result, reason
         )
 
+    def current_result(self, pairing_id: int) -> str:
+        """O resultado gravado agora na mesa — o "antes" do Desfazer."""
+        return str((self.db.get_pairing(int(pairing_id)) or {}).get("result") or "")
+
     def postpone_pairing(self, tournament_id: int, pairing_id: int, note: str = "") -> None:
         """Marca a mesa como adiada (ARB-02). Quem valida é o serviço."""
         self.pairing_service.postpone_pairing(int(tournament_id), int(pairing_id), note)

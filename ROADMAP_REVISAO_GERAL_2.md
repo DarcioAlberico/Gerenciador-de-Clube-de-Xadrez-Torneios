@@ -181,7 +181,8 @@ RG2-32 (falhas silenciosas, forma fixa da justificativa), RG2-40 (concorrência)
 | 2 | **código feito** em 2026-11-28, branch `fix/rg2-fase2` (empilhada na Fase 1) — D4 e D5 decididas pelo dono; gate estático verde, `.exe` com `--self-test` = 0; suíte completa: 9 testes presos ao contrato antigo, ajustados em `4f4acd9` — ver abaixo |
 | 3 | **código feito** em 2026-11-28, branch `fix/rg2-fase3` (três frentes em paralelo: fide, motor, import) — D8 decidida pelo dono; suíte completa verde (1 retrato da API atualizado), gate estático verde, `.exe` com `--self-test` = 0 — ver abaixo |
 | 4 | **código feito** em 2026-11-28, branch `fix/rg2-fase4` — D1 e D2 decididas pelo dono; suíte completa verde com a Fase 3 junta (2713 passaram), gate estático verde, `.exe` com `--self-test` = 0 — ver abaixo |
-| 5–6 | não iniciadas |
+| 5 | **código feito** em 2026-11-28, branch `fix/rg2-fase5` — suíte completa verde com as Fases 3 e 4 juntas (2733 passaram), gate estático verde, `.exe` com `--self-test` = 0; **falta a F5.4** (sessão com o árbitro) — ver abaixo |
+| 6 | não iniciada |
 
 ### Fase −1 (2026-11-27)
 
@@ -282,3 +283,16 @@ Um commit por item, na ordem 16 → 18 → 33 → 35 → 39, teste vermelho ante
 | F4.5 | RG2-39 | Categorias impossíveis recusadas; "Preencher agenda" respeita a folga; agenda em ordem não decrescente; o banco não apaga data acima do total sem ordem do serviço; aviso sem data de início | Um teste por linha | Folga = um dia inteiro livre depois da rodada marcada |
 
 **Não verificado:** teste de janela do diálogo do motivo do Modo Livre (a regra é provada no serviço); o filtro de categoria da tela de diplomas ainda lista só as categorias principais.
+
+### Fase 5 (2026-11-28)
+
+Um commit por item do RG2-36, na ordem do roadmap; cada um com o teste de janela do aceite, visto vermelho antes.
+
+| Passo | Item | Entrega | Prova | Desvio da spec |
+|---|---|---|---|---|
+| F5.1 | RG2-36.2 | Clique direito, Shift+F10 ou tecla Menu numa mesa de Rodadas: "Corrigir resultado… (Ctrl+E)" e os submenus "Brancas: …" / "Pretas: …" com as ações do jogador; `popup_menu` único para a linha do jogador e a mesa | Teste de janela: "Retirar do torneio…" das brancas abre o `WithdrawDialog` dele | O RGS-20 dizia "sem menu no meio" ali; a correção em 3 ações continua pelo Ctrl+E |
+| F5.2 | RG2-36.1 | Retirar com mesa aberta mostra "A mesa X da rodada N continua sem resultado." e "Lançar W.O. e retirar"; `withdraw_after_walkover` grava os dois juntos | Recusa da retirada desfaz o W.O. | A opção nasce marcada (a spec não diz o padrão) |
+| F5.3 | RG2-36.3–7 | Toast com "Desfazer" no painel; duplo clique abre a mesa clicada; busca na troca e motivo obrigatório na troca por equipes (no serviço); "Rejeitar" QR confirma; depois de gravar, botão e teclado vão para a linha seguinte (`_select_row_after`) | Um teste de janela por item (17 no total) | Na última linha o cursor vai para a primeira pendente; com rodada fechada fica na mesma mesa |
+| F5.4 | — | Sessão com o árbitro | **aguarda o árbitro** | — |
+
+**Não verificado:** o menu real do Tk (no Windows o `tk_popup` é modal; os testes conferem os itens e os comandos); leiaute a 800 px dos diálogos que cresceram (retirada 560×440, trocas 460×440 e 520×440).

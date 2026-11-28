@@ -227,7 +227,13 @@ class ByeDialog(PlayerDialog):
 
 
 class WithdrawDialog(PlayerDialog):
-    """Retirar: só uma rodada (bye Z) ou mudança de estado com histórico (RGS-22)."""
+    """Retirar: só uma rodada (bye Z) ou mudança de estado com histórico (RGS-22).
+
+    Com o jogador ainda numa mesa sem resultado da rodada em andamento, o
+    diálogo diz qual e oferece "Lançar W.O. e retirar", marcado (RG2-36.1).
+    """
+
+    size = (560, 440)
 
     def __init__(
         self,
@@ -254,6 +260,20 @@ class WithdrawDialog(PlayerDialog):
             command=lambda _valor: self.refresh_info(),
         )
         self.info_label = self._text()
+        self.open_round = controller.open_round_board(self.tournament_id, self.player_id)
+        self.walkover_check: Any = None
+        if self.open_round:
+            mesa = controller.situation(self.tournament_id, self.player_id, self.open_round)["board_number"]
+            self.open_board_label = self._text(
+                t("player_actions.withdraw.open_board", mesa=mesa, rodada=self.open_round),
+                color=THEME_WARNING_TEXT,
+            )
+            self.walkover_check = self._place(
+                ctk.CTkCheckBox(self.window, text=t("player_actions.withdraw.walkover")), sticky="w"
+            )
+            self.walkover_check.select()
+        else:
+            self.open_board_label = ctk.CTkLabel(self.window, text="")
         self._finish(t("player_actions.withdraw.confirm"), t("player_actions.reason.hint"))
         self.refresh_info()
 
@@ -276,10 +296,18 @@ class WithdrawDialog(PlayerDialog):
         motivo = self.reason_text()
         if self.scope == STATUS_WITHDRAWN and not motivo:
             raise _app_error(t("player_actions.withdraw.reason_required"))
-        rodada = self.controller.withdraw(self.tournament_id, self.player_id, self.scope, motivo)
+        prefixo = ""
+        if self.walkover_check is not None and self.walkover_check.get():
+            feito = self.controller.withdraw_after_walkover(
+                self.tournament_id, self.player_id, self.open_round, self.scope, motivo
+            )
+            rodada = int(feito["effective_round"])
+            prefixo = t("player_actions.done.walkover", mesa=feito["board_number"], resultado=feito["result"]) + " "
+        else:
+            rodada = self.controller.withdraw(self.tournament_id, self.player_id, self.scope, motivo)
         if self.scope == SCOPE_ROUND:
-            return t("player_actions.done.bye", nome=self.name, rodada=rodada, tipo="Z")
-        return t(
+            return prefixo + t("player_actions.done.bye", nome=self.name, rodada=rodada, tipo="Z")
+        return prefixo + t(
             "player_actions.done.status",
             nome=self.name,
             status=PARTICIPATION_STATUSES.get(self.scope, self.scope),

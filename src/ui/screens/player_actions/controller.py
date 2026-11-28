@@ -101,6 +101,19 @@ class PlayerActionsController:
             )
         )
 
+    def withdraw_after_walkover(
+        self, tournament_id: int, player_id: int, round_number: int, scope: str, reason: str
+    ) -> Mapping[str, Any]:
+        """W.O. na mesa aberta da rodada ``round_number`` e o escopo escolhido, juntos."""
+        return self.service.withdraw_after_walkover(
+            int(tournament_id),
+            int(player_id),
+            int(round_number),
+            scope,
+            reason,
+            next_round_only=scope == SCOPE_ROUND,
+        )
+
     def reinstate(self, tournament_id: int, player_id: int, reason: str) -> int:
         return int(
             self.service.set_player_participation(
