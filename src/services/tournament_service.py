@@ -1208,7 +1208,7 @@ class TournamentService:
         for item in schedule:
             try:
                 por_rodada[int(item.get("round_number") or 0)] = dict(item)
-            except (TypeError, ValueError):  # a validação da agenda recusa com a mensagem certa
+            except (TypeError, ValueError):  # silencioso: rodada ilegível da agenda (a validação da agenda recusa com a mensagem certa)
                 continue
         return [por_rodada[numero] for numero in sorted(por_rodada)]
 

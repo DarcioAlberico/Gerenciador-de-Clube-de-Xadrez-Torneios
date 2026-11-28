@@ -72,7 +72,7 @@ class PhotoAlbumService:
             try:
                 client.voidcmd("NOOP")
             except Exception:
-                pass  # NOOP e só um teste extra; o login já provou a conexão
+                pass  # silencioso: NOOP é só um teste extra; o login já provou a conexão (nada a tratar)
             client.quit()
             return True
         except Exception as exc:
@@ -115,7 +115,7 @@ class PhotoAlbumService:
             try:
                 client.quit()
             except Exception:
-                pass  # a conexão já caiu; o quit e só cortesia ao servidor
+                pass  # silencioso: a conexão já caiu; o quit é só cortesia ao servidor (nada a tratar)
 
         logger.info("%s arquivos publicados por FTP de %s", len(uploaded), directory)
         return {"uploaded": uploaded, "total": len(uploaded), "gallery": gallery}

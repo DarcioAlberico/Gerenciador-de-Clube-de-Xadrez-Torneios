@@ -690,7 +690,7 @@ class TournamentSettingsMixin:
                 try:
                     widget.configure(state=state)
                 except Exception:
-                    pass  # widget sem a opção state (rótulo, moldura): não há o que travar
+                    pass  # silencioso: widget sem a opção state, rótulo ou moldura: não há o que travar (nada a tratar)
 
         competition_option.configure(command=refresh_team_fields_state)
         refresh_team_fields_state()

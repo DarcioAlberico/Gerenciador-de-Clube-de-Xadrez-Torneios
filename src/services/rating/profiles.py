@@ -141,7 +141,7 @@ def parse_regulation_overrides(raw: object) -> dict[str, dict[str, int]]:
             return {}
         try:
             data = json.loads(text)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError):  # silencioso: perfis de K gravados ilegíveis voltam ao regulamento (o relatório usa o regulamento padrão)
             return {}
     if not isinstance(data, Mapping):
         return {}
@@ -157,7 +157,7 @@ def parse_regulation_overrides(raw: object) -> dict[str, dict[str, int]]:
                 continue
             try:
                 campos[str(name)] = int(str(value).strip())
-            except (TypeError, ValueError):
+            except (TypeError, ValueError):  # silencioso: valor ilegível de um perfil fica no regulamento (vale o K do regulamento para aquele campo)
                 continue
         if campos:
             parsed[str(base).strip().lower()] = campos

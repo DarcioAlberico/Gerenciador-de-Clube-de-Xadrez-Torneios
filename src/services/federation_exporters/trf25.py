@@ -903,7 +903,7 @@ class TRF25Exporter(TRF16Exporter):
         played = [rank for rank in actual_ranks if rank]
         try:
             positions = [default_order.index(rank) for rank in played]
-        except ValueError:
+        except ValueError:  # silencioso: jogador fora da ordem padrão: não dá para afirmar a OOdO (o exportador omite o registro)
             return None
         return positions != sorted(positions)
 

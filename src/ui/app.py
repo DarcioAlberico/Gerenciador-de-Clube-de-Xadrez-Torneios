@@ -202,13 +202,13 @@ class AlbericusApp(
             try:
                 self.after_cancel(self._scheduled_dispatch_job)
             except Exception:
-                pass  # o job já rodou ou foi cancelado; nada a cancelar
+                pass  # silencioso: o job já rodou ou foi cancelado; nada a cancelar (nada a tratar)
             self._scheduled_dispatch_job = None
         if self._arbitration_refresh_job is not None:
             try:
                 self.after_cancel(self._arbitration_refresh_job)
             except Exception:
-                pass  # o job já rodou ou foi cancelado; nada a cancelar
+                pass  # silencioso: o job já rodou ou foi cancelado; nada a cancelar (nada a tratar)
             self._arbitration_refresh_job = None
         if self.local_result_server is not None:
             self.local_result_server.stop()
@@ -724,7 +724,7 @@ class AlbericusApp(
         """Largura que o widget pede, em pixels de tela. 0 se ainda nao sabe."""
         try:
             return int(widget.winfo_reqwidth())
-        except Exception:
+        except Exception:  # silencioso: widget ainda sem tamanho ou já destruído vale 0 (o leiaute mede de novo no próximo evento)
             return 0
 
     def _layout_tournament_nav(self) -> None:
@@ -746,7 +746,7 @@ class AlbericusApp(
             # junto com a tela e ainda mede 1px, enquanto o `content` sobrevive
             # a troca de tela e já traz a largura útil (sem a sidebar).
             largura = self.content.winfo_width()
-        except Exception:
+        except Exception:  # silencioso: tela trocada no meio da medida (o próximo <Configure> refaz o leiaute)
             return
         # A conta é em ui/layout.py, sem Tk: e a mesma que as faixas de
         # filtro das telas administrativas passaram a usar (continuação da B-8).
@@ -1134,7 +1134,7 @@ class AlbericusApp(
                 if topo is not self:
                     return topo
             except Exception:
-                pass  # widget já destruído: o ocupado cai na janela principal
+                pass  # silencioso: widget já destruído (o ocupado cai na janela principal)
         return getattr(self, "content", self)
 
     def _run_background(

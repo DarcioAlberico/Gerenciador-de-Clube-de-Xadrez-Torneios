@@ -583,7 +583,7 @@ class LegacyMigrations:
             try:
                 connection.execute(f"ALTER TABLE members ADD COLUMN {col} {col_type}")
             except sqlite3.OperationalError:
-                pass  # coluna já existe: a migração e idempotente
+                pass  # silencioso: coluna já existe: a migração é idempotente (nada a tratar)
 
     def _migrate_to_v15(self, connection: sqlite3.Connection) -> None:
         connection.execute(

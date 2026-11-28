@@ -1356,7 +1356,7 @@ class Database(
 
         try:
             encrypted = base64.b64decode(value.removeprefix("dpapi$"))
-        except ValueError:
+        except ValueError:  # silencioso: segredo protegido ilegível lê como vazio, como a recusa do DPAPI logo abaixo (RG2-41, frente de segredos)
             return ""
         buffer = ctypes.create_string_buffer(encrypted)
         in_blob = DataBlob(len(encrypted), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char)))

@@ -440,7 +440,7 @@ def acceleration_ignored_warning(bonus: float) -> str:
 def _int_or_zero(text: str) -> int:
     try:
         return int(str(text).strip() or 0)
-    except ValueError:
+    except ValueError:  # silencioso: campo ilegível do TRF vale 0, vazio (a linha é lida como sem adversário)
         return 0
 
 

@@ -121,7 +121,7 @@ class WrapRow:
         # `update()`, antes de a tela aparecer — o usuário não vê o intervalo.
         try:
             self._agendado = self.frame.after_idle(self._on_configure)
-        except Exception:  # noqa: BLE001 — sem laço de eventos (teste puro)
+        except Exception:  # noqa: BLE001 — silencioso: sem laço de eventos, teste puro (o leiaute roda no próximo <Configure>)
             pass
 
     # ---- Layout ----------------------------------------------------------- #
@@ -143,7 +143,7 @@ class WrapRow:
             # de verdade, antes de o usuário ver.
             if not self.frame.winfo_ismapped():
                 return 1
-        except Exception:  # noqa: BLE001 — fonte destruida entre eventos
+        except Exception:  # noqa: BLE001 — silencioso: fonte destruída entre eventos vale 0 colunas (o próximo <Configure> refaz)
             return 0
         if largura <= 1:
             return largura  # antes do primeiro desenho: a conta trata como linha única
@@ -235,14 +235,14 @@ class WrapRow:
             return
         try:
             self.frame.after_cancel(self._agendado)
-        except Exception:  # noqa: BLE001 — ja disparado ou raiz destruida
+        except Exception:  # noqa: BLE001 — silencioso: job já disparado ou raiz destruída (nada a tratar)
             pass
         self._agendado = None
 
     def _alive(self) -> bool:
         try:
             return bool(self.frame.winfo_exists())
-        except Exception:
+        except Exception:  # silencioso: frame destruído não está vivo (quem chama para de reagendar)
             return False
 
     def _unbind(self) -> None:
@@ -250,6 +250,6 @@ class WrapRow:
             return
         try:
             self._escuta.unbind("<Configure>", self._funcid)
-        except Exception:  # noqa: BLE001 — fonte ja destruida: nada a desligar
+        except Exception:  # noqa: BLE001 — silencioso: fonte já destruída: nada a desligar (nada a tratar)
             pass
         self._funcid = None

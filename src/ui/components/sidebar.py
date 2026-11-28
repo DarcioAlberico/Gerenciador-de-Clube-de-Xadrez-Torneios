@@ -139,14 +139,14 @@ class Sidebar:
             try:
                 self.frame.grid_remove()
             except Exception:
-                pass  # sidebar já destruída (encerramento)
+                pass  # silencioso: sidebar já destruída no encerramento (nada a tratar)
             return
 
         compacto = mode == MODE_RAIL
         try:
             self.frame.grid()
             self.frame.configure(width=_WIDTH_RAIL if compacto else _WIDTH_FULL)
-        except Exception:
+        except Exception:  # silencioso: sidebar em destruição no encerramento; os rótulos ficam como estão (nada a tratar)
             return
         for rotulo in self._group_labels:
             try:
@@ -183,7 +183,7 @@ class Sidebar:
                     text_color=THEME_ON_ACCENT if ativo else THEME_TEXT_MAIN,
                 )
             except Exception:
-                pass  # janela em destruição
+                pass  # silencioso: janela em destruição (nada a tratar)
 
     @property
     def active(self) -> str | None:

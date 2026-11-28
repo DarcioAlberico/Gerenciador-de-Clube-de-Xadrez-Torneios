@@ -65,13 +65,13 @@ def _tk_children(widget: Any) -> list[Any]:
     """Filhos reais, incluindo os que o CTk esconde de ``winfo_children``."""
     try:
         caminhos = widget.tk.splitlist(widget.tk.call("winfo", "children", str(widget)))
-    except Exception:
+    except Exception:  # silencioso: widget destruído não tem filhos (a reestilização pula o ramo)
         return []
     filhos = []
     for caminho in caminhos:
         try:
             filhos.append(widget.nametowidget(caminho))
-        except Exception:
+        except Exception:  # silencioso: filho destruído entre a listagem e o acesso (a reestilização pula o filho)
             continue
     return filhos
 
@@ -108,7 +108,7 @@ def restyle(widget: Any, previous_defaults: dict[str, dict[str, Any]] | None = N
             try:
                 mudancas[opcao] = _resolve(atual, opcao, previous, cls)
             except Exception:
-                continue  # opção inexistente nesta versão do customtkinter
+                continue  # silencioso: opção inexistente nesta versão do customtkinter (o widget fica com o estilo atual)
         if not mudancas:
             continue
         try:

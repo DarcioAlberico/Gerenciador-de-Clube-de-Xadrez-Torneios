@@ -832,7 +832,7 @@ class TournamentCoreMixin(_DatabaseInfra):
             return []
         try:
             data = json.loads(row["columns_json"])
-        except (ValueError, TypeError):
+        except (ValueError, TypeError):  # silencioso: layout de colunas gravado ilegível volta ao padrão (o relatório usa as colunas padrão)
             return []
         return list(data) if isinstance(data, list) else []
 

@@ -216,7 +216,7 @@ class SecurityService:
             return 0
         try:
             return int(self._current_user["id"])
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError):  # silencioso: usuário sem id legível vale 0, o operador padrão (as preferências de interface ficam sob ele)
             return 0
 
     def current_operator(self) -> dict[str, str]:
@@ -264,7 +264,7 @@ class SecurityService:
                 iterations = int(parts[1])
                 salt = bytes.fromhex(parts[2])
                 expected = bytes.fromhex(parts[3])
-            except ValueError:
+            except ValueError:  # silencioso: hash de senha mal formado não confere (o login recusa e audita a falha)
                 return False
             digest = hashlib.pbkdf2_hmac("sha256", password_raw.encode("utf-8"), salt, iterations)
             return hmac.compare_digest(digest, expected)

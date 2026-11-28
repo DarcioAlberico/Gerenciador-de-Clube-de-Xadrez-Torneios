@@ -254,7 +254,7 @@ def _json_or_empty(raw: Any) -> dict[str, Any]:
     """``before_json``/``after_json`` de um evento como dicionario (vazio se nao for)."""
     try:
         valor = json.loads(raw) if raw else {}
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # silencioso: JSON do evento ilegível vira vazio (quem lê trata o evento como sem dados)
         return {}
     return valor if isinstance(valor, dict) else {}
 
@@ -572,7 +572,7 @@ class PairingService:
         try:
             started = datetime.strptime(started_at, "%Y-%m-%d %H:%M:%S")
             ended = datetime.strptime(ended_at, "%Y-%m-%d %H:%M:%S")
-        except ValueError:
+        except ValueError:  # silencioso: horário ilegível não tem duração (o painel mostra a rodada sem tempo)
             return 0
         return max(0, int((ended - started).total_seconds()))
 

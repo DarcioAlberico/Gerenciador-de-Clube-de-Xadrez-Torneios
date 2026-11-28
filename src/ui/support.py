@@ -330,13 +330,13 @@ class ErrorCatchingMixin:
                     try:
                         widget.configure(state="disabled")
                     except Exception:
-                        pass  # widget sem a opção state: não há o que desabilitar
+                        pass  # silencioso: widget sem a opção state: não há o que desabilitar (nada a tratar)
                         
     def _modal_is_open(self) -> bool:
         """True se ha um modal com grab ativo (um toast ficaria escondido atras)."""
         try:
             return bool(self.grab_current())
-        except Exception:
+        except Exception:  # silencioso: sem como saber do grab, conta como sem modal (o toast aparece)
             return False
 
     def _feedback(self, message: str, kind: str, title: str) -> None:
@@ -560,7 +560,7 @@ def _unbind_exact(widget: Any, sequence: str, funcid: str) -> None:
     try:
         widget.deletecommand(funcid)
     except Exception:
-        pass  # o comando Tcl já foi removido junto com o widget
+        pass  # silencioso: o comando Tcl já foi removido junto com o widget (nada a tratar)
 
 
 _DATA_INCOMPLETA = "data incompleta; use dd/mm/aaaa."
@@ -691,7 +691,7 @@ class MaskedDateEntry(ctk.CTkEntry):
         try:
             self._entry.icursor("end")
         except Exception:
-            pass  # campo destruído antes de posicionar o cursor
+            pass  # silencioso: campo destruído antes de posicionar o cursor (nada a tratar)
 
     def _render(self, digits: str) -> None:
         self._literal = False
@@ -839,7 +839,7 @@ class MaskedDateEntry(ctk.CTkEntry):
             if str(self._entry.cget("state")) == "disabled":
                 return
         except Exception:
-            pass  # campo destruído: segue como se estivesse habilitado
+            pass  # silencioso: campo destruído: segue como se estivesse habilitado (o popup fecha junto com ele)
         self._open_calendar()
 
     def _close_calendar(self) -> None:
@@ -854,7 +854,7 @@ class MaskedDateEntry(ctk.CTkEntry):
             try:
                 popup.destroy()
             except Exception:
-                pass  # o popup já foi destruído
+                pass  # silencioso: o popup já foi destruído (nada a tratar)
 
     def _open_calendar(self) -> None:
         if self._cal_popup is not None:  # já aberto: alterna (fecha)
@@ -909,7 +909,7 @@ class MaskedDateEntry(ctk.CTkEntry):
                 try:
                     self._entry.focus_set()
                 except Exception:
-                    pass  # campo destruído antes do foco
+                    pass  # silencioso: campo destruído antes do foco (nada a tratar)
 
             cal.bind("<<CalendarSelected>>", choose)
 
@@ -1012,7 +1012,7 @@ def refuse_invalid_dates(*alvos: Any) -> None:
     try:
         primeiro._entry.focus_set()
     except Exception:
-        pass  # campo destruído antes do foco
+        pass  # silencioso: campo destruído antes do foco (nada a tratar)
     resultado = primeiro.value()
     motivo = resultado.motivo if isinstance(resultado, DataInvalida) else _DATA_INCOMPLETA
     texto = resultado.texto if isinstance(resultado, DataInvalida) else ""

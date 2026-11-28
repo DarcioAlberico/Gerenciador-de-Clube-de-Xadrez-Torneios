@@ -99,7 +99,7 @@ def _apply_field_state(widget: Any) -> None:
         try:
             raw(**{opcao: valor})
         except (ValueError, TypeError):
-            continue  # opção inexistente nesta classe (ex.: border_width no select)
+            continue  # silencioso: opção inexistente nesta classe, ex.: border_width no select (o estilo padrão vale)
 
 
 def _update_hint(widget: Any) -> None:
@@ -168,7 +168,7 @@ def attach_field_states(widget: Any) -> Any:
     try:
         alvo.bind("<FocusIn>", on_focus_in, add="+")
         alvo.bind("<FocusOut>", on_focus_out, add="+")
-    except Exception:  # pragma: no cover - widget sem bind (nao deve acontecer)
+    except Exception:  # pragma: no cover — silencioso: widget sem bind, não deve acontecer (o campo segue sem o realce de foco)
         pass
     _apply_field_state(widget)
     return widget
@@ -206,7 +206,7 @@ def _bind_keys(alvo: Any, mapa: dict[str, Callable[[Any], Any]]) -> None:
     for sequencia, acao in mapa.items():
         try:
             alvo.bind(sequencia, acao, add="+")
-        except Exception:  # pragma: no cover
+        except Exception:  # pragma: no cover — silencioso: sequência de tecla que o widget não aceita (o atalho só não existe nele)
             continue
 
 
@@ -243,7 +243,7 @@ def keyboard_select(campo: Any) -> Any:
     def abrir(_evento: Any) -> str:
         try:
             campo._open_dropdown_menu()
-        except Exception:  # pragma: no cover - interno do customtkinter
+        except Exception:  # pragma: no cover — silencioso: interno do customtkinter mudou (o usuário abre a lista com o mouse)
             pass
         return "break"
 
@@ -269,7 +269,7 @@ def keyboard_toggle(caixa: Any) -> Any:
     def alternar(_evento: Any) -> str:
         try:
             caixa.toggle()
-        except Exception:  # pragma: no cover
+        except Exception:  # pragma: no cover — silencioso: caixa já destruída ou sem toggle (o usuário marca com o mouse)
             pass
         return "break"
 

@@ -245,7 +245,7 @@ class ImportService:
     def _birth_year_from_age(value: str) -> str:
         try:
             age = int(float(str(value).strip()))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError):  # silencioso: idade ilegível não vira ano de nascimento (o jogador entra sem nascimento)
             return ""
         if age <= 0 or age > 120:
             return ""
@@ -882,7 +882,7 @@ class ImportService:
             if pd.isna(value):
                 return ""
         except Exception:
-            pass  # pandas ausente ou valor não escalar: a célula segue como veio
+            pass  # silencioso: pandas ausente ou valor não escalar: a célula segue como veio (o leitor da linha valida o campo)
         return value
 
     def _online_registration_rows(self, tournament_id: int, file_path: str | Path) -> list[dict[str, Any]]:

@@ -265,7 +265,7 @@ def parse_points(text: str) -> float | None:
         return 0.0
     try:
         return float(limpo)
-    except ValueError:
+    except ValueError:  # silencioso: None é o sinal de texto inválido (o chamador mostra a mensagem do campo)
         return None
 
 
@@ -276,7 +276,7 @@ def parse_round(text: str, default: int) -> int | None:
         return default
     try:
         valor = int(limpo)
-    except ValueError:
+    except ValueError:  # silencioso: None é o sinal de rodada inválida (o chamador mostra a mensagem do campo)
         return None
     return valor if valor >= 0 else None
 

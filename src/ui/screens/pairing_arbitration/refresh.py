@@ -72,7 +72,7 @@ class AutoRefresh:
             return
         try:
             self.host.after_cancel(self.host._arbitration_refresh_job)
-        except Exception:  # noqa: BLE001 — job ja disparado ou raiz destruida
+        except Exception:  # noqa: BLE001 — silencioso: job já disparado ou raiz destruída (nada a tratar)
             pass
         self.host._arbitration_refresh_job = None
 
@@ -113,7 +113,7 @@ class AutoRefresh:
                 return True
         try:
             foco = host.focus_get()
-        except (KeyError, tkinter.TclError):  # foco num widget que o Tk já soltou
+        except (KeyError, tkinter.TclError):  # silencioso: foco num widget que o Tk já soltou conta como sem foco (o tick segue)
             return False
         return isinstance(foco, CAIXAS_DE_TEXTO)
 

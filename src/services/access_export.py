@@ -72,11 +72,11 @@ def access_driver_available() -> bool:
     """True se houver um driver ODBC da Microsoft Access instalado (pyodbc)."""
     try:
         import pyodbc  # type: ignore
-    except Exception:
+    except Exception:  # silencioso: sem pyodbc não há driver ACE (export_access entrega o pacote CSV)
         return False
     try:
         return any("microsoft access driver" in driver.lower() for driver in pyodbc.drivers())
-    except Exception:
+    except Exception:  # silencioso: driver ODBC que não responde conta como ausente (export_access entrega o pacote CSV)
         return False
 
 

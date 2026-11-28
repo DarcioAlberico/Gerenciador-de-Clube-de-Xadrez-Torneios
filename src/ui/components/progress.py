@@ -104,14 +104,14 @@ class ProgressOverlay:
             if self._frame is not None:
                 self._frame.place_forget()
         except Exception:
-            pass  # overlay já destruído junto com a tela; nada a esconder
+            pass  # silencioso: overlay já destruído junto com a tela; nada a esconder (nada a tratar)
 
     def _set_message(self, message: str) -> None:
         if self._label is not None and message:
             try:
                 self._label.configure(text=message)
             except Exception:
-                pass  # rótulo já destruído junto com a tela
+                pass  # silencioso: rótulo já destruído junto com a tela (nada a tratar)
 
     def _build(self) -> None:
         if self._frame is not None and self._frame.winfo_exists():
