@@ -15,8 +15,10 @@ from __future__ import annotations
 import hmac
 import sqlite3
 import sys
+import unittest
 from contextlib import closing
 from hashlib import sha256
+from unittest import mock
 
 from src.services.constants import AppError
 from src.services.qr_result_service import QR_KEY_SETTING
@@ -63,17 +65,27 @@ class ChaveAleatoriaTest(_QrBase):
         self.assertNotEqual(com_a_antiga, assinatura)
         self.assertEqual("submitted", self.qr_result_service.submit_result(token, "1-0")["status"])
 
-    def test_a_chave_e_a_mesma_entre_aberturas_e_fica_protegida(self) -> None:
-        primeira = self.qr_result_service._secret()
-        self.assertEqual(32, len(primeira))
-        self.assertEqual(primeira, self.qr_result_service._secret())
+    def _gravado(self) -> str:
         with closing(sqlite3.connect(self.db.db_path)) as conexao:
             (gravado,) = conexao.execute(
                 "SELECT value FROM app_settings WHERE key = ?", (QR_KEY_SETTING,)
             ).fetchone()
+        return str(gravado)
+
+    @unittest.skipUnless(sys.platform.startswith("win"), "DPAPI só existe no Windows, onde o app é entregue")
+    def test_a_chave_e_a_mesma_entre_aberturas_e_fica_protegida(self) -> None:
+        primeira = self.qr_result_service._secret()
+        self.assertEqual(32, len(primeira))
+        self.assertEqual(primeira, self.qr_result_service._secret())
+        gravado = self._gravado()
+        self.assertTrue(gravado.startswith("dpapi$"))
         self.assertNotIn(primeira.hex(), gravado)
-        if sys.platform.startswith("win"):
-            self.assertTrue(gravado.startswith("dpapi$"))
+
+    def test_sem_dpapi_a_chave_e_gravada_com_aviso(self) -> None:
+        with mock.patch.object(sys, "platform", "linux"), self.assertLogs("src.core.database", "WARNING") as aviso:
+            primeira = self.qr_result_service._secret()
+        self.assertEqual(primeira, self.qr_result_service._secret())
+        self.assertTrue(any("Sem DPAPI" in linha for linha in aviso.output))
 
 
 class SumulaJaImpressaTest(_QrBase):
