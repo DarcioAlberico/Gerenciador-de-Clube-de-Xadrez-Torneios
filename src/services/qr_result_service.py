@@ -13,6 +13,9 @@ from src.services.constants import AppError, FINAL_RESULTS, UNRATED_RESULTS
 from src.services.transactions import atomic
 from src.services.permissions import requires
 
+# RG2-40: o nome de quem enviou vem do formulário público, sem limite.
+SUBMITTER_MAX_LENGTH = 80
+
 
 class QRResultService:
     PURPOSE = "result_submission"
@@ -130,6 +133,7 @@ class QRResultService:
             raise AppError("Mesa já possui resultado registrado no desktop.")
         if self._has_pending_submission(token_row):
             raise AppError("Já existe envio pendente para esta mesa.")
+        submitter = str(submitter or "").strip()[:SUBMITTER_MAX_LENGTH]
         try:
             submission_id = self.db.create_result_submission(
                 tournament_id=int(token_row["tournament_id"]),
