@@ -1288,7 +1288,12 @@ class Database(
             settings.update({str(row["key"]): row["value"] for row in rows})
         for secret_key in ("smtp_password", "ftp_password"):
             if secret_key in settings:
-                settings[secret_key] = self._unprotect_secret(str(settings.get(secret_key) or ""))
+                gravado = str(settings.get(secret_key) or "")
+                settings[secret_key] = self._unprotect_secret(gravado)
+                if gravado.startswith("dpapi$") and not settings[secret_key]:
+                    # RG2-41: a senha que não se decifra (outro usuário do
+                    # Windows, perfil refeito) aparece em branco — e fica no log.
+                    logger.warning("Senha %s nao pode ser decifrada pela DPAPI; aparece em branco", secret_key)
         settings = self._normalize_legacy_app_settings(settings)
         if settings.get("backup_dir"):
             self.backup_dir = Path(str(settings["backup_dir"]))
@@ -1317,6 +1322,7 @@ class Database(
         if not value or value.startswith("dpapi$"):
             return value
         if not sys.platform.startswith("win"):
+            logger.warning("Sem DPAPI fora do Windows: senha gravada sem protecao")
             return value
 
         class DataBlob(ctypes.Structure):
@@ -1337,7 +1343,11 @@ class Database(
             0,
             ctypes.byref(out_blob),
         ):
-            return value
+            # RG2-41: devolver o valor gravaria a senha em claro, calado.
+            raise ValueError(
+                "Não foi possível proteger a senha com a criptografia do Windows (DPAPI). "
+                "A senha não foi gravada."
+            )
         try:
             encrypted = ctypes.string_at(out_blob.pbData, out_blob.cbData)
             return "dpapi$" + base64.b64encode(encrypted).decode("ascii")
