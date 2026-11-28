@@ -189,14 +189,14 @@ _CAMPO = "Jogador 3"
 RODIZIO_AVISOS = [
     "O rodízio de turno único deste campo tem 5 rodada(s), e o torneio está configurado com 9. "
     "Ajuste as rodadas do torneio para o calendário fechar.",
-    "Fora do calendário do rodizio: Atrasado. Os números foram distribuídos quando a primeira rodada foi "
+    "Fora do calendário do rodízio: Atrasado. Os números foram distribuídos quando a primeira rodada foi "
     "gerada e o calendário é fixo — incluir alguém agora mudaria os confrontos de todo mundo. Quem entra "
-    "depois joga o próximo torneio, ou o calendário e refeito antes da rodada 1.",
-    f"Mesa(s) com jogador fora do torneio: {_CAMPO}. No rodizio o calendário não se recalcula, então a mesa "
+    "depois joga o próximo torneio, ou o calendário é refeito antes da rodada 1.",
+    f"Mesa(s) com jogador fora do torneio: {_CAMPO}. No rodízio o calendário não se recalcula, então a mesa "
     "é gerada e o resultado sai por W.O. (ausência). Lance o W.O. na mesa para fechar a rodada.",
     f"Desistência com menos de metade das partidas jogadas: {_CAMPO} (calendário de 5 rodada(s)). A regra "
     "FIDE do rodízio (C.05) manda anular os resultados de quem desiste antes da metade; o Albericus NÃO "
-    "anula sozinho, porque isso reescreve a classificação publicada — a decisão e sua, com o regulamento "
+    "anula sozinho, porque isso reescreve a classificação publicada — a decisão é sua, com o regulamento "
     "do evento.",
 ]
 RODIZIO_MESAS = [("Jogador 6", "Jogador 4"), ("Jogador 5", ""), ("Jogador 1", "Jogador 2")]
@@ -205,7 +205,7 @@ SCHEVENINGEN_AVISOS = [
     "Ajuste as rodadas do torneio para o calendário fechar.",
     "Fora do calendário do Scheveningen: Atrasado. Os números foram distribuídos quando a primeira rodada "
     "foi gerada e o calendário é fixo — incluir alguém agora mudaria os confrontos de todo mundo. Quem "
-    "entra depois joga o próximo torneio, ou o calendário e refeito antes da rodada 1.",
+    "entra depois joga o próximo torneio, ou o calendário é refeito antes da rodada 1.",
     f"Mesa(s) com jogador fora do torneio: {_CAMPO}. No Scheveningen o calendário não se recalcula, então a "
     "mesa é gerada e o resultado sai por W.O. (ausência). Lance o W.O. na mesa para fechar a rodada.",
 ]

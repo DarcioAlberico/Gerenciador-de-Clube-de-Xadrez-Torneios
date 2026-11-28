@@ -18,7 +18,7 @@ def late_entry_warning(names: Sequence[str], *, formato: str) -> str:
         f"Fora do calendário do {formato}: {quem}. Os números foram distribuídos "
         "quando a primeira rodada foi gerada e o calendário é fixo — incluir "
         "alguém agora mudaria os confrontos de todo mundo. Quem entra depois joga "
-        "o próximo torneio, ou o calendário e refeito antes da rodada 1."
+        "o próximo torneio, ou o calendário é refeito antes da rodada 1."
     )
 
 
