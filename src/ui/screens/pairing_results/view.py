@@ -1172,17 +1172,35 @@ class PairingResultsMixin:
         else:
             self.show_standings()
 
+    def _show_round(self, round_id: int) -> None:
+        """Põe a rodada indicada na tabela, se ainda não é ela."""
+        if self.current_round_id == round_id:
+            return
+        rotulo = next(
+            (r for r, rid in getattr(self, "round_option_map", {}).items() if rid == round_id),
+            None,
+        )
+        if rotulo is not None:
+            self.round_option.set(rotulo)
+            self._load_selected_round_pairings()
+
     def _focus_round_pending(self, round_id: int) -> None:
         """Leva a rodada indicada para a tela e o cursor para a 1a mesa pendente."""
-        if self.current_round_id != round_id:
-            rotulo = next(
-                (r for r, rid in getattr(self, "round_option_map", {}).items() if rid == round_id),
-                None,
-            )
-            if rotulo is not None:
-                self.round_option.set(rotulo)
-                self._load_selected_round_pairings()
+        self._show_round(round_id)
         self._select_first_pending_pairing()
+
+    def _focus_pairing(self, pairing_id: int) -> None:
+        """Leva a rodada da mesa para a tela e o cursor para ESSA mesa (RG2-36.4)."""
+        mesa = self.db.get_pairing(int(pairing_id))
+        if not mesa or not hasattr(self, "pairing_tree"):
+            return
+        self._show_round(int(mesa["round_id"]))
+        for item, pid in getattr(self, "pairing_row_map", {}).items():
+            if pid == int(pairing_id):
+                self.pairing_tree.selection_set(item)
+                self.pairing_tree.focus(item)
+                self.pairing_tree.see(item)
+                return
 
     def _confirm_and_close_round(self, rodada: dict[str, Any]) -> None:
         """Fechar rodada com a lista de pendencias na frente (RGS-25)."""

@@ -206,3 +206,25 @@ class DesfazerNoPainelTest(_PainelBase):
         self.assertEqual("", self.db.get_pairing(pairing_id)["result"] or "")
         # O painel foi remontado: a mesa voltou para a lista de pendentes.
         self.assertIn(pairing_id, self.app.arbitration_pending_row_map.values())
+
+
+class DuploCliqueNoPainelTest(_PainelBase):
+    """Item 4: duplo clique numa mesa do painel abre Rodadas NESSA mesa."""
+
+    def test_duplo_clique_na_mesa_5_seleciona_a_mesa_5_em_rodadas(self) -> None:
+        tabela = self._abrir_painel()
+        linha = self._linha_da_mesa(tabela, 5)
+        pairing_id = self.app.arbitration_pending_row_map[linha]
+        x, y, _w, _h = tabela.bbox(linha)
+
+        # O Tk não gera "<Double-1>"; dois cliques no mesmo instante viram um. O
+        # segundo aperto já troca de tela (a tabela do painel some): sem soltar.
+        tabela.event_generate("<ButtonPress-1>", x=x + 5, y=y + 5, time=1000)
+        tabela.event_generate("<ButtonRelease-1>", x=x + 5, y=y + 5, time=1001)
+        tabela.event_generate("<ButtonPress-1>", x=x + 5, y=y + 5, time=1002)
+        self.app.update()
+
+        selecionadas = self.app.pairing_tree.selection()
+        self.assertEqual(1, len(selecionadas))
+        self.assertEqual(pairing_id, self.app.pairing_row_map[selecionadas[0]])
+        self.assertEqual("5", str(self.app.pairing_tree.item(selecionadas[0], "values")[0]))
