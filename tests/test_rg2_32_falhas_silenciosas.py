@@ -16,6 +16,7 @@ from unittest import mock
 
 from src.services import access_export
 from src.services.constants import AppError
+from src.services.pairing.arbitration import issue_matches_round
 from src.services.pairing.tiebreak_criteria import read_player_tiebreak_sequence, read_team_tiebreak_sequence
 from src.services.rating import regulation_for
 from src.services.rating.kfactor import DEFAULT, OVERRIDE, k_factor
@@ -189,6 +190,22 @@ class FatorKDoCadastroTest(unittest.TestCase):
         self.assertEqual((40, OVERRIDE), k_factor(FIDE_STANDARD, 1800, k_override=40))
         self.assertEqual((20, DEFAULT), k_factor(FIDE_STANDARD, 1800, k_override=None))
         self.assertEqual((20, DEFAULT), k_factor(FIDE_STANDARD, 1800, k_override=0))
+
+
+class PendenciaComRodadaIlegivelTest(unittest.TestCase):
+    """Pendência com ``round_id`` ilegível bloqueava todas as rodadas, sem log."""
+
+    def test_vale_para_todas_mas_avisa(self) -> None:
+        pendencia = {"round_id": "R3?", "source": "qr", "kind": "conflict"}
+        with self.assertLogs("src.services.pairing.arbitration", level="WARNING") as logs:
+            self.assertTrue(issue_matches_round(pendencia, 3))
+        self.assertIn("R3?", " ".join(logs.output))
+
+    def test_rodada_legivel_nao_avisa(self) -> None:
+        with self.assertNoLogs("src.services.pairing.arbitration", level="WARNING"):
+            self.assertTrue(issue_matches_round({"round_id": "3"}, 3))
+            self.assertFalse(issue_matches_round({"round_id": 4}, 3))
+            self.assertTrue(issue_matches_round({"round_id": None}, 3))
 
 
 if __name__ == "__main__":
