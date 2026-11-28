@@ -96,7 +96,8 @@ class TestDatabaseSchema(DatabaseTestCase):
         # v60: sexo no cadastro de membro (RG2-47).
         # v61: a sincronização com dispositivos sai (RG2-38).
         # v62: categoria "aceita quem está abaixo" (RG2-18).
-        self.assertEqual(Database.SCHEMA_VERSION, 62)
+        # v63: um envio pendente de QR por mesa (RG2-40).
+        self.assertEqual(Database.SCHEMA_VERSION, 63)
 
     def test_core_tables_exist(self) -> None:
         with self.db.connect() as conn:

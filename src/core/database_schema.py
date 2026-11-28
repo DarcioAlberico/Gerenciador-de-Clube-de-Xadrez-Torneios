@@ -1407,6 +1407,10 @@ CREATE INDEX IF NOT EXISTS idx_result_submissions_status
 CREATE INDEX IF NOT EXISTS idx_result_submissions_pairing
     ON result_submissions(pairing_id, status);
 
+-- RG2-40: uma mesa tem no máximo um envio pendente; a v63 resolve as duplicatas antigas.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_result_submissions_one_pending
+    ON result_submissions(pairing_id) WHERE status = 'submitted';
+
 
 CREATE INDEX IF NOT EXISTS idx_clock_events_tournament
     ON clock_events(tournament_id, round_id, occurred_at);

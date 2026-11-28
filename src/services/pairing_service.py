@@ -3050,11 +3050,30 @@ class PairingService:
         logger.info("Backup criado antes de fechar rodada %s: %s", round_id, backup_path)
 
         round_number = int(round_data["number"])
+        # RG2-40: a classificação (o Gacrux, em subprocesso) é calculada ANTES
+        # da transação, contando esta rodada como fechada. Dentro do
+        # BEGIN IMMEDIATE ela seguraria a escrita do banco inteiro — a
+        # reconciliação e o servidor de resultados esbarravam no busy_timeout.
+        estado = self._round_close_fingerprint(round_id, team)
+        if team:
+            standings = self._team_standings(tournament_id, closing_round_id=round_id, match_summaries=summaries)
+        else:
+            # RGS-10: o mesmo corte da reconciliação, para que o retrato do
+            # fechamento e o reconciliado digam a mesma coisa sobre a rodada N
+            # (ajuste lançado para rodada futura, inscrito durante a rodada).
+            standings = self._standings(tournament_id, up_to_round=round_number, closing_round_id=round_id)
         # RGS-11: status, retrato, componentes, auditoria e status do torneio
-        # entram juntos. O status vem primeiro DENTRO da transação porque a
-        # classificação só conta rodada fechada; quem é fora só vê a rodada
-        # fechada quando o retrato já existe.
+        # entram juntos; quem é fora só vê a rodada fechada quando o retrato já
+        # existe. Dentro, só se confere que nada mudou durante o cálculo.
         with self.db.transaction():
+            if str((self.db.get_round(round_id) or {}).get("status") or "") == "closed":
+                logger.info("Rodada %s fechada por outra operacao durante o calculo", round_id)
+                return
+            if self._round_close_fingerprint(round_id, team) != estado:
+                raise AppError(
+                    "A rodada mudou enquanto a classificação era calculada "
+                    "(um resultado foi lançado ou corrigido). Feche a rodada de novo."
+                )
             for summary in summaries:
                 self.db.update_team_match_summary(
                     int(summary["team_match_id"]),
@@ -3065,13 +3084,6 @@ class PairingService:
                     float(summary["black_game_points"]),
                 )
             self.db.close_round(round_id)
-            if team:
-                standings = self._team_standings(tournament_id)
-            else:
-                # RGS-10: o mesmo corte da reconciliação, para que o retrato do
-                # fechamento e o reconciliado digam a mesma coisa sobre a rodada N
-                # (ajuste lançado para rodada futura, inscrito durante a rodada).
-                standings = self._standings(tournament_id, up_to_round=round_number)
             self.db.create_standings_snapshot(
                 tournament_id=tournament_id,
                 round_id=round_id,
@@ -3101,6 +3113,29 @@ class PairingService:
             else:
                 self.db.update_tournament_status(tournament_id, "running")
         logger.info("Rodada %s fechada no torneio %s", round_id, tournament_id)
+
+    def _round_close_fingerprint(self, round_id: int, team: bool) -> tuple[tuple[Any, ...], ...]:
+        """O que a classificação do fechamento leu da rodada: mesas, jogadores e resultados (RG2-40)."""
+        if not team:
+            return tuple(
+                (int(p["id"]), p.get("white_player_id"), p.get("black_player_id"), str(p.get("result") or ""))
+                for p in self.db.get_pairings_for_round(round_id)
+            )
+        return tuple(
+            (int(match["id"]), int(b["id"]), b.get("white_player_id"), b.get("black_player_id"), str(b.get("result") or ""))
+            for match in self.db.list_team_matches_for_round(round_id)
+            for b in self.db.list_team_boards(int(match["id"]))
+        )
+
+    @staticmethod
+    def _counted_rows(rows: list[dict[str, Any]], closing_round_id: int | None) -> list[dict[str, Any]]:
+        """As linhas das rodadas fechadas e, no fechamento, as da rodada que está sendo fechada (RG2-40)."""
+        return [
+            row
+            for row in rows
+            if row.get("round_status") == "closed"
+            or (closing_round_id is not None and int(row.get("round_id") or 0) == int(closing_round_id))
+        ]
 
     def _check_individual_round_complete(self, round_id: int) -> None:
         pairings = self.db.get_pairings_for_round(round_id)
@@ -4292,6 +4327,7 @@ class PairingService:
         *,
         honor_strict: bool = False,
         up_to_round: int | None = None,
+        closing_round_id: int | None = None,
     ) -> list[dict[str, Any]]:
         """Motor da classificação individual. `honor_strict` diz para que serve.
 
@@ -4308,13 +4344,19 @@ class PairingService:
         o retrato da rodada 3 gravaria nele a classificação de hoje. O corte vale
         para tudo o que muda com o tempo (RGS-10): pareamentos, ajustes de pontos
         (`round_number <= N`), inscritos (até N) e status (o vigente na rodada N).
+
+        `closing_round_id` conta a rodada que ``close_round`` está fechando como
+        se já estivesse fechada: o cálculo roda antes da transação (RG2-40).
         """
         tournament = self.db.get_tournament(tournament_id)
         if not tournament:
             return []
 
         players = self.db.list_players(tournament_id, active_only=False)
-        closed_pairings = self.db.get_pairings_for_tournament(tournament_id, closed_only=True)
+        closed_pairings = self._counted_rows(
+            self.db.get_pairings_for_tournament(tournament_id, closed_only=closing_round_id is None),
+            closing_round_id,
+        )
         adjustment_rows = self.db.list_point_adjustments(tournament_id)
         if up_to_round is not None:
             closed_pairings = [
@@ -4809,14 +4851,30 @@ class PairingService:
         *,
         honor_strict: bool = False,
         up_to_round: int | None = None,
+        closing_round_id: int | None = None,
+        match_summaries: list[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
-        """Ver `_standings`: mesmos dois parametros, mesmas razoes."""
+        """Ver `_standings`: mesmos parâmetros, mesmas razões.
+
+        No fechamento (RG2-40), `match_summaries` traz o resumo de cada confronto
+        da rodada que ainda não foi gravado — a transação grava depois.
+        """
         tournament = self.db.get_tournament(tournament_id)
         if not tournament:
             return []
         settings = self.db.get_tournament_settings(tournament_id) or {}
         teams = self.db.list_teams(tournament_id, active_only=False)
-        closed_matches = self.db.list_team_matches_for_tournament(tournament_id, closed_only=True)
+        closed_matches = self._counted_rows(
+            self.db.list_team_matches_for_tournament(tournament_id, closed_only=closing_round_id is None),
+            closing_round_id,
+        )
+        resumos = {int(item["team_match_id"]): item for item in match_summaries or []}
+        closed_matches = [
+            {**match, **{campo: valor for campo, valor in resumos[int(match["id"])].items() if campo != "team_match_id"}}
+            if int(match["id"]) in resumos
+            else match
+            for match in closed_matches
+        ]
         if up_to_round is not None:
             closed_matches = [
                 match
@@ -4844,7 +4902,7 @@ class PairingService:
                     self.db.list_point_adjustments(tournament_id), int(up_to_round)
                 )
             ),
-            board_results=self._team_board_results(tournament_id, sequence, up_to_round),
+            board_results=self._team_board_results(tournament_id, sequence, up_to_round, closing_round_id),
         )
 
     def _team_board_results(
@@ -4852,6 +4910,7 @@ class PairingService:
         tournament_id: int,
         sequence: list[dict[str, Any]] | None,
         up_to_round: int | None,
+        closing_round_id: int | None = None,
     ) -> list[dict[str, Any]] | None:
         """Resultados por tabuleiro — só quando algum critério precisa (TBK-05).
 
@@ -4861,7 +4920,10 @@ class PairingService:
         """
         if not any(str(item.get("code")) == "board_count" for item in sequence or []):
             return None
-        rows = self.db.list_team_board_results(tournament_id, closed_only=True)
+        rows = self._counted_rows(
+            self.db.list_team_board_results(tournament_id, closed_only=closing_round_id is None),
+            closing_round_id,
+        )
         if up_to_round is None:
             return rows
         return [row for row in rows if int(row.get("round_number") or 0) <= int(up_to_round)]

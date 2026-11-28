@@ -2291,6 +2291,8 @@ class TournamentCoreMixin(_DatabaseInfra):
                     tb.board_number,
                     tb.result,
                     r.number AS round_number,
+                    r.status AS round_status,
+                    tm.round_id,
                     tm.is_bye,
                     white_team.team_id AS white_team_id,
                     black_team.team_id AS black_team_id

@@ -12,7 +12,7 @@ import threading
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from .database_certificates import CertificateMixin
 from .database_club_events import ClubEventMixin
@@ -447,7 +447,13 @@ APP_SETTING_KEYS: frozenset[str] = frozenset({
     "import_mapping_profiles",
     "registration_form_prefill_base",
     "registration_form_tournament_entry",
+    # RG2-41: chave que assina os QR de resultado e quando ela nasceu.
+    "qr_hmac_key",
+    "qr_hmac_key_created_at",
 })
+
+# Gravadas protegidas pela DPAPI; lidas já decifradas (RG2-41).
+SECRET_SETTING_KEYS: frozenset[str] = frozenset({"smtp_password", "ftp_password", "qr_hmac_key"})
 """As chaves de ``app_settings`` que o programa grava (RG2-26). Chave nova entra aqui."""
 
 
@@ -466,7 +472,7 @@ class Database(
     RefereesMixin,
     UiPrefsMixin,
 ):
-    SCHEMA_VERSION = 62
+    SCHEMA_VERSION = 63
 
     def __init__(
         self,
@@ -1286,13 +1292,49 @@ class Database(
             ).fetchall()
             settings = defaults.copy()
             settings.update({str(row["key"]): row["value"] for row in rows})
-        for secret_key in ("smtp_password", "ftp_password"):
+        for secret_key in SECRET_SETTING_KEYS:
             if secret_key in settings:
-                settings[secret_key] = self._unprotect_secret(str(settings.get(secret_key) or ""))
+                gravado = str(settings.get(secret_key) or "")
+                settings[secret_key] = self._unprotect_secret(gravado)
+                if gravado.startswith("dpapi$") and not settings[secret_key]:
+                    # RG2-41: a senha que não se decifra (outro usuário do
+                    # Windows, perfil refeito) aparece em branco — e fica no log.
+                    logger.warning("Senha %s nao pode ser decifrada pela DPAPI; aparece em branco", secret_key)
         settings = self._normalize_legacy_app_settings(settings)
         if settings.get("backup_dir"):
             self.backup_dir = Path(str(settings["backup_dir"]))
         return settings
+
+    def ensure_secret_setting(self, key: str, new_value: Callable[[], str]) -> tuple[str, str]:
+        """O segredo ``key``, criado uma vez só com ``new_value()``; devolve (valor, criado em) — RG2-41.
+
+        Duas threads que chegam juntas gravam uma vez: o segundo ``INSERT`` não
+        faz nada e as duas leem a mesma linha.
+        """
+        if key not in SECRET_SETTING_KEYS:
+            raise ValueError(f"Segredo desconhecido: {key}.")
+        criado_em_chave = f"{key}_created_at"
+        with self.connect() as connection:
+            linha = connection.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+            if linha is None:
+                agora = self.now()
+                for chave, valor in ((key, self._protect_secret(new_value())), (criado_em_chave, agora)):
+                    connection.execute(
+                        "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) "
+                        "ON CONFLICT(key) DO NOTHING",
+                        (chave, valor, agora),
+                    )
+                linha = connection.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+            criado = connection.execute(
+                "SELECT value FROM app_settings WHERE key = ?", (criado_em_chave,)
+            ).fetchone()
+        valor = self._unprotect_secret(str(linha["value"]))
+        if not valor:
+            raise ValueError(
+                "A chave de assinatura dos QR de resultado não pode ser lida neste usuário do Windows. "
+                "Abra o Albericus com o usuário que o configurou."
+            )
+        return valor, str(criado["value"]) if criado else ""
 
     @staticmethod
     def _normalize_legacy_app_settings(settings: dict[str, Any]) -> dict[str, Any]:
@@ -1317,6 +1359,7 @@ class Database(
         if not value or value.startswith("dpapi$"):
             return value
         if not sys.platform.startswith("win"):
+            logger.warning("Sem DPAPI fora do Windows: senha gravada sem protecao")
             return value
 
         class DataBlob(ctypes.Structure):
@@ -1337,7 +1380,11 @@ class Database(
             0,
             ctypes.byref(out_blob),
         ):
-            return value
+            # RG2-41: devolver o valor gravaria a senha em claro, calado.
+            raise ValueError(
+                "Não foi possível proteger a senha com a criptografia do Windows (DPAPI). "
+                "A senha não foi gravada."
+            )
         try:
             encrypted = ctypes.string_at(out_blob.pbData, out_blob.cbData)
             return "dpapi$" + base64.b64encode(encrypted).decode("ascii")
@@ -1393,10 +1440,9 @@ class Database(
                 "A pasta de backups não pode ser a mesma pasta do banco de dados. "
                 "Escolha outra pasta (por exemplo, uma subpasta \"backups\")."
             )
-        secret_keys = {"smtp_password", "ftp_password"}
         now = self.now()
         rows = [
-            (key, self._protect_secret(str(value)) if key in secret_keys else str(value), now)
+            (key, self._protect_secret(str(value)) if key in SECRET_SETTING_KEYS else str(value), now)
             for key, value in settings.items()
         ]
         if not rows:

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import hashlib
 import os
 import sys
 import tempfile
@@ -39,6 +40,40 @@ logger = logging.getLogger(__name__)
 # Teto de tempo do subprocesso do Gacrux: evita pendurar a aplicação se o motor
 # travar (essencial agora que o Gacrux pode ser o motor padrão de pareamento).
 GACRUX_TIMEOUT_SECONDS = 120
+
+# RG2-41: quantas cópias de TRF de diagnóstico ficam guardadas.
+DIAGNOSTIC_TRF_KEEP = 20
+
+
+def diagnostics_dir() -> Path:
+    """Pasta privada do usuário onde fica o TRF de uma falha do Gacrux (RG2-41)."""
+    from src.core.database import app_data_dir
+
+    return app_data_dir() / "diagnostico"
+
+
+def keep_trf_for_diagnosis(input_path: Path) -> str:
+    """Guarda uma cópia do TRF numa pasta privada e devolve "sha256=… arquivo=…" para o log.
+
+    O TRF tem nome, nascimento e FIDE ID de cada jogador: no log, que circula
+    em pedido de suporte, vai só o hash e o caminho (RG2-41). A cópia mantém o
+    caso reproduzível fora do Albericus (RGS-19). Ficam as últimas
+    ``DIAGNOSTIC_TRF_KEEP``.
+    """
+    conteudo = input_path.read_bytes()
+    resumo = hashlib.sha256(conteudo).hexdigest()
+    pasta = diagnostics_dir()
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        destino = pasta / f"gacrux_{resumo[:16]}.trf"
+        destino.write_bytes(conteudo)
+        antigos = sorted(pasta.glob("gacrux_*.trf"), key=lambda caminho: caminho.stat().st_mtime_ns)
+        for velho in antigos[:-DIAGNOSTIC_TRF_KEEP]:
+            velho.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("Nao foi possivel guardar o TRF de diagnostico: %s", exc)
+        return f"sha256={resumo} arquivo=-"
+    return f"sha256={resumo} arquivo={destino}"
 
 
 
@@ -354,10 +389,10 @@ class GacruxEngine:
                 # RGS-19: a saída não confere. O TRF que a produziu vai ao log
                 # para o caso poder ser reproduzido fora do Albericus.
                 logger.error(
-                    "Saida do Gacrux recusada na rodada %s. Pares: %s\nTRF de entrada:\n%s",
+                    "Saida do Gacrux recusada na rodada %s. Pares: %s. TRF de entrada: %s",
                     round_number,
                     pairs,
-                    input_path.read_text(encoding="utf-8"),
+                    keep_trf_for_diagnosis(input_path),
                 )
                 raise
 
@@ -641,11 +676,11 @@ class GacruxEngine:
         # Modo -c: código 1 = "pareamento difere", que é resposta, não erro.
         if result.returncode not in (0, 1) or not output_path.exists():
             logger.error(
-                "Verificador Gacrux falhou na rodada %s (%s): %s\nTRF:\n%s",
+                "Verificador Gacrux falhou na rodada %s (%s): %s. TRF: %s",
                 round_number,
                 result.returncode,
                 (result.stderr or result.stdout).strip(),
-                input_path.read_text(encoding="utf-8"),
+                keep_trf_for_diagnosis(input_path),
             )
             raise AppError(
                 (result.stderr.strip() or result.stdout.strip() or "erro desconhecido")[-500:]
