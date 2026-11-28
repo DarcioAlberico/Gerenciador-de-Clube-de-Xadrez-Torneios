@@ -103,8 +103,12 @@ class EscalaDepoisDeRemontarTelasTest(unittest.TestCase):
     def test_mudar_a_escala_depois_de_remontar_a_tela_dez_vezes(self) -> None:
         self._remontar()
 
-        ctk.set_widget_scaling(1.1)
-        ctk.set_window_scaling(1.1)
+        with self.assertNoLogs("src.ui", level=logging.ERROR):
+            ctk.set_widget_scaling(1.1)
+            ctk.set_window_scaling(1.1)
+
+        self.assertEqual(1.1, ScalingTracker.widget_scaling)
+        self.assertEqual(1.1, ScalingTracker.window_scaling)
 
     def test_preferencias_do_painel_carregam_depois_de_remontar(self) -> None:
         """O sintoma do árbitro: o intervalo salvo não era lido."""

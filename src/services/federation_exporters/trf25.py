@@ -90,6 +90,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from pathlib import Path
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from src.domain.dates import Data, parse_trf_date
@@ -170,6 +171,38 @@ STARTING_RANK_METHOD_BY_ORDER: dict[str, str] = {
     "max_rating": "HBFN",
     "manual": "OTHER",
 }
+
+
+def requested_bye_records_240(
+    rounds: Iterable[tuple[int, Iterable[Mapping[str, Any]]]],
+    number_by_entity: Mapping[int, int],
+    entity_key: str,
+) -> list[str]:
+    """Registro 240 — bye solicitado (F/H/Z), para jogador (start-rank) ou equipe (TPN).
+
+    ``rounds`` traz ``(número da rodada, mesas ou confrontos)`` já em ordem;
+    ``entity_key`` diz onde está o competidor do bye (``white_player_id`` ou
+    ``white_team_id``). Uma linha por (tipo, rodada), na ordem F, H, Z, com os
+    números ordenados. O bye alocado pelo pareamento (``U``) e o competidor sem
+    número no export ficam fora.
+    """
+    lines: list[str] = []
+    for round_number, entries in rounds:
+        buckets: dict[str, list[int]] = {"F": [], "H": [], "Z": []}
+        for entry in entries:
+            if not entry.get("is_bye"):
+                continue
+            code = str(entry.get("result") or "").strip().upper()
+            if code not in buckets:
+                continue
+            number = number_by_entity.get(int(entry[entity_key]))
+            if number:
+                buckets[code].append(number)
+        for bye_type in ("F", "H", "Z"):
+            numbers = sorted(buckets[bye_type])
+            if numbers:
+                lines.append(record_240(bye_type, round_number, numbers))
+    return lines
 
 
 class TRF25Exporter(TRF16Exporter):
@@ -349,23 +382,8 @@ class TRF25Exporter(TRF16Exporter):
         ordenados. O bye alocado pelo pareamento (`U`) NÃO entra aqui — só o bye
         solicitado, exatamente como aparece na célula do registro 001, para nunca
         divergir do que o árbitro vê no relatório."""
-        lines: list[str] = []
-        for round_number in sorted(pairings_by_round):
-            buckets: dict[str, list[int]] = {"F": [], "H": [], "Z": []}
-            for pairing in pairings_by_round[round_number]:
-                if not pairing.get("is_bye"):
-                    continue
-                code = str(pairing.get("result") or "").strip().upper()
-                if code not in buckets:
-                    continue
-                rank = start_rank_by_player.get(int(pairing["white_player_id"]))
-                if rank:
-                    buckets[code].append(rank)
-            for bye_type in ("F", "H", "Z"):
-                ranks = sorted(buckets[bye_type])
-                if ranks:
-                    lines.append(record_240(bye_type, round_number, ranks))
-        return lines
+        rounds = ((number, pairings_by_round[number]) for number in sorted(pairings_by_round))
+        return requested_bye_records_240(rounds, start_rank_by_player, "white_player_id")
 
     def _requested_team_bye_records_240(
         self,
@@ -378,23 +396,11 @@ class TRF25Exporter(TRF16Exporter):
         resultado F/H/Z vira uma entidade (TPN). Uma linha por (tipo, rodada),
         com os TPNs ordenados. O bye alocado (`BYE`/320) não entra aqui — só o
         bye solicitado, espelhando a versão individual."""
-        lines: list[str] = []
-        for round_data in sorted(rounds, key=lambda r: int(r["number"])):
-            buckets: dict[str, list[int]] = {"F": [], "H": [], "Z": []}
-            for match in self.db.list_team_matches_for_round(int(round_data["id"])):
-                if not match.get("is_bye"):
-                    continue
-                code = str(match.get("result") or "").strip().upper()
-                if code not in buckets:
-                    continue
-                tpn = tpn_by_team.get(int(match["white_team_id"]))
-                if tpn:
-                    buckets[code].append(tpn)
-            for bye_type in ("F", "H", "Z"):
-                tpns = sorted(buckets[bye_type])
-                if tpns:
-                    lines.append(record_240(bye_type, int(round_data["number"]), tpns))
-        return lines
+        matches = (
+            (int(round_data["number"]), self.db.list_team_matches_for_round(int(round_data["id"])))
+            for round_data in sorted(rounds, key=lambda r: int(r["number"]))
+        )
+        return requested_bye_records_240(matches, tpn_by_team, "white_team_id")
 
     def _prohibited_team_pairing_records_260(
         self,
