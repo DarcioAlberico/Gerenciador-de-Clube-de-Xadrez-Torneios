@@ -366,31 +366,60 @@ class OfficialRatingService:
     FOREIGN_FEDERATIONS_SETTING = "foreign_rating_federations"
 
     def list_foreign_federations(self) -> dict[str, dict[str, str]]:
-        """Registro de federações estrangeiras: o semeado + extensões do usuário."""
+        """Registro de federações estrangeiras: o semeado + extensões do usuário.
+
+        Registro gravado ilegível não derruba a lista (a semente continua
+        valendo), mas avisa no log (RG2-32).
+        """
         registry = seed_federations()
-        raw = (self.db.get_app_settings() or {}).get(self.FOREIGN_FEDERATIONS_SETTING) or ""
-        if raw:
-            try:
-                extra = json.loads(raw)
-            except (ValueError, TypeError):
-                extra = {}
-            for code, info in (extra.items() if isinstance(extra, dict) else []):
-                normalized = normalize_federation_code(str(code))
-                if normalized and isinstance(info, dict):
-                    registry[normalized] = {
-                        "name": str(info.get("name") or normalized),
-                        "url": str(info.get("url") or ""),
-                        "notes": str(info.get("notes") or ""),
-                    }
+        extra, legivel = self._stored_foreign_federations()
+        if not legivel:
+            logger.warning(
+                "Registro de federacoes estrangeiras (%s) ilegivel; usando so a semente.",
+                self.FOREIGN_FEDERATIONS_SETTING,
+            )
+        registry.update(extra)
         return registry
+
+    def _stored_foreign_federations(self) -> tuple[dict[str, dict[str, str]], bool]:
+        """As federações que o usuário gravou e se o registro gravado se lê."""
+        raw = (self.db.get_app_settings() or {}).get(self.FOREIGN_FEDERATIONS_SETTING) or ""
+        if not raw:
+            return {}, True
+        try:
+            extra = json.loads(raw)
+        except (ValueError, TypeError):
+            return {}, False
+        if not isinstance(extra, dict):
+            return {}, False
+        lidas: dict[str, dict[str, str]] = {}
+        for code, info in extra.items():
+            normalized = normalize_federation_code(str(code))
+            if normalized and isinstance(info, dict):
+                lidas[normalized] = {
+                    "name": str(info.get("name") or normalized),
+                    "url": str(info.get("url") or ""),
+                    "notes": str(info.get("notes") or ""),
+                }
+        return lidas, True
 
     @requires("tournament_write")
     def add_foreign_federation(self, code: str, name: str, url: str = "", notes: str = "") -> str:
-        """Adiciona/atualiza uma federação estrangeira no registro do usuário."""
+        """Adiciona/atualiza uma federação estrangeira no registro do usuário.
+
+        Com o registro gravado ilegível, recusa: gravar por cima apagaria as
+        federações que o usuário já tinha cadastrado (RG2-32).
+        """
         normalized = normalize_federation_code(code)
         if not normalized:
             raise AppError("Código de federação inválido (use 2 a 4 letras, ex.: POR).")
-        registry = self.list_foreign_federations()
+        gravadas, legivel = self._stored_foreign_federations()
+        if not legivel:
+            raise AppError(
+                "O registro de federações estrangeiras gravado está ilegível. Nada foi gravado, para não "
+                "apagar as federações já cadastradas; restaure um backup ou peça suporte."
+            )
+        registry = {**seed_federations(), **gravadas}
         registry[normalized] = {"name": (name or normalized).strip(), "url": (url or "").strip(), "notes": (notes or "").strip()}
         # Persiste só o que não é semente pura, mas guardar tudo é inofensivo e simples.
         self.db.save_app_settings({self.FOREIGN_FEDERATIONS_SETTING: json.dumps(registry, ensure_ascii=False)})

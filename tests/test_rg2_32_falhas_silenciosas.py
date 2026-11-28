@@ -138,5 +138,31 @@ class SequenciaDeDesempateTest(CoreServiceTestCase):
         self.assertTrue(self.db.list_audit_events(self.tournament_id, action="tiebreak_sequence_discarded"))
 
 
+class FederacoesEstrangeirasTest(CoreServiceTestCase):
+    """JSON das federações corrompido sumia, e o próximo ``add`` sobrescrevia o que havia."""
+
+    CHAVE = "foreign_rating_federations"
+    CORROMPIDO = '{"POR": {"name": "Portugal"'
+
+    def test_add_recusa_e_nao_sobrescreve(self) -> None:
+        self.db.save_app_settings({self.CHAVE: self.CORROMPIDO})
+        with self.assertRaisesRegex(AppError, "federações"):
+            self.official_rating_service.add_foreign_federation("ESP", "Espanha")
+        self.assertEqual(self.CORROMPIDO, self.db.get_app_settings()[self.CHAVE])
+
+    def test_listar_avisa_e_segue_com_a_semente(self) -> None:
+        self.db.save_app_settings({self.CHAVE: self.CORROMPIDO})
+        with self.assertLogs("src.services.rating_service", level="WARNING"):
+            registro = self.official_rating_service.list_foreign_federations()
+        self.assertTrue(registro, "a semente continua valendo")
+
+    def test_registro_limpo_continua_somando(self) -> None:
+        self.official_rating_service.add_foreign_federation("ESP", "Espanha")
+        self.official_rating_service.add_foreign_federation("AND", "Andorra")
+        registro = self.official_rating_service.list_foreign_federations()
+        self.assertEqual("Espanha", registro["ESP"]["name"])
+        self.assertEqual("Andorra", registro["AND"]["name"])
+
+
 if __name__ == "__main__":
     unittest.main()
