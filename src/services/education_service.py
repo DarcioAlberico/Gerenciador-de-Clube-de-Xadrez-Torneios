@@ -766,6 +766,7 @@ class LibraryService:
             import chess.svg
             import tempfile
             import os
+            from xml.sax.saxutils import escape
         except ImportError as exc:
             raise AppError("Instale reportlab e svglib para gerar PDF nativo.") from exc
 
@@ -778,20 +779,24 @@ class LibraryService:
         styles = getSampleStyleSheet()
         elements = []
 
-        elements.append(Paragraph(col['name'], styles['Title']))
+        # RG2-41: o Paragraph lê marcação; o texto do professor entra escapado
+        # ("Peão < bispo" derrubava a exportação). A marcação do programa fica.
+        elements.append(Paragraph(escape(str(col['name'])), styles['Title']))
         if col.get('description'):
-            elements.append(Paragraph(col['description'], styles['Normal']))
+            elements.append(Paragraph(escape(str(col['description'])), styles['Normal']))
         elements.append(Spacer(1, 20))
 
         with tempfile.TemporaryDirectory() as temp_dir:
             for idx, item in enumerate(col_items, 1):
-                elements.append(Paragraph(f"<b>{idx}. {item.get('title')}</b>", styles['Heading3']))
-                meta_text = f"<i>Fase: {item.get('phase')} | Nível: {item.get('level')}</i>"
+                elements.append(Paragraph(f"<b>{idx}. {escape(str(item.get('title')))}</b>", styles['Heading3']))
+                meta_text = (
+                    f"<i>Fase: {escape(str(item.get('phase')))} | Nível: {escape(str(item.get('level')))}</i>"
+                )
                 elements.append(Paragraph(meta_text, styles['Normal']))
                 
                 if item.get('content'):
                     elements.append(Spacer(1, 5))
-                    elements.append(Paragraph(item['content'], styles['Normal']))
+                    elements.append(Paragraph(escape(str(item['content'])), styles['Normal']))
 
                 fen = item.get("fen_pgn", "").strip()
                 if fen:
@@ -808,7 +813,7 @@ class LibraryService:
                             elements.append(Spacer(1, 10))
                             elements.append(drawing)
                     except Exception as e:
-                        elements.append(Paragraph(f"<i>Erro ao renderizar: {e}</i>", styles['Normal']))
+                        elements.append(Paragraph(f"<i>Erro ao renderizar: {escape(str(e))}</i>", styles['Normal']))
                 
                 elements.append(Spacer(1, 20))
 
@@ -817,8 +822,9 @@ class LibraryService:
                 elements.append(Paragraph("Gabarito do Professor", styles['Title']))
                 elements.append(Spacer(1, 20))
                 for idx, item in enumerate(col_items, 1):
-                    elements.append(Paragraph(f"<b>{idx}. {item.get('title')}</b>", styles['Heading4']))
-                    elements.append(Paragraph(item.get('solution') or "Sem solução cadastrada.", styles['Normal']))
+                    elements.append(Paragraph(f"<b>{idx}. {escape(str(item.get('title')))}</b>", styles['Heading4']))
+                    solucao = escape(str(item.get('solution') or "Sem solução cadastrada."))
+                    elements.append(Paragraph(solucao, styles['Normal']))
                     elements.append(Spacer(1, 10))
 
             doc.build(elements)
