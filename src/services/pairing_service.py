@@ -4105,6 +4105,15 @@ class PairingService:
         replacement_player_id: int,
         reason: str = "",
     ) -> None:
+        """Substituição num tabuleiro de equipe da rodada gerada.
+
+        Motivo obrigatório (RG2-36.5), com a mesma regra da troca individual
+        (RGS-16, C.04.2): é alteração manual do emparceiramento.
+        """
+        reason = " ".join(str(reason or "").split())
+        erro_motivo = _manual_adjustment_reason_error(reason)
+        if erro_motivo:
+            raise AppError(erro_motivo)
         round_data = self.db.get_round(round_id)
         if not round_data or int(round_data["tournament_id"]) != int(tournament_id):
             raise AppError("Rodada não encontrada para o torneio selecionado.")

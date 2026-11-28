@@ -8,12 +8,18 @@ executam o item escolhido, como o clique faria.
 """
 from __future__ import annotations
 
+from tkinter import TclError
 from typing import Any
 
 import pytest
 
+from src.ui.app import AlbericusApp
+from src.ui.components.search_combo import SearchCombo
 from src.ui.screens.pairing_results import view as rodadas_view
 from src.ui.screens.player_actions.dialogs import WithdrawDialog
+from tests.support.core_service_base import CoreServiceTestCase
+from tests.support.ctk_cleanup import cancel_pending_callbacks, create_tk_window, release_dead_ctk_windows
+from tests.support.login import entrar_como_admin
 from tests.test_ui_rgs26_20_34_arbitro import _ArbitroBase
 
 pytestmark = pytest.mark.gui
@@ -228,3 +234,102 @@ class DuploCliqueNoPainelTest(_PainelBase):
         self.assertEqual(1, len(selecionadas))
         self.assertEqual(pairing_id, self.app.pairing_row_map[selecionadas[0]])
         self.assertEqual("5", str(self.app.pairing_tree.item(selecionadas[0], "values")[0]))
+
+
+class TrocarJogadorIndividualTest(_ArbitroBase):
+    """Item 5: a troca de jogador escolhe pelo nome digitado, como os seletores do painel."""
+
+    def test_troca_individual_tem_busca(self) -> None:
+        alvo = int(self.db.create_player(self.tournament_id, name="Zacarias Ximenes", rating=1500))
+        self._abrir_rodadas(3)
+        item = self._selecionar_mesa(0)
+        mesa = self.app.pairing_detail_map[item]
+        erros: list[str] = []
+        self.app._show_error = lambda exc, *a, **kw: erros.append(str(exc))
+
+        dialogo = self.app._board_swaps().open_player_swap()
+        self.app.update()
+        self.assertIsInstance(dialogo.player_option, SearchCombo)
+        dialogo.player_option.set("ximenes")
+        dialogo.reason_entry.insert(0, "Árbitro corrigiu a mesa")
+        dialogo.apply()
+        self.app.update()
+
+        self.assertEqual([], erros)
+        self.assertEqual(alvo, int(self.db.get_pairing(int(mesa["id"]))["white_player_id"]))
+
+
+class TrocarJogadorPorEquipesTest(CoreServiceTestCase):
+    """Item 5: a troca por equipes pede motivo (RGS-16) e tem busca."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.tid, equipes = self._create_team_tournament(teams_count=2, boards_count=2)
+        self.reserva = int(self.db.create_player(self.tid, name="Reserva Ximenes", rating=1500))
+        self.team_service.add_player(equipes[0], self.reserva, board_number="", role="reserve")
+        rodada = self.service.generate_next_round(self.tid)
+        partida = self.db.list_team_matches_for_round(int(rodada["id"]))[0]
+        jogadores_da_equipe = {
+            int(j["player_id"]) for j in self.db.list_team_players(equipes[0], active_only=True)
+        }
+        self.tabuleiro = next(
+            b for b in self.db.list_team_boards(int(partida["id"]))
+            if int(b["white_player_id"]) in jogadores_da_equipe
+        )
+        try:
+            self.app = create_tk_window(lambda: AlbericusApp(db=self.db))
+        except TclError as exc:
+            self.skipTest(f"Tk indisponivel: {exc}")
+        self.app.current_tournament_id = self.tid
+        entrar_como_admin(self.app.security_service)
+        if hasattr(self.app, "login_frame"):
+            self.app.login_frame.destroy()
+            self.app._build_menu()
+            self.app._build_statusbar()
+            self.app._build_content()
+        self.erros: list[str] = []
+        self.app._show_error = lambda exc, *a, **kw: self.erros.append(str(exc))
+        self.app.show_pairings()
+        self.app.update()
+        for iid, detalhe in self.app.pairing_detail_map.items():
+            if detalhe.get("row_type") == "team_board" and int(detalhe["id"]) == int(self.tabuleiro["id"]):
+                self.app.pairing_tree.selection_set(iid)
+                break
+        self.app.update()
+
+    def tearDown(self) -> None:
+        if hasattr(self, "app"):
+            cancel_pending_callbacks(self.app)
+            self.app.destroy()
+            release_dead_ctk_windows()
+        super().tearDown()
+
+    def _abrir(self) -> Any:
+        dialogo = self.app._board_swaps().open_team_player_swap()
+        self.app.update()
+        self.assertIsInstance(dialogo.player_option, SearchCombo)
+        dialogo.player_option.set("Ximenes")
+        return dialogo
+
+    def test_sem_motivo_aplicar_recusa(self) -> None:
+        dialogo = self._abrir()
+        dialogo.apply()
+        self.app.update()
+
+        self.assertTrue(any("motivo" in erro.casefold() for erro in self.erros), self.erros)
+        atual = self.db.get_team_board(int(self.tabuleiro["id"]))
+        self.assertEqual(int(self.tabuleiro["white_player_id"]), int(atual["white_player_id"]))
+        self.assertTrue(dialogo.winfo_exists(), "a recusa não fecha o diálogo")
+        dialogo.close()
+
+    def test_com_motivo_troca_e_o_motivo_vai_para_a_substituicao(self) -> None:
+        dialogo = self._abrir()
+        dialogo.reason_entry.insert(0, "Titular chegou atrasado")
+        dialogo.apply()
+        self.app.update()
+
+        self.assertEqual([], self.erros)
+        atual = self.db.get_team_board(int(self.tabuleiro["id"]))
+        self.assertEqual(self.reserva, int(atual["white_player_id"]))
+        (troca,) = self.db.list_team_substitution_events(self.tid)
+        self.assertEqual("Titular chegou atrasado", troca["reason"])

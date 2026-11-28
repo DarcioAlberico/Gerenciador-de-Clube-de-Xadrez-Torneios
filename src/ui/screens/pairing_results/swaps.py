@@ -14,7 +14,29 @@ from typing import Any
 from src.services.pairing.pairing_check import manual_adjustment_reason_error
 
 from ...components import Dialog, FormStack, actions_bar, reason_dialog
+from ...components.search_combo import SearchCombo
 from ...support import AppError, player_pairing_name
+
+# Os seletores de jogador das trocas buscam pelo que se digita (RG2-36.5), como
+# os do painel (RGS-23): num aberto de 100 inscritos, rolar a lista inteira
+# para achar o substituto era o atrito.
+PLAYER_FIELD_WIDTH = 360
+
+
+def _player_field(pilha: FormStack, label: str, options: list[str]) -> SearchCombo:
+    return pilha.field(
+        label,
+        lambda caixa: SearchCombo(caixa, options, width=PLAYER_FIELD_WIDTH),
+        help_text="Digite parte do nome para filtrar; Enter escolhe.",
+    )
+
+
+def _chosen_player(campo: SearchCombo, player_map: dict[str, int]) -> int:
+    escolhido = campo.resolved()
+    if not escolhido:
+        raise AppError("Escolha o jogador que entra: nenhum nome da lista casa com o digitado.")
+    campo.set(escolhido)
+    return player_map[escolhido]
 
 
 class BoardSwapActions:
@@ -70,13 +92,13 @@ class BoardSwapActions:
         except Exception as exc:
             host._show_error(exc)
 
-    def open_player_swap(self) -> None:
+    def open_player_swap(self) -> Any:
+        """O diálogo de troca (devolvido para quem quer dirigi-lo, como o teste)."""
         host = self.host
         try:
             host.require_permission("tournament_write")
             if getattr(host, "pairing_team_mode", False):
-                self.open_team_player_swap()
-                return
+                return self.open_team_player_swap()
             if not host.current_round_id:
                 raise AppError("Selecione uma rodada.")
             pairing = host._selected_pairing()
@@ -99,7 +121,7 @@ class BoardSwapActions:
             # `host`, não `self`: `self` aqui e o objeto de ações, não a janela.
             # O `Dialog` e um CTkToplevel — com um pai que não é widget ele nem
             # abre. Mesmo defeito que a extração da B-6 achou no `qr.py`.
-            dialog = Dialog(host, "Trocar jogador", size=(460, 400), resizable=False)
+            dialog = Dialog(host, "Trocar jogador", size=(460, 440), resizable=False)
             pilha = FormStack(dialog)
             pilha.section(
                 f"Mesa {pairing['board_number']}: "
@@ -107,7 +129,7 @@ class BoardSwapActions:
                 f"{pairing['black_display_name']}"
             )
             slot_option = pilha.select("Lado a trocar", slot_options)
-            player_option = pilha.select("Jogador", player_options)
+            player_option = _player_field(pilha, "Jogador", player_options)
             # RGS-16 (FIDE C.04.2): alteração manual do pareamento é registrada
             # com motivo; o serviço recusa o ajuste sem ele.
             reason_entry = pilha.text(
@@ -119,7 +141,7 @@ class BoardSwapActions:
             def apply_swap() -> None:
                 try:
                     color = "white" if slot_option.get() == "Brancas" else "black"
-                    replacement_id = player_map[player_option.get()]
+                    replacement_id = _chosen_player(player_option, player_map)
                     host.pairing_service.adjust_pairing_player(
                         host.current_tournament_id,
                         host.current_round_id,
@@ -134,10 +156,15 @@ class BoardSwapActions:
                     host._show_error(exc)
 
             actions_bar(dialog, primary=("Aplicar", apply_swap), close_text="Cancelar")
+            dialog.player_option = player_option
+            dialog.reason_entry = reason_entry
+            dialog.apply = apply_swap
+            return dialog
         except Exception as exc:
             host._show_error(exc)
+        return None
 
-    def open_team_player_swap(self) -> None:
+    def open_team_player_swap(self) -> Any:
         host = self.host
         try:
             host.require_permission("tournament_write")
@@ -160,25 +187,32 @@ class BoardSwapActions:
                 player_options.append(option)
                 player_map[option] = int(player["id"])
 
-            dialog = Dialog(host, "Trocar jogador por equipes", size=(520, 340), resizable=False)
+            dialog = Dialog(host, "Trocar jogador por equipes", size=(520, 440), resizable=False)
             pilha = FormStack(dialog)
             pilha.section(
                 f"Match {board.get('team_match_id', '')} - Tab. {board['board_number']}: "
                 f"{board.get('white_display_name', '')} x {board.get('black_display_name', '')}"
             )
             slot_option = pilha.select("Lado a trocar", ["Brancas", "Pretas"])
-            player_option = pilha.select("Jogador da mesma equipe", player_options)
+            player_option = _player_field(pilha, "Jogador da mesma equipe", player_options)
+            # RGS-16 (FIDE C.04.2) também por equipes (RG2-36.5): a substituição
+            # é ajuste manual do emparceiramento e fica com motivo na trilha.
+            reason_entry = pilha.text(
+                "Motivo da substituição",
+                placeholder="Obrigatório — fica na auditoria",
+            )
 
             def apply_swap() -> None:
                 try:
                     color = "white" if slot_option.get() == "Brancas" else "black"
-                    replacement_id = player_map[player_option.get()]
+                    replacement_id = _chosen_player(player_option, player_map)
                     host.pairing_service.adjust_team_board_player(
                         host.current_tournament_id,
                         host.current_round_id,
                         int(board["id"]),
                         color,
                         replacement_id,
+                        reason=reason_entry.get(),
                     )
                     dialog.close()
                     host._load_selected_round_pairings()
@@ -186,5 +220,10 @@ class BoardSwapActions:
                     host._show_error(exc)
 
             actions_bar(dialog, primary=("Aplicar", apply_swap), close_text="Cancelar")
+            dialog.player_option = player_option
+            dialog.reason_entry = reason_entry
+            dialog.apply = apply_swap
+            return dialog
         except Exception as exc:
             host._show_error(exc)
+        return None

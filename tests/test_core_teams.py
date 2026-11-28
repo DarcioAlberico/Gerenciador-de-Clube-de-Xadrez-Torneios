@@ -476,6 +476,7 @@ class TeamTournamentsTest(CoreServiceTestCase):
             int(boards[0]["id"]),
             "white",
             replacement_player_id,
+            reason="Ajuste do teste",
         )
 
         updated = self.db.list_team_boards(int(match["id"]))
@@ -495,6 +496,7 @@ class TeamTournamentsTest(CoreServiceTestCase):
                 int(boards[0]["id"]),
                 "white",
                 int(boards[0]["black_player_id"]),
+                reason="Ajuste do teste",
             )
 
     def test_phase6_team_lineups_substitutions_and_export_are_recorded(self) -> None:
@@ -567,6 +569,7 @@ class TeamTournamentsTest(CoreServiceTestCase):
                 int(board["id"]),
                 color,
                 reserve_id,
+                reason="Ajuste do teste",
             )
 
     def test_dashboard_overview_and_administrative_package(self) -> None:
@@ -1078,6 +1081,7 @@ class TeamTournamentsTest(CoreServiceTestCase):
             int(boards[0]["id"]),
             "white",
             reserve_id,
+            reason="Ajuste do teste",
         )
         for board in boards:
             white_player_team = self.db.get_team_player_by_player(int(board["white_player_id"]))
