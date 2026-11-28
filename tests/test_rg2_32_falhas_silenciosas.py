@@ -17,6 +17,8 @@ from unittest import mock
 from src.services import access_export
 from src.services.constants import AppError
 from src.services.pairing.tiebreak_criteria import read_player_tiebreak_sequence, read_team_tiebreak_sequence
+from src.services.rating import regulation_for
+from src.services.rating.kfactor import DEFAULT, OVERRIDE, k_factor
 from tests.support.core_service_base import CoreServiceTestCase
 
 
@@ -162,6 +164,31 @@ class FederacoesEstrangeirasTest(CoreServiceTestCase):
         registro = self.official_rating_service.list_foreign_federations()
         self.assertEqual("Espanha", registro["ESP"]["name"])
         self.assertEqual("Andorra", registro["AND"]["name"])
+
+
+FIDE_STANDARD = regulation_for("fide", "standard")
+
+
+class FatorKDoCadastroTest(unittest.TestCase):
+    """K do cadastro inválido voltava ao regulamento calado — e K negativo passava."""
+
+    def test_k_ilegivel_avisa_na_origem(self) -> None:
+        k, origem = k_factor(FIDE_STANDARD, 1800, k_override="quarenta")
+        self.assertEqual(20, k)
+        self.assertIn("inválido", origem)
+        self.assertIn("quarenta", origem)
+
+    def test_k_negativo_ou_absurdo_nao_vale(self) -> None:
+        for valor in (-5, 0.5, 500):
+            with self.subTest(valor=valor):
+                k, origem = k_factor(FIDE_STANDARD, 1800, k_override=valor)
+                self.assertEqual(20, k)
+                self.assertIn("inválido", origem)
+
+    def test_k_valido_continua_valendo(self) -> None:
+        self.assertEqual((40, OVERRIDE), k_factor(FIDE_STANDARD, 1800, k_override=40))
+        self.assertEqual((20, DEFAULT), k_factor(FIDE_STANDARD, 1800, k_override=None))
+        self.assertEqual((20, DEFAULT), k_factor(FIDE_STANDARD, 1800, k_override=0))
 
 
 if __name__ == "__main__":
