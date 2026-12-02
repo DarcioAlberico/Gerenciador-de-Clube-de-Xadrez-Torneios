@@ -387,11 +387,10 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 - ✅ **B-5** Cache de figuras matplotlib quando dados não mudam (P2-14).
 - ✅ **B-6** Migrar telas-monstro para 3 camadas (continuação de F1.5) —
   **concluída em 2026-12-02**: as cinco posições da fila mais a Configuração
-  do torneio, que tinha passado de 1.000 linhas fora da fila. Nenhuma tela
-  segue como método único gigante. Ficam: a `view.py` de Rodadas (1.682
-  linhas, já em três camadas, mas a maior do pacote), `club.py` (889), 13
-  telas com `import *` (F1.6) e 8 arquivos com `_run_background` sem
-  `busy_widget` (F5.9).
+  do torneio, que tinha passado de 1.000 linhas fora da fila; e a `view.py`
+  de Rodadas (1.682 linhas) dividida por área. Nenhum arquivo de tela passa de
+  890 linhas. Ficam: `club.py` (889), 13 telas com `import *` (F1.6) e 8
+  arquivos com `_run_background` sem `busy_widget` (F5.9).
 - ✅ **B-7** Acentuar cabeçalhos/títulos de `src/services/export_*` (F3.5) — a
   decisão de compatibilidade foi tomada: acentuar **inclusive CSV/XLSX**, com
   fronteira ASCII no pacote Access, TRF e PGN. Ver o status abaixo.
@@ -592,6 +591,31 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > com a tela aberta de qualquer forma. Depois dele vêm Inventário (1.104px) e
 > Configurações do torneio (1.080px).
 
+> **Status (2026-12-02): B-6 — a view de Rodadas dividida por área.**
+> A medição de fechamento da B-6 apontou a `view.py` de Rodadas: a tela já
+> estava em três camadas, mas a view tinha 1.682 linhas — o mixin com ~90
+> métodos que o app expõe. Ela ficou com 450 (barra da rodada, montagem e menu
+> da mesa) e herda cinco sub-mixins por área:
+> [`table`](src/ui/screens/pairing_results/table.py) (carregar e marcar a
+> tabela), [`results`](src/ui/screens/pairing_results/results.py) (lançar e
+> desfazer), [`generation`](src/ui/screens/pairing_results/generation.py)
+> (gerar e prever), [`round_flow`](src/ui/screens/pairing_results/round_flow.py)
+> (progresso, fechar/excluir, retratos) e
+> [`delegates`](src/ui/screens/pairing_results/delegates.py) (as portas para
+> os módulos de ação). O maior tem 342 linhas, e nenhum dos cinco usa
+> `import *`.
+>
+> **Sem mudança de comportamento, por construção:** os 93 membros foram
+> copiados pela AST com o texto idêntico (conferido membro a membro), e todo
+> método continua no app com o mesmo nome — os testes de tela os chamam
+> direto. O menu da mesa ficou na `view.py` porque um teste troca
+> `view.popup_menu`. Um teste novo guarda as três coisas.
+>
+> **Achado de infraestrutura:** o `ruff` do projeto ignora `F401`/`I001` em
+> `src/ui/screens/*` — por isso os módulos migrados herdavam imports que não
+> usam. Os cinco novos foram limpos uma vez; a regra continua desligada para
+> não abrir um diff em todas as telas de uma vez.
+
 > **Status (2026-12-02): B-6 CONCLUÍDA — Configuração do torneio migrada.**
 > A fila fechou com Diplomas, mas a medição de fechamento achou uma tela-monstro
 > **fora** dela: `tournament_settings_ui.py`, com 1.148 linhas (cresceu depois
@@ -614,9 +638,8 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > "anterior **à** data inicial", "3**º** lugar").
 >
 > **Fechamento da B-6:** nenhuma tela segue como um método único de mil
-> linhas. Os maiores arquivos que sobram são a `view.py` de Rodadas (1.682
-> linhas — a tela já está em três camadas, mas a view é a maior do pacote e
-> é candidata a ser dividida por área, como Jogadores foi) e `club.py` (889,
+> linhas. Os maiores arquivos que sobravam eram a `view.py` de Rodadas (1.682
+> linhas — dividida logo em seguida, ver o status acima) e `club.py` (889,
 > fora da fila por estar abaixo de mil). O resto tem item próprio: 13 telas
 > com `import *` (F1.6) e 8 arquivos com `_run_background` sem `busy_widget`
 > (F5.9), os dois com linha de base que só encolhe.
