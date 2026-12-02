@@ -1,7 +1,7 @@
 # ROADMAP_UI_UX — Plano de implementação de UI/UX do Albericus
 
 > **Status:** v2 · **Data:** 2026-07-29 (v1: 2026-06-25) · **Spec:** [ESPEC_UI_UX.md](ESPEC_UI_UX.md)
-> **Fases 0–3 encerradas; Fase 4 com B-6 em execução.** A v2 adiciona o catálogo
+> **Fases 0–3 encerradas; Fase 4 encerrada (B-6 concluída em 2026-12-02).** A v2 adiciona o catálogo
 > **P3** (auditoria de campos de entrada e adoção, 2026-07-29) e a **Fase 5**.
 > **MVP de percepção v2:** F5.1 → F5.2 → F5.5 → F5.6 → F5.7 (~1,5 semana).
 
@@ -378,14 +378,20 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 - ✅ **B-1** Persistência de layout de colunas por usuário (P2-9).
 - ✅ **B-2** Auditoria de contraste WCAG AA + preset alto contraste (P2-11).
 - ✅ **B-3** i18n: catálogo `i18n/pt_BR.json` + a cromagem migrada (P2-12).
-  **Continuação:** 20 telas seguem com texto literal — migram junto com a B-6,
-  quando cada uma for aberta de qualquer forma. **Jogadores** já migrou (198
-  chaves, catálogo em 271).
+  **Continuação:** as telas da B-6 migraram o texto junto (o catálogo passou
+  de 1.400 chaves). Seguem com texto literal as telas que a B-6 não abriu —
+  calendário/ranking, clube, comunicação, painel, relatórios, configurações
+  gerais e de usuários, integrações, biblioteca, auditoria e o modo livre;
+  migram quando cada uma for aberta de qualquer forma.
 - ✅ **B-4** `Treeview` grande (P2-13) — medida e adiada; ver o status abaixo.
 - ✅ **B-5** Cache de figuras matplotlib quando dados não mudam (P2-14).
-- 🔄 **B-6** Migrar telas-monstro para 3 camadas (continuação de F1.5) — **em
-  execução**: Torneios, **Jogadores**, **Arbitragem** e **Rodadas** migradas; a
-  fila está no status abaixo, em ordem.
+- ✅ **B-6** Migrar telas-monstro para 3 camadas (continuação de F1.5) —
+  **concluída em 2026-12-02**: as cinco posições da fila mais a Configuração
+  do torneio, que tinha passado de 1.000 linhas fora da fila. Nenhuma tela
+  segue como método único gigante. Ficam: a `view.py` de Rodadas (1.682
+  linhas, já em três camadas, mas a maior do pacote), `club.py` (889), 13
+  telas com `import *` (F1.6) e 8 arquivos com `_run_background` sem
+  `busy_widget` (F5.9).
 - ✅ **B-7** Acentuar cabeçalhos/títulos de `src/services/export_*` (F3.5) — a
   decisão de compatibilidade foi tomada: acentuar **inclusive CSV/XLSX**, com
   fronteira ASCII no pacote Access, TRF e PGN. Ver o status abaixo.
@@ -585,6 +591,35 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > "Atualizar agora") — e ele já está na fila da **B-6**, então será atacado lá,
 > com a tela aberta de qualquer forma. Depois dele vêm Inventário (1.104px) e
 > Configurações do torneio (1.080px).
+
+> **Status (2026-12-02): B-6 CONCLUÍDA — Configuração do torneio migrada.**
+> A fila fechou com Diplomas, mas a medição de fechamento achou uma tela-monstro
+> **fora** dela: `tournament_settings_ui.py`, com 1.148 linhas (cresceu depois
+> de a fila ser escrita). Ela virou fachada sobre
+> [`screens/tournament_settings/`](src/ui/screens/tournament_settings/):
+> `state` (campos e validação, sem Tk), `controller`, `view` e uma classe por
+> aba (`general`, `rules`, `prizes_schedule`), cada uma com `build` e
+> `collect`. O que outras telas e os testes alcançam pelo app ficou no mixin:
+> `_settings_tab`/`_settings_stack` (Configurações gerais usa),
+> `_confirm_configuration` (os testes trocam) e a seção de "mudanças
+> perigosas" (RGS-20). Os rótulos não mudaram — os testes de tela acham os
+> campos pelo texto. 170 textos foram para o catálogo.
+>
+> **Defeitos que a migração achou e corrigiu:** a aceleração personalizada
+> lia com `float()`, e "0,5" digitado com vírgula era recusado como "número
+> inválido"; agora passa pela leitura decimal única. "Preencher agenda" com
+> rodadas inválidas mostrava a mensagem crua do Python. O cabeçalho "Por
+> equipes" saía **vazio**, e os campos de equipe apareciam sob "Byes
+> solicitados". E três textos sem acento ("o máximo … **é** 3 rodada(s)",
+> "anterior **à** data inicial", "3**º** lugar").
+>
+> **Fechamento da B-6:** nenhuma tela segue como um método único de mil
+> linhas. Os maiores arquivos que sobram são a `view.py` de Rodadas (1.682
+> linhas — a tela já está em três camadas, mas a view é a maior do pacote e
+> é candidata a ser dividida por área, como Jogadores foi) e `club.py` (889,
+> fora da fila por estar abaixo de mil). O resto tem item próprio: 13 telas
+> com `import *` (F1.6) e 8 arquivos com `_run_background` sem `busy_widget`
+> (F5.9), os dois com linha de base que só encolhe.
 
 > **Status (2026-12-02): B-6 — Diplomas migrada; fecha o item 4 da fila.**
 > `settings_certificates_ui.py` (1.062 linhas, 30 closures) virou fachada sobre

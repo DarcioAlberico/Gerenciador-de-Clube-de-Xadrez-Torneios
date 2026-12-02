@@ -51,7 +51,6 @@ WILDCARD_PERMITIDO = {
     "screens/settings.py",
     "screens/settings_reports_ui.py",
     "screens/settings_users_ui.py",
-    "screens/tournament_settings_ui.py",
     "screens/tournament_widgets.py",
 }
 
