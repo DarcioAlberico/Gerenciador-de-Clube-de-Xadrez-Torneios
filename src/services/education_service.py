@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import unicodedata
 from datetime import date, datetime, time, timedelta
+from html import escape as escape_html
 from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
 
@@ -34,6 +35,16 @@ if TYPE_CHECKING:
     from src.services.dashboard_service import DashboardService, CommunicationService
 
 logger = logging.getLogger(__name__)
+
+
+def _h(valor: Any) -> str:
+    """Texto do professor dentro do HTML da apostila — corpo ou atributo.
+
+    Escapa ``& < > " '``: um ``<script>`` digitado no enunciado vira texto, e um
+    apóstrofo no caminho da imagem não sai do ``src``.
+    """
+    return escape_html(str(valor))
+
 
 class TrainingService:
     def __init__(self, db: Database) -> None:
@@ -484,6 +495,7 @@ class LibraryService:
     def __init__(self, db: Database):
         self.db = db
 
+    @requires("education_write")
     def save_item(self, data: dict[str, Any], item_id: int | None = None) -> int:
         from src.services.chess_validation import ChessValidationService
         fen_pgn = data.get('fen_pgn', '').strip()
@@ -542,6 +554,7 @@ class LibraryService:
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         return self.db._fetch_all(f"SELECT * FROM library_items {where} ORDER BY title ASC", tuple(params))
         
+    @requires("education_write")
     def delete_item(self, item_id: int) -> None:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM library_items WHERE id = ?", (item_id,))
@@ -561,13 +574,13 @@ class LibraryService:
                 board = chess.Board(fen)
                 svg_content = chess.svg.board(board, size=400)
             except Exception as e:
-                svg_content = f"<p><em>Erro ao renderizar tabuleiro: {e}</em></p>"
+                svg_content = f"<p><em>Erro ao renderizar tabuleiro: {_h(e)}</em></p>"
 
         html = f"""<!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
-    <title>{item.get('title')}</title>
+    <title>{_h(item.get('title'))}</title>
     <style>
         body {{ font-family: Arial, sans-serif; max-width: 800px; margin: 40px auto; color: #333; }}
         .header {{ text-align: center; margin-bottom: 30px; border-bottom: 2px solid #ccc; padding-bottom: 10px; }}
@@ -582,18 +595,18 @@ class LibraryService:
 <body>
     <button onclick="window.print()" style="float: right; padding: 8px 16px; cursor: pointer;">Imprimir PDF</button>
     <div class="header">
-        <h1>{item.get('title')}</h1>
-        <p><strong>Fase:</strong> {item.get('phase')} | <strong>Nível:</strong> {item.get('level')} | <strong>Autor:</strong> {item.get('author')}</p>
+        <h1>{_h(item.get('title'))}</h1>
+        <p><strong>Fase:</strong> {_h(item.get('phase'))} | <strong>Nível:</strong> {_h(item.get('level'))} | <strong>Autor:</strong> {_h(item.get('author'))}</p>
     </div>
     <div class="content">
-        <p>{item.get('content')}</p>
+        <p>{_h(item.get('content'))}</p>
     </div>
     <div class="board">
-        {("<img src='" + item.get("cover_image") + "' style='max-width: 100%; max-height: 400px;' />") if item.get("cover_image") else svg_content}
+        {("<img src='" + _h(item.get("cover_image")) + "' style='max-width: 100%; max-height: 400px;' />") if item.get("cover_image") else svg_content}
     </div>
     <div class="solution">
         <h3>Solução / Gabarito</h3>
-        <p>{item.get('solution')}</p>
+        <p>{_h(item.get('solution'))}</p>
     </div>
 </body>
 </html>"""
@@ -625,6 +638,7 @@ class LibraryService:
             res["items"] = [row["item_id"] for row in c_items]
             return res
 
+    @requires("education_write")
     def save_collection(self, payload: dict[str, Any], collection_id: int | None = None) -> None:
         now = self.db.now()
         with self.db.connect() as conn:
@@ -650,6 +664,7 @@ class LibraryService:
                         (collection_id, item_id, i)
                     )
 
+    @requires("education_write")
     def delete_collection(self, collection_id: int) -> None:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM library_collections WHERE id = ?", (collection_id,))
@@ -673,7 +688,7 @@ class LibraryService:
 <html>
 <head>
     <meta charset="utf-8">
-    <title>{col['name']}</title>
+    <title>{_h(col['name'])}</title>
     <style>
         body {{ font-family: Arial, sans-serif; max-width: 800px; margin: 40px auto; color: #333; }}
         .header {{ text-align: center; margin-bottom: 30px; border-bottom: 2px solid #ccc; padding-bottom: 10px; }}
@@ -689,8 +704,8 @@ class LibraryService:
 <body>
     <button onclick="window.print()" style="float: right; padding: 8px 16px; cursor: pointer;">Imprimir PDF</button>
     <div class="header">
-        <h1>{col['name']}</h1>
-        <p>{col.get('description', '')}</p>
+        <h1>{_h(col['name'])}</h1>
+        <p>{_h(col.get('description', ''))}</p>
         <p><strong>Total de itens:</strong> {len(col_items)}</p>
     </div>
 """
@@ -707,14 +722,14 @@ class LibraryService:
                     board = chess.Board(fen)
                     svg_content = chess.svg.board(board, size=350)
                 except Exception as e:
-                    svg_content = f"<p><em>Erro ao renderizar: {e}</em></p>"
+                    svg_content = f"<p><em>Erro ao renderizar: {_h(e)}</em></p>"
 
             html += f"""
     <div class="item-box">
-        <h3>{idx}. {item.get('title')}</h3>
-        <p><em>Fase: {item.get('phase')} | Nível: {item.get('level')}</em></p>
-        <p>{item.get('content', '')}</p>
-        {("<img src='" + item.get("cover_image") + "' style='max-width: 100%; max-height: 400px;' />") if item.get("cover_image") else svg_content}
+        <h3>{idx}. {_h(item.get('title'))}</h3>
+        <p><em>Fase: {_h(item.get('phase'))} | Nível: {_h(item.get('level'))}</em></p>
+        <p>{_h(item.get('content', ''))}</p>
+        {("<img src='" + _h(item.get("cover_image")) + "' style='max-width: 100%; max-height: 400px;' />") if item.get("cover_image") else svg_content}
     </div>
 """
 
@@ -727,8 +742,8 @@ class LibraryService:
             for idx, item in enumerate(col_items, 1):
                 html += f"""
         <div class="sol-item">
-            <h4>{idx}. {item.get('title')}</h4>
-            <p>{item.get('solution', 'Sem solução cadastrada.')}</p>
+            <h4>{idx}. {_h(item.get('title'))}</h4>
+            <p>{_h(item.get('solution', 'Sem solução cadastrada.'))}</p>
         </div>
 """
             html += "    </div>"
@@ -832,6 +847,7 @@ class LibraryService:
         return file_path
 
     # --- History ---
+    @requires("education_write")
     def record_history(self, class_id: int, collection_id: int | None = None, item_id: int | None = None, notes: str = "") -> None:
         now = self.db.now()[:10]
         with self.db.connect() as conn:
