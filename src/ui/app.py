@@ -1151,7 +1151,15 @@ class AlbericusApp(
         tratou (ex.: a recusa do Gacrux vira pergunta, RGS-03); senão, o erro
         segue para ``_show_error``.
         """
+        # O estado volta ao que era, e não a "normal" (F5.9): um botão que já
+        # nasceu desabilitado por falta de permissão não pode ser liberado pelo
+        # fim de uma tarefa em segundo plano.
+        estado_anterior = "normal"
         if busy_widget is not None:
+            try:
+                estado_anterior = str(busy_widget.cget("state") or "normal")
+            except Exception:
+                estado_anterior = "normal"  # silencioso: widget sem a opção state; volta a "normal" como antes (nada a tratar)
             try:
                 busy_widget.configure(state="disabled")
             except Exception:
@@ -1180,7 +1188,7 @@ class AlbericusApp(
             overlay.stop()
             if busy_widget is not None:
                 try:
-                    busy_widget.configure(state="normal")
+                    busy_widget.configure(state=estado_anterior)
                 except Exception:
                     logger.exception("Falha ao reabilitar widget apos tarefa em background")
             # Só volta ao texto padrão quando não há mais nada rodando: com duas
@@ -1215,6 +1223,32 @@ class AlbericusApp(
         ).strip("_")
         return value or fallback
 
+    def _with_action_trigger(self, gatilho: dict[str, Any], command: Any) -> Any:
+        """``command`` embrulhado para registrar quem o disparou enquanto ele roda.
+
+        Ações que saem de um item de menu não têm botão próprio; o gatilho do
+        menu é o controle que o usuário clicou. Quem manda trabalho para o
+        segundo plano lê ``_current_action_trigger()`` e o passa como
+        ``busy_widget``. O registro some quando a ação volta: um atalho de
+        teclado chamando a mesma ação não herda um botão de outra hora.
+        """
+        if command is None:
+            return None
+
+        def acionar() -> Any:
+            anterior = getattr(self, "_action_trigger", None)
+            self._action_trigger = gatilho.get("widget")
+            try:
+                return command()
+            finally:
+                self._action_trigger = anterior
+
+        return acionar
+
+    def _current_action_trigger(self) -> Any:
+        """O controle que disparou a ação em curso (``None`` fora de uma ação)."""
+        return getattr(self, "_action_trigger", None)
+
     def _grid_form_buttons(
         self,
         parent: ctk.CTkBaseClass,
@@ -1231,25 +1265,36 @@ class AlbericusApp(
         """
         autorizado = not required_action or self.security_service.has_permission(required_action)
         for offset, acao in enumerate(buttons):
+            # O widget que dispara a ação (o botão, ou o gatilho do menu) fica
+            # registrado enquanto ela roda: é ele o ``busy_widget`` natural (F5.9).
+            gatilho: dict[str, Any] = {}
             pady = (8 if offset == 0 else 4, 0)
             if isinstance(acao, ActionGroup):
                 # Sem permissão, os itens do menu nascem inativos: desabilitar só
                 # o gatilho esconderia a razão atrás de um clique.
-                itens = list(acao.items) if autorizado else [
+                itens = [
+                    None if item is None else (item[0], self._with_action_trigger(gatilho, item[1]))
+                    for item in acao.items
+                ] if autorizado else [
                     (item[0], None) for item in acao.items if item is not None
                 ]
                 widget = menu_button(parent, acao.label, itens, tip=acao.tip or None)
+                gatilho["widget"] = widget
                 # O gatilho continua clicável de propósito: o menu abre e mostra
                 # o que existe, acinzentado. Desabilitar o gatilho esconderia a
                 # razão atrás de um botão morto.
                 widget.grid(row=start_row + offset, column=0, padx=padx, pady=pady, sticky="ew")
                 continue
             if isinstance(acao, DangerAction):
-                widget = danger_button(parent, acao.label, acao.command, tip=acao.tip or None)
+                widget = danger_button(
+                    parent, acao.label, self._with_action_trigger(gatilho, acao.command), tip=acao.tip or None
+                )
+                gatilho["widget"] = widget
                 pady = (SPACE_MD, 0)  # respiro extra isola a ação destrutiva
             else:
                 label, command = acao
-                widget = ctk.CTkButton(parent, text=label, command=command)
+                widget = ctk.CTkButton(parent, text=label, command=self._with_action_trigger(gatilho, command))
+                gatilho["widget"] = widget
             widget.grid(row=start_row + offset, column=0, padx=padx, pady=pady, sticky="ew")
             if required_action:
                 self._disable_if_unauthorized(widget, required_action)

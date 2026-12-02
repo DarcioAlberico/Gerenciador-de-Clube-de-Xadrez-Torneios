@@ -309,6 +309,7 @@ class IntegrationPagesMixin:
                     lambda: self.photo_album_service.test_connection(),
                     lambda _ok: self._show_info("Conexão FTP bem-sucedida."),
                     "Testando conexão FTP...",
+                    busy_widget=test_button,
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -333,6 +334,7 @@ class IntegrationPagesMixin:
                     lambda: self.photo_album_service.publish_album(directory),
                     show_result,
                     "Publicando álbum por FTP...",
+                    busy_widget=publish_button,
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -340,8 +342,11 @@ class IntegrationPagesMixin:
         actions = ctk.CTkFrame(panel, fg_color="transparent")
         actions.grid(row=len(fields) + 1, column=1, padx=(0, 16), pady=(10, 12), sticky="w")
         ctk.CTkButton(actions, text="Salvar config", command=save_config, width=130).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(actions, text="Testar conexão", command=test_connection, width=140).pack(side="left", padx=(0, 8))
-        ctk.CTkButton(actions, text="Publicar pasta...", command=publish_album, width=150).pack(side="left")
+        # F5.9: teste e publicação travam o próprio botão enquanto falam com o FTP.
+        test_button = ctk.CTkButton(actions, text="Testar conexão", command=test_connection, width=140)
+        test_button.pack(side="left", padx=(0, 8))
+        publish_button = ctk.CTkButton(actions, text="Publicar pasta...", command=publish_album, width=150)
+        publish_button.pack(side="left")
 
     def _show_json_detail(self, title: str, payload: dict[str, Any]) -> None:
         """Detalhe tecnico do evento — texto que se le e se copia (F5.7/P3-10)."""

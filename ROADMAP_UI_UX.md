@@ -389,9 +389,8 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
   **concluída em 2026-12-02**: as cinco posições da fila mais a Configuração
   do torneio, que tinha passado de 1.000 linhas fora da fila; e a `view.py`
   de Rodadas (1.682 linhas) dividida por área; e `club.py` (889). Nenhum
-  arquivo de tela passa de 750 linhas. Ficam, com item próprio: 12 telas com
-  `import *` (F1.6) e 8 arquivos com `_run_background` sem `busy_widget`
-  (F5.9).
+  arquivo de tela passa de 750 linhas. Fica, com item próprio: 12 telas com
+  `import *` (F1.6). A dívida de `busy_widget` (F5.9) foi zerada logo depois.
 - ✅ **B-7** Acentuar cabeçalhos/títulos de `src/services/export_*` (F3.5) — a
   decisão de compatibilidade foi tomada: acentuar **inclusive CSV/XLSX**, com
   fronteira ASCII no pacote Access, TRF e PGN. Ver o status abaixo.
@@ -666,7 +665,8 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > linhas — dividida logo em seguida, ver o status acima) e `club.py` (889,
 > fora da fila por estar abaixo de mil). O resto tem item próprio: 13 telas
 > com `import *` (F1.6) e 8 arquivos com `_run_background` sem `busy_widget`
-> (F5.9), os dois com linha de base que só encolhe.
+> (F5.9, zerada em 2026-12-02 — ver o status dela), os dois com linha de base
+> que só encolhe.
 
 > **Status (2026-12-02): B-6 — Diplomas migrada; fecha o item 4 da fila.**
 > `settings_certificates_ui.py` (1.062 linhas, 30 closures) virou fachada sobre
@@ -1368,6 +1368,27 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > só pode cair. As duas chamadas da tabela cruzada já saíram da lista — o
 > botão entra no próprio comando (`lambda b=botao: ...`), padrão para as
 > demais. Contagem de partida: 33 chamadas em 11 arquivos.
+
+> **Status (2026-12-02): F5.9 — linha de base zerada.** Sobravam 25
+> chamadas em 8 arquivos, e o motivo era sempre o mesmo: a ação sai de um
+> **item de menu** ("Exportar ▾", "Importar ▾") ou de um botão criado num laço,
+> e não havia botão à mão para passar. A regra adotada é uma só: o
+> `busy_widget` é **o controle que o usuário clicou** — o botão, ou o gatilho
+> do menu quando a ação é um item dele (travar o gatilho impede reabrir o menu
+> e disparar a mesma geração de novo). Para as telas montadas com
+> `_grid_form_buttons` isso virou mecanismo: ela registra o controle que
+> disparou a ação enquanto a ação roda (`_current_action_trigger`), e a
+> importação de Jogadores — 15 chamadas por um mesmo helper — lê dali. As
+> demais (Rodadas, Painel de Arbitragem, Relatórios, Exportar, Ranking,
+> Integrações, Backup) passam o botão explicitamente.
+>
+> **O que a revisão achou no caminho:** ao terminar, o `_run_background`
+> devolvia o botão a `"normal"` **incondicionalmente** — um botão desabilitado
+> por falta de permissão (`_disable_if_unauthorized`) seria liberado pelo fim
+> de uma tarefa que o apontasse. Agora ele volta ao estado que tinha.
+> `BUSY_WIDGET_PENDENTE` ficou vazia: chamada nova sem `busy_widget` reprova.
+> Testes com a janela real em
+> [tests/test_ui_f59_busy_widget.py](tests/test_ui_f59_busy_widget.py).
 
 > **Status (2026-07-29): F5.10 CONCLUÍDA — e o achado mudou ao medir.** O
 > catálogo dizia "ordem de Tab = ordem de criação" e pedia `takefocus=False`

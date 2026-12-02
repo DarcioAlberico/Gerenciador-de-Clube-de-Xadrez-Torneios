@@ -176,6 +176,7 @@ class SettingsReportsMixin:
                         ),
                         lambda index_path: self._show_info(f"Portal exportado:\n{index_path}"),
                         "Exportando portal...",
+                        busy_widget=report_button,
                     )
                     return
 
@@ -225,6 +226,7 @@ class SettingsReportsMixin:
                     write_report,
                     lambda _result: self._show_info(f"Relatório exportado:\n{path}"),
                     "Gerando relatório...",
+                    busy_widget=report_button,
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -238,7 +240,9 @@ class SettingsReportsMixin:
         )
         load_class_options()
         update_fields()
-        ctk.CTkButton(panel, text="Gerar relatório", command=export_report).grid(
+        # F5.9: o botão fica travado enquanto o relatório é gerado em segundo plano.
+        report_button = ctk.CTkButton(panel, text="Gerar relatório", command=export_report)
+        report_button.grid(
             row=2,
             column=0,
             padx=16,
@@ -455,6 +459,7 @@ class SettingsReportsMixin:
                         lambda: self.export_service.export_site(tournament_id, directory),
                         lambda index_path: self._show_info(f"Site exportado:\n{index_path}"),
                         "Exportando site HTML...",
+                        busy_widget=export_button,
                     )
                     return
 
@@ -488,6 +493,7 @@ class SettingsReportsMixin:
                         lambda: self.export_service.export_access(tournament_id, directory),
                         show_access,
                         "Gerando banco Access...",
+                        busy_widget=export_button,
                     )
                     return
 
@@ -587,6 +593,7 @@ class SettingsReportsMixin:
                     write_export,
                     show_export_success,
                     "Gerando exportação...",
+                    busy_widget=export_button,
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -598,24 +605,29 @@ class SettingsReportsMixin:
         # nada em altura, que aqui sobra.
         actions = ctk.CTkFrame(panel, fg_color="transparent")
         actions.grid(row=2, column=0, columnspan=3, padx=16, pady=(0, 12), sticky="w")
-        primary_button(
+        # F5.9: "Gerar arquivo" fica travado enquanto a exportação roda.
+        export_button = primary_button(
             actions,
             text="Gerar arquivo",
             command=export,
             tip="Escolhe onde salvar e gera o relatório selecionado.",
-        ).pack(side="left")
+        )
+        export_button.pack(side="left")
         secondary_button(
             actions,
             text="Validar TRF FIDE",
             command=validate_trf,
             tip="Confere pendências do arquivo FIDE antes de gerar.",
         ).pack(side="left", padx=(SPACE_SM, 0))
-        secondary_button(
+        # O diálogo do lote fecha antes de o lote rodar: quem fica travado é o
+        # botão que o abre, para não começar um segundo lote por cima (F5.9).
+        self._batch_export_button = secondary_button(
             actions,
             text="Geração em lote",
             command=self._open_batch_export_dialog,
             tip="Gera vários relatórios de uma vez.",
-        ).pack(side="left", padx=(SPACE_SM, 0))
+        )
+        self._batch_export_button.pack(side="left", padx=(SPACE_SM, 0))
 
         trf_help_panel = self._make_panel(body)
         trf_help_panel.pack(anchor="nw", fill="x", pady=(12, 0))
@@ -743,6 +755,7 @@ class SettingsReportsMixin:
                 ),
                 show_result,
                 "Gerando lote multi-destino...",
+                busy_widget=getattr(self, "_batch_export_button", None),
             )
 
         actions_bar(

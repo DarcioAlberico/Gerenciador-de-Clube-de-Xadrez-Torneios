@@ -58,8 +58,14 @@ class ScreenActions:
         done: Callable[[Any], None],
         message: str,
     ) -> None:
-        """Trabalho longo fora da thread da UI, com a barra da statusbar (F2.3)."""
-        self.host._run_background(work, done, message)
+        """Trabalho longo fora da thread da UI, com a barra da statusbar (F2.3).
+
+        Trava o controle que disparou a ação (o botão, ou o gatilho do menu
+        "Importar ▾"/"Ratings oficiais ▾"), para a mesma importação não ser
+        disparada duas vezes (F5.9).
+        """
+        gatilho = getattr(self.host, "_current_action_trigger", None)
+        self.host._run_background(work, done, message, busy_widget=gatilho() if callable(gatilho) else None)
 
     @staticmethod
     def with_errors(

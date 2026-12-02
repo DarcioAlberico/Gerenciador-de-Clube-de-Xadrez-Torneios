@@ -102,12 +102,11 @@ class InitialCallSection:
         host.initial_player_search_debounced = self.search_debounced
         host.initial_player_search_entry = self.search_entry
 
-        secondary_button(cabecalho, t("initial_call.export"), self.export_list, width=110).grid(
-            row=0, column=1, padx=(SPACE_SM, 0), sticky="e"
-        )
-        secondary_button(cabecalho, t("initial_call.print"), self.print_list, width=85).grid(
-            row=0, column=2, padx=(SPACE_SM, 0), sticky="e"
-        )
+        # F5.9: exportar e imprimir travam o próprio botão enquanto geram o arquivo.
+        self.export_button = secondary_button(cabecalho, t("initial_call.export"), self.export_list, width=110)
+        self.export_button.grid(row=0, column=1, padx=(SPACE_SM, 0), sticky="e")
+        self.print_button = secondary_button(cabecalho, t("initial_call.print"), self.print_list, width=85)
+        self.print_button.grid(row=0, column=2, padx=(SPACE_SM, 0), sticky="e")
 
         suporte = ctk.CTkFrame(painel, fg_color="transparent")
         suporte.grid(row=1, column=0, padx=SPACE_MD, sticky="nsew")
@@ -294,6 +293,7 @@ class InitialCallSection:
                 ),
                 lambda _r: host._show_info(t("initial_call.exported", caminho=caminho)),
                 t("initial_call.exporting"),
+                busy_widget=getattr(self, "export_button", None),
             )
         except Exception as exc:
             host._show_error(exc)
@@ -310,6 +310,7 @@ class InitialCallSection:
                 ),
                 lambda _r: host._print_document(caminho),
                 t("initial_call.printing"),
+                busy_widget=getattr(self, "print_button", None),
             )
         except Exception as exc:
             host._show_error(exc)
