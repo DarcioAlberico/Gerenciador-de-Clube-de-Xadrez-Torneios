@@ -23,7 +23,7 @@ from .state import (
     transaction_type_label,
     transaction_type_labels,
 )
-from .memberships import fill_entries
+from ..shared.tables import fill_entries
 
 
 class CashflowTab(RecordTab):

@@ -3,7 +3,7 @@
 Sem Tk, sem banco. Antes, a tela era um método de 500 linhas com a seleção em
 ``{"value": None}`` e cada menu (clube, turma, nível, lista) repetindo o mesmo
 laço "monta rótulo → guarda id → escolhe o selecionado". O laço agora é
-``OptionMenuState``, testável com listas.
+``shared.options.OptionMenuState``, testável com listas.
 
 Tipos e status são rótulos de ``constants`` (o que vai ao banco é a chave), por
 isso não entram no catálogo: traduzir o rótulo sem traduzir o mapa de volta
@@ -11,7 +11,7 @@ quebraria a leitura do menu.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -129,49 +129,6 @@ def attendance_row(member: Mapping[str, Any]) -> tuple[Any, ...]:
         ATTENDANCE_STATUSES.get(status, t("training.attendance.not_marked")),
         member.get("attendance_notes") or "",
     )
-
-
-@dataclass
-class OptionMenuState:
-    """Um menu de escolha que guarda o id por trás de cada rótulo.
-
-    ``none_label`` é a opção "sem X" (vale ``None``); sem ela o menu precisa de
-    ao menos um item — e, se a lista vier vazia, mostra ``fallback``.
-    """
-
-    none_label: str | None = None
-    fallback: tuple[str, int] | None = None
-    ids: dict[str, int | None] = field(default_factory=dict)
-
-    def load(self, items: Iterable[Mapping[str, Any]], label: Callable[[Mapping[str, Any]], str]) -> list[str]:
-        self.ids = {}
-        if self.none_label is not None:
-            self.ids[self.none_label] = None
-        for item in items:
-            self.ids[label(item)] = int(item["id"])
-        if not self.ids and self.fallback is not None:
-            self.ids[self.fallback[0]] = self.fallback[1]
-        return list(self.ids)
-
-    def label_for(self, selected_id: Any) -> str:
-        """O rótulo do id escolhido; se ele não está no menu, o primeiro item."""
-        alvo = None if selected_id in (None, "") else int(selected_id)
-        for rotulo, item_id in self.ids.items():
-            if item_id == alvo:
-                return rotulo
-        return next(iter(self.ids), "")
-
-    def id_for(self, label: str) -> int | None:
-        return self.ids.get(label)
-
-
-def id_name_label(item: Mapping[str, Any]) -> str:
-    return f"{item['id']} - {item['name']}"
-
-
-def club_label(club: Mapping[str, Any], kind_labels: Mapping[str, str]) -> str:
-    kind = str(club.get("kind") or "club")
-    return f"{club['id']} - {club['name']} ({kind_labels.get(kind, kind)})"
 
 
 @dataclass(frozen=True)

@@ -20,6 +20,7 @@ from ...support import (
     TRAINING_STATUS_VALUES,
     TRAINING_TYPE_VALUES,
 )
+from ..shared.options import OptionMenuState, club_label, id_name_label
 from .controller import TrainingController
 from .state import (
     DATE_FIELDS,
@@ -27,13 +28,10 @@ from .state import (
     DEFAULT_CLUB_ID,
     DEFAULT_STATUS,
     DEFAULT_TYPE,
-    OptionMenuState,
     SessionForm,
     TrainingState,
     attendance_columns,
     attendance_row,
-    club_label,
-    id_name_label,
     session_columns,
     session_fields,
 )

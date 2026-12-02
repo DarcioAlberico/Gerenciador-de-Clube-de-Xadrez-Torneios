@@ -586,6 +586,29 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > com a tela aberta de qualquer forma. Depois dele vêm Inventário (1.104px) e
 > Configurações do torneio (1.080px).
 
+> **Status (2026-12-02): B-6 — Exercícios + Inventário migradas.**
+> `admin_exercises_inventory.py` (1.172 linhas) virou fachada sobre
+> [`screens/exercises/`](src/ui/screens/exercises/) e
+> [`screens/inventory/`](src/ui/screens/inventory/) (empréstimo e manutenção em
+> `details.py`). As peças que as quatro telas administrativas repetiam saíram
+> para [`screens/shared/`](src/ui/screens/shared/): `options.OptionMenuState`
+> (o menu com id por trás do rótulo) e `tables` (tabela em painel, seleção por
+> id, preenchimento de campos). 130 textos foram para o catálogo.
+>
+> **Defeitos que a migração achou e corrigiu:** "Ativar/Inativar" tirava o
+> registro da tabela (o filtro padrão é "Ativos") e o formulário seguia dizendo
+> "Ativo" — salvar de novo **reativava calado**; agora o formulário relê do
+> banco. A data prevista de devolução era texto livre, e o serviço só aceita
+> ISO: quem digitava "10/03/2026" levava "data inválida". Custo da manutenção e
+> valor de aquisição apareciam como float cru; agora em reais, e voltam ao
+> campo como "1.250,50". O resumo ganhou o cartão **Atrasados**, que o serviço
+> já calculava e a tela nunca mostrava.
+>
+> **Cobertura:** 21 testes sem janela em
+> [tests/test_ui_exercises_inventory.py](tests/test_ui_exercises_inventory.py),
+> mais o roteiro de cliques reais (salvar, alternar, lista, emprestar com data
+> brasileira, manutenção, devolver).
+
 > **Status (2026-12-02): B-6 — Aulas e presenças + Financeiro migradas.**
 > `admin_training_finance.py` (1.263 linhas, dois métodos) virou fachada de 14
 > linhas sobre dois pacotes: [`screens/training/`](src/ui/screens/training/)
@@ -639,9 +662,9 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 >    no mesmo passo;
 > 2. ✅ `tournament_players_ui` (1.613) — **migrada** (ver o status abaixo);
 > 3. ✅ `pairing_arbitration_ui` (1.527) — **migrada** (ver o status de 2026-07-27);
-> 4. ✅ `admin_training_finance` (1.226) — **migrada** (ver o status de 2026-12-02);
->    faltam `admin_exercises_inventory` (1.126), `club_members_ui` (1.073) e
->    `settings_certificates_ui` (1.062);
+> 4. ✅ `admin_training_finance` (1.226) e ✅ `admin_exercises_inventory` (1.126) —
+>    **migradas** (ver os status de 2026-12-02); faltam `club_members_ui` (1.073)
+>    e `settings_certificates_ui` (1.062);
 > 5. ✅ as três telas restantes de `tournaments/pages.py` (Central, Equipes,
 >    árbitros do torneio) — **migradas em 2026-12-02**: `central.py`,
 >    `teams/` (state/controller/view + `tpn.py`), `referees.py` e
