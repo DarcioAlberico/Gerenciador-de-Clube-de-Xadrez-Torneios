@@ -586,6 +586,29 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > com a tela aberta de qualquer forma. Depois dele vêm Inventário (1.104px) e
 > Configurações do torneio (1.080px).
 
+> **Status (2026-12-02): B-6 — Aulas e presenças + Financeiro migradas.**
+> `admin_training_finance.py` (1.263 linhas, dois métodos) virou fachada de 14
+> linhas sobre dois pacotes: [`screens/training/`](src/ui/screens/training/)
+> (`state`/`controller`/`view`) e [`screens/finance/`](src/ui/screens/finance/),
+> com um módulo por aba (`memberships`, `cashflow`, `sponsors`) e o molde comum
+> das duas abas de cadastro simples (`records`). 169 textos foram para o
+> catálogo; o arquivo saiu das duas linhas de base do lint (`import *` e
+> `_run_background` sem `busy_widget`).
+>
+> **Defeitos que a migração achou e corrigiu:** "Imprimir recibo" quebrava com
+> `TypeError` (chamava o `dict` da seleção como função); a aba **Fluxo de Caixa
+> não tinha botão nenhum** — salvar e excluir existiam e ninguém os chamava —,
+> a data era texto livre sem validação e o tipo aparecia cru
+> ("income"/"expense"); excluir transação ou patrocinador não perguntava nem
+> tratava erro; e o resumo mostrava dinheiro em formato americano
+> ("R$ 1,500.00"). O formato agora é `format_brl` em `src/domain/numbers.py`,
+> com teste de ida e volta pela `parse_decimal_br`. Fora do escopo, e anotado:
+> `reports.py` ainda formata dinheiro do jeito americano.
+>
+> **Cobertura:** 30 testes sem janela em
+> [tests/test_ui_training_finance.py](tests/test_ui_training_finance.py), mais o
+> smoke de layout/navegação, que passou sem alteração.
+
 > **Status (2026-07-26): B-6 EM EXECUÇÃO — Torneios migrada; a fila está aqui.**
 > A B-6 é épico por natureza: sete telas de 1.000 a 1.900 linhas. Migrar todas
 > num passo seria trocar um diff revisável por um irrevisável, então este passo
@@ -616,8 +639,9 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 >    no mesmo passo;
 > 2. ✅ `tournament_players_ui` (1.613) — **migrada** (ver o status abaixo);
 > 3. ✅ `pairing_arbitration_ui` (1.527) — **migrada** (ver o status de 2026-07-27);
-> 4. `admin_training_finance` (1.226), `admin_exercises_inventory` (1.126),
->    `club_members_ui` (1.073), `settings_certificates_ui` (1.062);
+> 4. ✅ `admin_training_finance` (1.226) — **migrada** (ver o status de 2026-12-02);
+>    faltam `admin_exercises_inventory` (1.126), `club_members_ui` (1.073) e
+>    `settings_certificates_ui` (1.062);
 > 5. ✅ as três telas restantes de `tournaments/pages.py` (Central, Equipes,
 >    árbitros do torneio) — **migradas em 2026-12-02**: `central.py`,
 >    `teams/` (state/controller/view + `tpn.py`), `referees.py` e
