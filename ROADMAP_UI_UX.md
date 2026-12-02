@@ -618,8 +618,14 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > 3. ✅ `pairing_arbitration_ui` (1.527) — **migrada** (ver o status de 2026-07-27);
 > 4. `admin_training_finance` (1.226), `admin_exercises_inventory` (1.126),
 >    `club_members_ui` (1.073), `settings_certificates_ui` (1.062);
-> 5. as três telas restantes de `tournaments/pages.py` (Central, Equipes,
->    árbitros do torneio) — já isoladas, é o passo mais barato.
+> 5. ✅ as três telas restantes de `tournaments/pages.py` (Central, Equipes,
+>    árbitros do torneio) — **migradas em 2026-12-02**: `central.py`,
+>    `teams/` (state/controller/view + `tpn.py`), `referees.py` e
+>    `time_control.py`, cada uma com a parte pura num `*_state.py` sem Tk;
+>    124 chaves no catálogo da B-3; `tests/test_ui_tournament_pages.py` (sem
+>    janela). Achados: vincular/remover árbitro não tratavam a recusa do
+>    serviço, e "Vincular" sem árbitro ativo ou "Remover" sem seleção ficavam
+>    em silêncio.
 >
 > Cada uma vale um PR próprio, e o texto delas migra para o catálogo da **B-3**
 > no mesmo passo: a tela vai ser aberta de qualquer forma.
