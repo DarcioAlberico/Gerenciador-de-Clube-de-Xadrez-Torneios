@@ -19,7 +19,19 @@ um teste o troca aqui).
 """
 from __future__ import annotations
 
-from ...support import *
+from ...support import (
+    RESULTS,
+    SPACE_MD,
+    SPACE_SM,
+    THEME_ON_WARNING,
+    THEME_TEXT_SUB,
+    THEME_WARNING,
+    THEME_WARNING_HOVER,
+    THEME_WARNING_TEXT,
+    Any,
+    AppError,
+    ctk,
+)
 from ...components import (
     FIELD_HEIGHT,
     Tooltip,

@@ -1,6 +1,20 @@
 from __future__ import annotations
 
-from ..support import *
+from ..support import (
+    SIZE_BODY,
+    SIZE_MODAL_TITLE,
+    THEME_ACCENT,
+    THEME_DANGER,
+    THEME_NEUTRAL,
+    THEME_NEUTRAL_HOVER,
+    THEME_PANEL_BG,
+    THEME_TEXT_MAIN,
+    THEME_TEXT_SUB,
+    Any,
+    AppError,
+    ctk,
+    logger,
+)
 from ..components import window_scale
 from ..dialog_layout import centered_position, fitted_size, geometry_string
 from src.services.friendly_mode import (
