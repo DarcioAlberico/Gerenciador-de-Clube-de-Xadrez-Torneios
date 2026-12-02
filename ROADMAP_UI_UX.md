@@ -586,6 +586,31 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > com a tela aberta de qualquer forma. Depois dele vêm Inventário (1.104px) e
 > Configurações do torneio (1.080px).
 
+> **Status (2026-12-02): B-6 — Membros migrada.**
+> `club_members_ui.py` (1.028 linhas, um método) virou fachada sobre
+> [`screens/members/`](src/ui/screens/members/): `state`, `controller`, `view`,
+> as seis abas laterais em `tabs.py` (frequência, títulos, desligamento,
+> patrimônio, integração online, contato) e importar/exportar em `files.py`.
+> 133 textos foram para o catálogo; o arquivo saiu das duas linhas de base do
+> lint (`import *` e os três `_run_background` sem `busy_widget`).
+>
+> **Defeitos que a migração achou e corrigiu:** o alerta de inadimplência
+> saía **"ÔÜá INADIMPLENTE: R$ 12.50"** — o "⚠" gravado em UTF-8 e relido como
+> cp850, mais o valor em formato americano; agora "⚠ INADIMPLENTE: R$ 1.234,50
+> em atraso". Frequência e títulos tinham botões "Add"/"Del" em inglês, ficavam
+> **mudos** sem membro selecionado ou com campo vazio, excluíam sem perguntar e
+> deixavam erro de permissão escapar; agora explicam, confirmam e tratam.
+> "Desligar membro" passou a pedir confirmação. O filtro de turma listava as
+> turmas de todos os clubes mesmo com um clube escolhido. Exportar evolução,
+> gerar modelo e importar planilha agora travam o próprio botão enquanto rodam.
+>
+> **Cobertura:** testes sem janela em
+> [tests/test_ui_members.py](tests/test_ui_members.py); os dois testes que liam
+> o arquivo antigo (`test_rg2_42_dryer_caracterizacao`,
+> `test_rg2_ratings_dos_membros`) apontam para o pacote — o segundo também
+> varre os rótulos do catálogo, para o botão "Importar Ratings" não voltar por
+> lá. Mais o roteiro de cliques reais.
+
 > **Status (2026-12-02): B-6 — Exercícios + Inventário migradas.**
 > `admin_exercises_inventory.py` (1.172 linhas) virou fachada sobre
 > [`screens/exercises/`](src/ui/screens/exercises/) e
@@ -662,9 +687,9 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 >    no mesmo passo;
 > 2. ✅ `tournament_players_ui` (1.613) — **migrada** (ver o status abaixo);
 > 3. ✅ `pairing_arbitration_ui` (1.527) — **migrada** (ver o status de 2026-07-27);
-> 4. ✅ `admin_training_finance` (1.226) e ✅ `admin_exercises_inventory` (1.126) —
->    **migradas** (ver os status de 2026-12-02); faltam `club_members_ui` (1.073)
->    e `settings_certificates_ui` (1.062);
+> 4. ✅ `admin_training_finance` (1.226), ✅ `admin_exercises_inventory` (1.126) e
+>    ✅ `club_members_ui` (1.073) — **migradas** (ver os status de 2026-12-02);
+>    falta `settings_certificates_ui` (1.062);
 > 5. ✅ as três telas restantes de `tournaments/pages.py` (Central, Equipes,
 >    árbitros do torneio) — **migradas em 2026-12-02**: `central.py`,
 >    `teams/` (state/controller/view + `tpn.py`), `referees.py` e

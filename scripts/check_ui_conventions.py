@@ -43,7 +43,6 @@ WILDCARD_PERMITIDO = {
     "screens/admin.py",
     "screens/admin_calendar_ranking.py",
     "screens/club.py",
-    "screens/club_members_ui.py",
     "screens/communication.py",
     "screens/free_tournament.py",
     "screens/integrations.py",
@@ -158,7 +157,6 @@ def checar_dialogos() -> list[str]:
 # de o véu sair. Aqui a linha de base e um NÚMERO por arquivo, e ele só cai.
 BUSY_WIDGET_PENDENTE: dict[str, int] = {
     "screens/admin_calendar_ranking.py": 3,
-    "screens/club_members_ui.py": 3,
     "screens/integrations.py": 2,
     "screens/pairing_arbitration/exports.py": 4,
     "screens/pairing_results/exports.py": 5,
