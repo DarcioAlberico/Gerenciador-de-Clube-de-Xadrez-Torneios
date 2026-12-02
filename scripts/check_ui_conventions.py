@@ -152,16 +152,10 @@ def checar_dialogos() -> list[str]:
 # construção: ele cobre o painel em ação. O `busy_widget` e a segunda camada —
 # o botão esmaecido diz "essa acao ja esta rodando" e continua dizendo depois
 # de o véu sair. Aqui a linha de base e um NÚMERO por arquivo, e ele só cai.
-BUSY_WIDGET_PENDENTE: dict[str, int] = {
-    "screens/admin_calendar_ranking.py": 3,
-    "screens/integrations.py": 2,
-    "screens/pairing_arbitration/exports.py": 4,
-    "screens/pairing_results/exports.py": 5,
-    "screens/pairing_results/initial_call.py": 2,
-    "screens/settings.py": 2,
-    "screens/settings_reports_ui.py": 6,
-    "screens/tournament_players/actions.py": 1,
-}
+# Zerada em 2026-12-02: toda chamada passa ``busy_widget`` — o botão clicado
+# ou, para item de menu, o gatilho do menu (``_current_action_trigger``).
+# Chamada nova sem ``busy_widget`` reprova; não há mais o que encolher.
+BUSY_WIDGET_PENDENTE: dict[str, int] = {}
 
 
 def _sem_busy_widget() -> dict[str, int]:

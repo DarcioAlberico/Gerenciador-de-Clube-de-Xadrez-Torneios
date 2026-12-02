@@ -3,8 +3,8 @@
 Cinco entregas, cada uma com a mesma coreografia: montar o caminho padrão,
 perguntar onde salvar, garantir a extensão e mandar para o background. Eram 148
 linhas dentro da tela; aqui são uma classe com dono, e o padrão fica visível —
-o que também deixa claro o que **falta** nelas (nenhuma passa `busy_widget`,
-dívida registrada na linha de base da F5.9).
+o que também deixava claro o que faltava nelas: nenhuma passava `busy_widget`.
+Desde a F5.9 todas travam o gatilho do menu "Exportar ▾" (``trigger``).
 
 O caminho padrão carrega o número da rodada no nome (`..._rodada_3.xlsx`):
 exportar duas rodadas seguidas sem isso sobrescreveria a primeira, e o árbitro
@@ -23,6 +23,15 @@ class RoundExportActions:
 
     def __init__(self, host: Any) -> None:
         self.host = host
+
+    def trigger(self) -> Any:
+        """O gatilho do menu "Exportar ▾" da barra da rodada (F5.9).
+
+        As cinco entregas saem de itens desse menu, que não têm botão próprio;
+        travar o gatilho impede reabrir o menu e disparar a mesma geração de
+        novo enquanto a primeira roda. ``None`` fora da tela de Rodadas.
+        """
+        return getattr(self.host, "_round_export_menu", None)
 
     def pairings_path(self, suffix: str = ".xlsx") -> Path:
         host = self.host
@@ -64,6 +73,7 @@ class RoundExportActions:
                 lambda: host.export_service.export_pairings(round_id, path),
                 lambda _result: host._show_info(f"Rodada exportada:\n{path}"),
                 "Exportando rodada...",
+                busy_widget=self.trigger(),
             )
         except Exception as exc:
             host._show_error(exc)
@@ -77,6 +87,7 @@ class RoundExportActions:
                 lambda: host.export_service.export_pairings(round_id, path),
                 lambda _result: host._print_document(path),
                 "Preparando impressão...",
+                busy_widget=self.trigger(),
             )
         except Exception as exc:
             host._show_error(exc)
@@ -112,6 +123,7 @@ class RoundExportActions:
                 lambda: host.export_service.export_scoresheets(round_id, path),
                 lambda _result: host._show_info(f"Súmulas exportadas:\n{path}"),
                 "Exportando súmulas...",
+                busy_widget=self.trigger(),
             )
         except Exception as exc:
             host._show_error(exc)
@@ -125,6 +137,7 @@ class RoundExportActions:
                 lambda: host.export_service.export_scoresheets(round_id, path),
                 lambda _result: host._print_document(path),
                 "Preparando súmulas para impressão...",
+                busy_widget=self.trigger(),
             )
         except Exception as exc:
             host._show_error(exc)
@@ -173,6 +186,7 @@ class RoundExportActions:
                 ),
                 lambda _result: host._show_info(f"Cartões de mesa exportados:\n{path}"),
                 "Exportando cartões de mesa...",
+                busy_widget=self.trigger(),
             )
         except ValueError:
             host._show_error("Informe o intervalo no formato início-fim, por exemplo: 1-60.")

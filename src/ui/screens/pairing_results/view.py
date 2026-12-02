@@ -114,12 +114,14 @@ class PairingResultsMixin(RoundTableMixin, ResultEntryMixin, RoundGenerationMixi
         self._round_primary_button.grid(row=0, column=0, padx=(0, SPACE_SM))
         # A geração em segundo plano ocupa este mesmo botão enquanto roda.
         self._generate_round_button = self._round_primary_button
-        menu_button(
+        # F5.9: as exportações em segundo plano travam este gatilho enquanto rodam.
+        self._round_export_menu = menu_button(
             actions,
             "Exportar",
             self._round_export_menu_items(),
             tip="Exportar/imprimir a rodada, as súmulas e os cartões de mesa.",
-        ).grid(row=0, column=1, padx=(0, SPACE_SM))
+        )
+        self._round_export_menu.grid(row=0, column=1, padx=(0, SPACE_SM))
         menu_button(
             actions,
             "Mais",

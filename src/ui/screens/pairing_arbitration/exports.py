@@ -36,6 +36,14 @@ class ArbitrationExportActions:
     def tournament_id(self) -> int:
         return int(self.host.current_tournament_id)
 
+    def button(self, command_name: str) -> Any:
+        """O botão do painel que dispara ``command_name`` (F5.9), ou ``None`` fora do painel.
+
+        O painel indexa os botões de "Ações rápidas" pelo nome do comando; é
+        esse botão que fica travado enquanto o documento é gerado.
+        """
+        return (getattr(self.host, "_arbitration_action_buttons", None) or {}).get(command_name)
+
     # ---- Documentos da rodada --------------------------------------------- #
 
     def export_round_package(self) -> None:
@@ -63,6 +71,7 @@ class ArbitrationExportActions:
                 lambda: host.export_service.export_round_package(round_id, pasta),
                 mostrar,
                 t("arbitration.export.package.busy"),
+                busy_widget=self.button("_export_round_package_from_panel"),
             )
         except Exception as exc:
             host._show_error(exc)
@@ -88,6 +97,7 @@ class ArbitrationExportActions:
                     t("arbitration.export.bulletin.done", caminho=caminho)
                 ),
                 t("arbitration.export.bulletin.busy"),
+                busy_widget=self.button("_export_round_bulletin_from_panel"),
             )
         except Exception as exc:
             host._show_error(exc)
@@ -107,6 +117,7 @@ class ArbitrationExportActions:
                     t("arbitration.export.podium.done", caminho=caminho)
                 ),
                 t("arbitration.export.podium.busy"),
+                busy_widget=self.button("_export_podium_from_panel"),
             )
         except Exception as exc:
             host._show_error(exc)
@@ -126,6 +137,7 @@ class ArbitrationExportActions:
                     t("arbitration.export.minutes.done", caminho=caminho)
                 ),
                 t("arbitration.export.minutes.busy"),
+                busy_widget=self.button("_export_tournament_minutes_from_panel"),
             )
         except Exception as exc:
             host._show_error(exc)

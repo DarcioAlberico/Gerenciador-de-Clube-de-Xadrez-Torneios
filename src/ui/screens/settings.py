@@ -370,6 +370,7 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                         ),
                     ),
                     "Criando backup...",
+                    busy_widget=btn_backup,
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -403,6 +404,7 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                     lambda: self.security_service.restore_backup(backup_path),
                     show_restore_result,
                     "Restaurando backup...",
+                    busy_widget=btn_restore,
                 )
             except Exception as exc:
                 self._show_error(exc)

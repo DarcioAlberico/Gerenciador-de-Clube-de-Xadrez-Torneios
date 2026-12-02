@@ -551,6 +551,7 @@ class CalendarRankingMixin:
                     ),
                     show_result,
                     "Atualizando rating interno...",
+                    busy_widget=ranking_buttons.get("apply"),
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -587,6 +588,7 @@ class CalendarRankingMixin:
                     ),
                     lambda _result: self._show_info(f"Relatório exportado:\n{path}"),
                     "Exportando ranking interno...",
+                    busy_widget=ranking_buttons.get("export"),
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -611,6 +613,7 @@ class CalendarRankingMixin:
                     ),
                     lambda _result: self._print_document(path),
                     "Preparando impressão...",
+                    busy_widget=ranking_buttons.get("print"),
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -619,14 +622,16 @@ class CalendarRankingMixin:
         # linha rígida são os próximos a sair da janela depois dos filtros.
         actions = WrapRow(panel)
         actions.grid(row=1, column=0, padx=12, pady=(0, 12), sticky="ew")
-        for texto, comando, largura in (
-            ("Recalcular", load_ranking, 120),
-            ("Aplicar torneio atual", apply_selected_tournament_rating, 180),
-            ("Histórico", show_rating_history, 110),
-            ("Exportar", export_ranking, 110),
-            ("Imprimir", print_ranking, 110),
+        # F5.9: os três trabalhos em segundo plano travam o próprio botão.
+        ranking_buttons: dict[str, ctk.CTkButton] = {}
+        for chave, texto, comando, largura in (
+            ("recalc", "Recalcular", load_ranking, 120),
+            ("apply", "Aplicar torneio atual", apply_selected_tournament_rating, 180),
+            ("history", "Histórico", show_rating_history, 110),
+            ("export", "Exportar", export_ranking, 110),
+            ("print", "Imprimir", print_ranking, 110),
         ):
-            actions.add(
+            ranking_buttons[chave] = actions.add(
                 ctk.CTkButton(actions.frame, text=texto, command=comando, width=largura),
                 width=largura,
             )
