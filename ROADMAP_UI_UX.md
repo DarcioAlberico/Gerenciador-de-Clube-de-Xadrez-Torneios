@@ -388,9 +388,10 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 - ✅ **B-6** Migrar telas-monstro para 3 camadas (continuação de F1.5) —
   **concluída em 2026-12-02**: as cinco posições da fila mais a Configuração
   do torneio, que tinha passado de 1.000 linhas fora da fila; e a `view.py`
-  de Rodadas (1.682 linhas) dividida por área. Nenhum arquivo de tela passa de
-  890 linhas. Ficam: `club.py` (889), 13 telas com `import *` (F1.6) e 8
-  arquivos com `_run_background` sem `busy_widget` (F5.9).
+  de Rodadas (1.682 linhas) dividida por área; e `club.py` (889). Nenhum
+  arquivo de tela passa de 750 linhas. Ficam, com item próprio: 12 telas com
+  `import *` (F1.6) e 8 arquivos com `_run_background` sem `busy_widget`
+  (F5.9).
 - ✅ **B-7** Acentuar cabeçalhos/títulos de `src/services/export_*` (F3.5) — a
   decisão de compatibilidade foi tomada: acentuar **inclusive CSV/XLSX**, com
   fronteira ASCII no pacote Access, TRF e PGN. Ver o status abaixo.
@@ -590,6 +591,29 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > "Atualizar agora") — e ele já está na fila da **B-6**, então será atacado lá,
 > com a tela aberta de qualquer forma. Depois dele vêm Inventário (1.104px) e
 > Configurações do torneio (1.080px).
+
+> **Status (2026-12-02): B-6 — Clube migrado; nenhum arquivo de tela passa de 750 linhas.**
+> `club.py` (889 linhas, três telas num arquivo) virou fachada sobre
+> [`screens/club_pages/`](src/ui/screens/club_pages/): `state`, `controller` e
+> uma view por tela — `units` (clubes, escolas e turmas, com o painel),
+> `levels` (níveis de aprendizagem) e `guardians` (responsáveis). O pacote não
+> se chama `club/` porque `club.py` segue como fachada. 125 textos foram para
+> o catálogo; o arquivo saiu da linha de base de `import *`.
+>
+> **O defeito sério:** ao abrir, a tela marcava a primeira unidade como
+> selecionada **só por dentro** — o formulário aparecia vazio, como "Nova
+> unidade". Quem digitava uma unidade nova e salvava **sobrescrevia a
+> primeira** (`save_profile` com id faz `UPDATE`), e a turma salva em seguida
+> ia para ela. Agora a primeira unidade abre selecionada na tabela, com os
+> dados no formulário: o que se vê é o que se edita. Também: o painel mostra
+> dinheiro em reais (era `1500.00`), "Próx. eventos" ganhou acento, "Remover
+> vínculo" pede confirmação e o menu de membros não mostra mais "()" vazio.
+>
+> **Cobertura:** testes sem janela em
+> [tests/test_ui_club_pages.py](tests/test_ui_club_pages.py) — inclusive um que
+> cobra que a seleção inicial passe pela tabela —, mais o roteiro de cliques
+> reais (criar unidade com outra já existente, turma, nível, responsável,
+> vincular e remover vínculo).
 
 > **Status (2026-12-02): B-6 — a view de Rodadas dividida por área.**
 > A medição de fechamento da B-6 apontou a `view.py` de Rodadas: a tela já
