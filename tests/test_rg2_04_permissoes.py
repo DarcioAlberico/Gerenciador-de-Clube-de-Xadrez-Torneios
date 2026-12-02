@@ -7,8 +7,11 @@ Logado como ``viewer``, a sonda da R4 lançou 1-0, adiou mesa e criou ajuste de
 
 A varredura descobre por AST os métodos públicos de ``src/services`` que
 gravam (chamam ``self.db.(create|update|delete|replace|save|add|close|set)_*``,
-abrem ``self.db.transaction()`` ou são ``@atomic``) e reprova o que não tem
-``@requires(...)``, não chama ``require_permission`` nem está isento com motivo.
+abrem ``self.db.transaction()``, são ``@atomic`` ou trazem SQL de escrita —
+``INSERT``/``UPDATE``/``DELETE``/``REPLACE`` — num literal) e reprova o que não
+tem ``@requires(...)``, não chama ``require_permission`` nem está isento com
+motivo. O SQL entrou depois: a biblioteca da apostila gravava pela conexão
+(``conn.execute``) e passava pela varredura sem ser vista.
 """
 from __future__ import annotations
 
@@ -23,18 +26,33 @@ from tests.support.core_service_base import CoreServiceTestCase
 
 SERVICOS = Path(__file__).resolve().parents[1] / "src" / "services"
 VERBO = re.compile(r"^(create|update|delete|replace|save|add|close|set)_")
+SQL_QUE_GRAVA = re.compile(r"^\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 ISENTOS = {
     "column_layout_service.py::ColumnLayoutService.remember": "largura de coluna: preferência de tela do próprio usuário",
     "security_service.py::SecurityService.audit": "é a própria trilha de auditoria (inclusive da recusa)",
+    "security_service.py::SecurityService.login": "vem antes do operador: é o login que o define",
+    "security_service.py::SecurityService.set_first_password": "primeiro acesso, antes do login; só aceita usuário ainda sem senha",
+    "security_service.py::SecurityService.change_password": "troca da própria senha na tela de login, conferindo a atual",
     "qr_result_service.py::QRResultService.submit_result": "entrada pública do QR, autorizada pelo token da mesa",
     "pairing_service.py::PairingService.tiebreak_report": "relatório: grava só o cache dos componentes de desempate",
 }
+
+
+def _sql_que_grava(no: ast.AST) -> bool:
+    if isinstance(no, ast.Constant) and isinstance(no.value, str):
+        return bool(SQL_QUE_GRAVA.match(no.value))
+    if isinstance(no, ast.JoinedStr):  # f-string: vale o começo literal
+        inicio = "".join(v.value for v in no.values if isinstance(v, ast.Constant) and isinstance(v.value, str))
+        return bool(SQL_QUE_GRAVA.match(inicio))
+    return False
 
 
 def _grava(metodo: ast.FunctionDef) -> bool:
     if any(isinstance(d, ast.Name) and d.id == "atomic" for d in metodo.decorator_list):
         return True
     for no in ast.walk(metodo):
+        if _sql_que_grava(no):
+            return True
         if isinstance(no, ast.Call) and isinstance(no.func, ast.Attribute):
             alvo = no.func.value
             if (
