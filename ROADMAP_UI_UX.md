@@ -603,7 +603,7 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > `_settings_tab`/`_settings_stack` (Configurações gerais usa),
 > `_confirm_configuration` (os testes trocam) e a seção de "mudanças
 > perigosas" (RGS-20). Os rótulos não mudaram — os testes de tela acham os
-> campos pelo texto. 170 textos foram para o catálogo.
+> campos pelo texto. 169 textos foram para o catálogo.
 >
 > **Defeitos que a migração achou e corrigiu:** a aceleração personalizada
 > lia com `float()`, e "0,5" digitado com vírgula era recusado como "número
