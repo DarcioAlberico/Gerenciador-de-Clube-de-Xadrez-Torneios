@@ -1,9 +1,25 @@
 # ROADMAP_UI_UX — Plano de implementação de UI/UX do Albericus
 
-> **Status:** v2 · **Data:** 2026-07-29 (v1: 2026-06-25) · **Spec:** [ESPEC_UI_UX.md](ESPEC_UI_UX.md)
-> **Fases 0–3 encerradas; Fase 4 com B-6 em execução.** A v2 adiciona o catálogo
+> **Status:** v2.1 · **Data:** 2026-12-02 (v2: 2026-07-29; v1: 2026-06-25) · **Spec:** [ESPEC_UI_UX.md](ESPEC_UI_UX.md)
+> **Fases 0–3 e 5 encerradas; Fase 4 com B-6 em execução.** A v2 adiciona o catálogo
 > **P3** (auditoria de campos de entrada e adoção, 2026-07-29) e a **Fase 5**.
 > **MVP de percepção v2:** F5.1 → F5.2 → F5.5 → F5.6 → F5.7 (~1,5 semana).
+>
+> **Situação em 2026-12-02** (conferida no código e no git; o texto abaixo é o
+> histórico datado): Fases 0–3 e 5 concluídas; da Fase 4, B-1, B-2, B-5, B-7 e
+> B-8 concluídas, e a B-4 adiada com medição. O que falta:
+> - **B-6:** Torneios, Jogadores, Arbitragem e Rodadas foram migradas. Faltam
+>   `admin_training_finance` (1.263 linhas), `admin_exercises_inventory` (1.172),
+>   `settings_certificates_ui` (1.062), `club_members_ui` (1.028) e as três
+>   telas de `tournaments/pages.py` (955 linhas no arquivo).
+> - **B-3 (i18n), continuação:** o catálogo `i18n/pt_BR.json` tem 620 entradas.
+>   As 23 telas soltas de `src/ui/screens/*.py` e `tournaments/pages.py` quase
+>   não chamam `t()` (só uma chamada, em `pairings.py`). Na própria Rodadas
+>   migrada, `view.py`, `exports.py`, `qr.py` e `swaps.py` também não chamam.
+>   Telas fora da fila da B-6 (home, library, communication, reports…) ainda
+>   não têm passo definido.
+> - **F0.2 e F0.3 (adoção):** nas telas há 129 `ctk.CTkButton(` crus contra 50
+>   chamadas das fábricas de botão, e só 5 usos de tooltip.
 
 Roadmap derivado da spec. Mescla duas análises (arquitetural + visual), reconciliadas e
 validadas no código. Esforço em dias úteis de um dev solo; impacto e risco em Alto/Médio/Baixo.
@@ -378,7 +394,8 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 - ✅ **B-1** Persistência de layout de colunas por usuário (P2-9).
 - ✅ **B-2** Auditoria de contraste WCAG AA + preset alto contraste (P2-11).
 - ✅ **B-3** i18n: catálogo `i18n/pt_BR.json` + a cromagem migrada (P2-12).
-  **Continuação:** 20 telas seguem com texto literal — migram junto com a B-6,
+  **Continuação:** 20 telas seguem com texto literal (em 2026-12-02: as 23
+  telas soltas de `src/ui/screens` e `tournaments/pages.py`) — migram junto com a B-6,
   quando cada uma for aberta de qualquer forma. **Jogadores** já migrou (198
   chaves, catálogo em 271).
 - ✅ **B-4** `Treeview` grande (P2-13) — medida e adiada; ver o status abaixo.
@@ -395,8 +412,9 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
   Relatórios) deixaram de definir o limiar — a faixa de filtros agora quebra em
   linhas. **Segunda continuação CONCLUÍDA:** o Painel de Arbitragem saiu do
   caminho junto com a B-6, e a faixa que quebra linha ganhou o conserto que
-  faltava (ver o status de 2026-07-27). O próximo dono é a tela de **Rodadas**,
-  que já é a próxima da fila da B-6.
+  faltava (ver o status de 2026-07-27). O próximo dono era a tela de
+  **Rodadas**; ela foi migrada na B-6 e o gargalo de 1.220px foi resolvido no
+  mesmo passo (ver o status de 2026-07-30).
 
 > **Status (2026-07-25): B-4 — a medição desmentiu a premissa; virtualização
 > NÃO foi implementada.** O achado P2-13 dizia "lento em 1.000+ linhas". Medido:
@@ -743,7 +761,9 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > 1.200, então o número não reprova hoje — mas está **otimista** para quem tem
 > torneio em andamento. Fica registrado aqui em vez de virar um número corrigido
 > no escuro: Rodadas é a próxima da fila da B-6, e o acerto do limiar cabe lá,
-> junto com a tela que o define.
+> junto com a tela que o define. **(Resolvido em 2026-07-30:** a migração de
+> Rodadas transformou a linha de lançamento numa `WrapRow`, e a exigência de
+> 1.220px deixou de existir — ver o status daquela data.)
 >
 > **Cobertura:** 42 testes sem janela em
 > [tests/test_ui_arbitration.py](tests/test_ui_arbitration.py) (estado puro,

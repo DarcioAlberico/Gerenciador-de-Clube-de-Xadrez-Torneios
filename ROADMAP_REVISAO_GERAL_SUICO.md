@@ -154,7 +154,7 @@ A estimativa é para uma pessoa com o agente; `Database.transaction()` sozinha t
 | Passo | Estado | Prova |
 |---|---|---|
 | F3.1 RGS-03 definitivo | **feito** | `gacrux_trf.py`: registro 162 (PAB = `bye_points`), 299 (ajustes), pontos rebaseados; patch vendorizado em `gacrux/trf2json.py` e `gacrux/tiebreak.py` (aprovado pelo dono, D6). Bye 0/0,5 e ajuste manual saem pelo Gacrux, sem motor reserva. `test_rgs03_definitivo.py`, `test_rgs03_desempate_gacrux.py` |
-| F3.2 RGS-13 | **feito** | `constraints.seeding_key`/`seeding_order` (rating, título, alfabético — C.04.2); `test_rgs13_seeding.py`. Faltam 2 pontos de chamada: `export_sections` e a divisão por grupos em `tournament_service` |
+| F3.2 RGS-13 | **feito** | `constraints.seeding_key`/`seeding_order` (rating, título, alfabético — C.04.2); `test_rgs13_seeding.py`. ~~Faltam 2 pontos de chamada: `export_sections` e a divisão por grupos em `tournament_service`~~ — fechados depois (ver "Pendências fechadas depois das fases"; os dois usam `seeding_order`) |
 | F3.3 RGS-15 | **feito** | Registro 260 (primeira = última = rodada pareada); o Gacrux segue como motor; `test_rgs15_proibicao_gacrux.py` |
 | F3.4 RGS-19 | **feito** | `pairings_from_gacrux` confere a saída (todos pareados uma vez, nada inventado); `test_rgs19_saida_gacrux.py` |
 | F3.5 RGS-16 | **feito** | `pairing_check.py` após toda geração (eventos `pairing_check`/`pairing_check_divergence`); ajuste manual exige motivo (`pairing_manual_adjustment`); `test_rgs16_verificacao_pareamento.py` |

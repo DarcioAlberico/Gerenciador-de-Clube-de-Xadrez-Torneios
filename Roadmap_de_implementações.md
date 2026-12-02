@@ -1,3 +1,24 @@
+> **Documento histórico (maio de 2026) — superado quanto ao andamento.** Vale
+> como registro da arquitetura (a "Regra de Ouro" abaixo). O andamento vivo está
+> em `ROADMAP_ARBITRAGEM_XADREZ.md`, `ROADMAP_PARIDADE_SWISSMANAGER.md`,
+> `ROADMAP_UI_UX.md`, `ROADMAP_REVISAO_GERAL_SUICO.md`,
+> `ROADMAP_REVISAO_GERAL_2.md` e `ROADMAP_REVISAO_MODO_AMISTOSO.md`.
+>
+> **Conferência de 2026-12-02:**
+> - **Feitos depois deste documento:** permissões centralizadas no serviço
+>   (RG2-04); empacotamento PyInstaller (`albericus.spec`, `--self-test`);
+>   integração com Lichess e Chess.com (`src/services/integration_service.py`);
+>   DRE como relatório (`src/services/report_engine.py`, tela de Relatórios);
+>   envio de e-mail por SMTP (`src/services/message_service.py`); no WhatsApp
+>   o programa só gera o link de envio, sem integração.
+> - **Caminhos citados que não existem mais:** `ui/screens/finance/dre.py`,
+>   `ui/screens/assets/depreciation.py`, `ui/screens/reports/scheduler.py`,
+>   `ui/screens/messages/inbox.py` e `services/backup_service.py`. O backup
+>   mora em `src/services/security_service.py` e os relatórios em
+>   `src/ui/screens/reports.py`.
+> - **Sem comprovação no código:** backup em nuvem, envio automático por
+>   WhatsApp, depreciação de patrimônio e validação do TRF16 no
+>   Swiss-Manager/Chess-Results reais.
 
 **Regra de Ouro:**
 - `models/` → nunca contém lógica.
