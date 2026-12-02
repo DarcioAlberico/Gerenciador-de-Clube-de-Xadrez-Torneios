@@ -586,6 +586,29 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > com a tela aberta de qualquer forma. Depois dele vêm Inventário (1.104px) e
 > Configurações do torneio (1.080px).
 
+> **Status (2026-12-02): B-6 — Diplomas migrada; fecha o item 4 da fila.**
+> `settings_certificates_ui.py` (1.062 linhas, 30 closures) virou fachada sobre
+> [`screens/certificates/`](src/ui/screens/certificates/): `state` (contextos,
+> modos de destinatário, payloads e mensagens, sem Tk), `controller`, `view` e
+> `style.py` (estilo, paleta e marca d'água, antes uma tupla de closures).
+> 135 textos foram para o catálogo; o arquivo saiu das duas linhas de base do
+> lint.
+>
+> **Defeitos que a migração achou e corrigiu:** a prévia gravava sempre o mesmo
+> `previa_diploma.pdf` no temporário — com o primeiro PDF aberto no leitor
+> (o Windows trava o arquivo), a segunda prévia falhava; agora cada prévia tem
+> nome próprio. Prévia e guia de arte rodavam na thread da UI e congelavam a
+> janela; agora rodam fora, e os quatro trabalhos de arquivo travam o próprio
+> botão. Sem destinatário, a contagem mostrava "list index out of range".
+> Escolher um torneio na tela trocava o torneio atual do app sem atualizar a
+> barra do topo. "Peca de xadrez" e "Peao" ganharam acento.
+>
+> **Cobertura:** testes sem janela em
+> [tests/test_ui_certificates.py](tests/test_ui_certificates.py), mais o
+> roteiro de cliques reais (galeria, salvar, salvar como novo, duas prévias
+> seguidas, guia de arte, os cinco contextos, gerar PDF com códigos,
+> verificar código, exportar verificador).
+
 > **Status (2026-12-02): B-6 — Membros migrada.**
 > `club_members_ui.py` (1.028 linhas, um método) virou fachada sobre
 > [`screens/members/`](src/ui/screens/members/): `state`, `controller`, `view`,
@@ -687,9 +710,9 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 >    no mesmo passo;
 > 2. ✅ `tournament_players_ui` (1.613) — **migrada** (ver o status abaixo);
 > 3. ✅ `pairing_arbitration_ui` (1.527) — **migrada** (ver o status de 2026-07-27);
-> 4. ✅ `admin_training_finance` (1.226), ✅ `admin_exercises_inventory` (1.126) e
->    ✅ `club_members_ui` (1.073) — **migradas** (ver os status de 2026-12-02);
->    falta `settings_certificates_ui` (1.062);
+> 4. ✅ `admin_training_finance` (1.226), ✅ `admin_exercises_inventory` (1.126),
+>    ✅ `club_members_ui` (1.073) e ✅ `settings_certificates_ui` (1.062) —
+>    **migradas** (ver os status de 2026-12-02);
 > 5. ✅ as três telas restantes de `tournaments/pages.py` (Central, Equipes,
 >    árbitros do torneio) — **migradas em 2026-12-02**: `central.py`,
 >    `teams/` (state/controller/view + `tpn.py`), `referees.py` e
