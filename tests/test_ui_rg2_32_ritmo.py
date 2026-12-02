@@ -14,8 +14,9 @@ import customtkinter as ctk
 import pytest
 
 from src.services.constants import AppError
-from src.ui.screens.tournaments import pages
-from src.ui.screens.tournaments.pages import TournamentOtherPagesMixin, compose_time_control
+from src.ui.screens.tournaments import TournamentOtherPagesMixin
+from src.ui.screens.tournaments import time_control as pages  # o construtor saiu de pages.py na B-6
+from src.ui.screens.tournaments.time_control_state import compose_time_control
 from tests.support.ctk_cleanup import cancel_pending_callbacks, create_tk_window, release_dead_ctk_windows
 
 
