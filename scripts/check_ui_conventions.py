@@ -49,7 +49,6 @@ WILDCARD_PERMITIDO = {
     "screens/pairing_results/view.py",
     "screens/pairings.py",
     "screens/settings.py",
-    "screens/settings_certificates_ui.py",
     "screens/settings_reports_ui.py",
     "screens/settings_users_ui.py",
     "screens/tournament_settings_ui.py",
@@ -162,7 +161,6 @@ BUSY_WIDGET_PENDENTE: dict[str, int] = {
     "screens/pairing_results/exports.py": 5,
     "screens/pairing_results/initial_call.py": 2,
     "screens/settings.py": 2,
-    "screens/settings_certificates_ui.py": 2,
     "screens/settings_reports_ui.py": 6,
     "screens/tournament_players/actions.py": 1,
 }
