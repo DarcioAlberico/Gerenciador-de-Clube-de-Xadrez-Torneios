@@ -2,6 +2,7 @@
 
 > **Roadmap.** Fonte executiva: `ESPEC_REVISAO_MODO_AMISTOSO.md`. Cada item aponta para um `MA-NN`, e o requisito completo mora na spec. Este arquivo define **a ordem**, **o porquê**, o critério de pronto e a prova.
 > **Versão:** v8, 2026-11-27: a v1, cinco revisões, as decisões D1 e D2 do usuário e o acento em comentário e docstring (histórico no fim).
+> **Situação (2026-12-02):** todas as entregas (MA-01 a MA-14.2) estão feitas e D1/D2 decididas. O código entrou no git pelo snapshot `0140e7d` ("árvore de trabalho antes da Revisão Geral 2", 2026-11-27); não há commit separado por `MA-NN`, então a prova de cada item são os testes (`tests/test_friendly_mode.py`, `tests/test_ui_friendly_mode.py`).
 
 ## Princípios de sequência
 
@@ -65,7 +66,7 @@
 
 | ID | Prior. | Entrega | Critério de pronto | Prova (teste) |
 |---|---|---|---|---|
-| MA-12 | P3 | Linha "Modo:" no painel do torneio (D1 pendente) | Oficial mostra "Modo: Oficial" | teste da função de linhas do painel |
+| MA-12 | P3 | Linha "Modo:" no painel do torneio (D1 decidida em 2026-11-27: continua "Modo Livre") | Oficial mostra "Modo: Oficial" | teste da função de linhas do painel |
 | MA-13 | P3 | Itens do modo sempre no menu, conferidos no clique | Ligar o modo não exige remontar a tela | teste de tela: menu montado com oficial, depois ligado |
 | MA-14.2 | P3 | Seção "Modo Amistoso (escolar)" no README | Seção presente | revisão do texto; gate de acentos |
 

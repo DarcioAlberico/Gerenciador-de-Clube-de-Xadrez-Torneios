@@ -39,7 +39,11 @@ por data de vigência), mantendo o motor próprio como fallback.
 ### Fase 12 CONCLUÍDA (2026-08-04)
 
 A auditoria arbitral de 2026-07-29 virou seis sprints (7 a 12), todas
-entregues. Schema atual: **v55**. Suite: **1792 testes**.
+entregues. Na entrega: schema **v55**, suíte com **1792 testes**.
+
+> **Atualização (2026-12-02):** depois das revisões RG2, RGS e Modo Amistoso, o
+> schema está em **v63** (`SCHEMA_VERSION` em `src/core/database.py`) e `tests/`
+> tem cerca de **2.794 funções de teste**.
 
 O que mudou de natureza — e não só de funcionalidade — nestas sprints: o que
 antes era **código** virou **dado**, e o que era **silêncio** virou **aviso**.
@@ -397,8 +401,8 @@ implementado.
 
 ## Fase 12 - Conformidade arbitral e federativa
 
-Status: em execução (auditoria arbitral de 2026-07-29). Sprint 7 iniciada em
-2026-07-30:
+Status: concluída em 2026-08-04 (ver "Fase 12 CONCLUÍDA" no início). Nasceu da
+auditoria arbitral de 2026-07-29; a Sprint 7 começou em 2026-07-30:
 
 - `TBK-01` entregue — os ajustes de pontos do árbitro deixaram de ser um registro
   que só o TRF25 via e passaram a somar na classificação, com marcador na tabela,
@@ -704,8 +708,12 @@ fazia sentido preparar.
   emite o 250 de Baku pelos mesmos `baku_acceleration_blocks` (o TRF25 herda).
   README e Manual Operacional atualizados.
 
-  **Pendência:** Baku por equipes não é aplicado pelo pareamento de equipes (o
-  192 de equipes fica sem `_BAKU`).
+  ~~**Pendência:** Baku por equipes não é aplicado pelo pareamento de equipes (o
+  192 de equipes fica sem `_BAKU`).~~ **Resolvida como EQ-07**
+  (`ESPEC_SUICO_EQUIPES.md` §6): `baku_team_accelerated_ids` e
+  `baku_applies_to_team_swiss` em `src/services/pairing/acceleration.py`, o 192 de
+  equipes com `_BAKU` em `federation_exporters/trf25.py`, testes em
+  `BakuDeEquipesPuroTest` (`tests/test_eq_suico_equipes.py`).
 - **Submissão automática para federação** — sem API pública utilizável.
 - **Relógio de hardware** — a interface de plugins existe; falta equipamento
   alvo.
@@ -719,7 +727,8 @@ fazia sentido preparar.
   classificação por tabuleiro que o programa não calcula).
 - `tournaments.system`: legado dessincronizado de `pairing_method`. Aparece em
   relatório, site público e TRF — trocar a fonte desse texto e mudança de
-  conteúdo publicado, e merece item próprio.
+  conteúdo publicado, e merece item próprio. Ainda aberto em 2026-12-02
+  (`src/services/export_sections.py` lê `tournament["system"]`).
 
 ## Primeiras sprints recomendadas
 

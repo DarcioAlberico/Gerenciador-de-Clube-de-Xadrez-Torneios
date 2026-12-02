@@ -31,11 +31,12 @@ Uma fase só está pronta quando:
 | E | Normas e títulos (assistente) ✅ | E5 | P2 (feito) |
 | F | Editor de listas/colunas ✅ | E7 | P3 (feito) |
 | G | Scheveningen ✅ | E8 | P3 (feito) |
-| H | Importação de Swiss-Manager ✅ | E9 | P3 (feito) |
+| H | Importação de Swiss-Manager ◐ (só TRF16; XML pendente) | E9 | P3 (parcial) |
 | I | Mudar tipo / dividir torneio ✅ | E10 | P4 (feito) |
 | J | Integrações externas e publicação ✅ | #11, #12 | (feito) |
 
-Status: **todas as fases A–J implementadas.** A–C entregaram o maior valor
+Status: **todas as fases A–J implementadas** (a H, em parte: importa TRF16, mas
+ainda não o XML do Swiss-Manager). A–C entregaram o maior valor
 arbitral; D–E consolidaram o perfil FIDE; F–I foram os refinamentos e
 conveniências; **J reverteu os itens antes "fora de escopo"** (Chess-Results,
 listas estrangeiras, FTP/Access, lote multi-destino), de forma honesta e
@@ -45,7 +46,18 @@ coerente com o offline-first.
 
 ## Fase K — Robustez do emparceiramento Dutch (BBP/Swiss-Manager)
 
-**Status: em execução.** K0 concluída em 2026-06-09; K1 iniciada com auditoria
+> **Mudança de rumo (2026-06-14, registrada em 2026-12-02).** Desde o commit
+> `6119fb1`, o emparceiramento padrão é o **Gacrux** (motor FIDE oficial, Otto
+> Milvang), e o motor interno (`fide_dutch.py`) passou a ser o motor reserva,
+> com o rótulo `RESERVE_ENGINE_LABEL` ("motor reserva — não homologado FIDE").
+> A conferência de cada rodada gravada contra o holandês do Gacrux já existe
+> (`src/services/pairing/pairing_check.py`, RGS-16), e a divergência vai para o
+> diagnóstico arbitral. Com isso, K3–K5 deixam de ser caminho para a paridade
+> do motor padrão: só valem se o motor reserva precisar se aproximar do FIDE.
+> Ver a situação de cada item abaixo.
+
+**Status: K0 e K2 concluídas; K1 quase concluída; K3–K5 reclassificadas
+(ver acima); K6 parcial.** K0 concluída em 2026-06-09; K1 iniciada com auditoria
 ampliada. Nova frente criada para reduzir falhas e repetições evitáveis de cor
 nos emparceiramentos, especialmente no fundo da tabela, usando o BBP Pairings
 como referência técnica local e mantendo comparação operacional com
@@ -120,6 +132,13 @@ Evidencias adicionais:
 - Bateria pos-correção: 33 cenários, 132 rodadas, jogadores pares e ímpares de
   10 a 20, sem falhas estruturais.
 
+**Situação em 2026-12-02:** o item 1 está coberto por testes, entre eles
+`test_swiss_avoids_avoidable_color_third_repeat_after_many_floats` e
+`test_swiss_bye_tiebreak_avoids_avoidable_color_violation`
+(`tests/test_core_pairing.py`), além dos de duplicidade e float em
+`tests/test_pairing_pure.py`. Falta o item 2 como teste permanente: a bateria
+par/ímpar de fundo de tabela só foi rodada ad hoc.
+
 Próximas entregas de K1:
 
 1. Adicionar auditoria pura de rodada: jogador duplicado, bye repetido,
@@ -164,6 +183,11 @@ Detalhamento original:
 
 ### K3 — Qualidade lexicográfica do par
 
+**Status: não iniciada; só vale para o motor reserva.** Existe apenas
+`AbsoluteQuality` (tupla) em `diagnostics.py`, usada no diagnóstico; a busca
+exata `legal_round` (`round_search.py`) já trata rematch e PAB como arestas
+proibidas.
+
 1. Substituir a comparação por penalidade escalar por uma tupla/objeto de
    qualidade com prioridades fixas.
 2. Separar critérios duros (rematch, cor absoluta, bye inelegível) de critérios
@@ -173,12 +197,21 @@ Detalhamento original:
 
 ### K4 — Transposições e trocas determinísticas
 
+**Status: não iniciada; só vale para o motor reserva.** O motor reserva tem
+apenas trocas locais heurísticas em `fide_dutch.py`.
+
 1. Gerar candidatos S1/S2 em ordem explicável: padrão, transposições, trocas
    pequenas e fallback limitado.
 2. Usar esse gerador antes dos fallbacks mais heurisiticos.
 3. Registrar no diagnóstico qual reparo foi necessário para fechar o grupo.
 
 ### K5 — Comparador opcional BBP/Swiss-Manager
+
+**Status: atendida pelo Gacrux, em outro formato.** O oráculo de cada rodada é
+o holandês do Gacrux (`pairing_check.py`, RGS-16), com a diferença exibida
+como diagnóstico arbitral, que era o objetivo do item 4. Não há comparador com
+o BBP dentro do app: o BBP segue só como referência nos testes
+(`scripts/run_bbp_reference_tests.py`).
 
 1. Exportar o torneio atual para TRF compatível.
 2. Rodar BBP como oráculo opcional quando o binário estiver disponível.
@@ -187,6 +220,13 @@ Detalhamento original:
    de resultado.
 
 ### K6 — Checklist arbitral de emparceiramento
+
+**Status: parcial.** A explicação "evitável/inevitável" existe
+(`diagnostics.py`, campo `avoidable`), mas só quando a busca exata cabe
+(`max_exact_players = 17`). Falta a tabela por rodada com pontos, histórico e
+preferência de cor, elegibilidade de bye, float anterior e par proposto. O
+checklist em `pairing_arbitration/checklist.py` é outro: é o de fechamento da
+rodada.
 
 1. Gerar checklist por rodada com pontos, histórico de cores, preferência de
    cor, elegibilidade de bye, float anterior e par proposto.
@@ -491,8 +531,9 @@ estimativa.
   por coluna e o export XLSX aplica as larguras explícitas (vazio = automático).
   Testes cobrem persistência das larguras e aplicação no XLSX.
 - **Escopo:** cobre a **classificação** (lista mais usada); o registro é
-  extensível a outras listas. A geração em lote multi-destino fica como
-  incremento futuro.
+  extensível a outras listas. A geração em lote multi-destino ficou para depois
+  e foi entregue na Fase J (`src/services/batch_export.py` e
+  `batch_export_service.py`).
 
 Detalhamento original abaixo.
 
@@ -545,6 +586,10 @@ códigos TRF 1/0/=/+/-/U/H/Z, cria as rodadas fechadas com `create_round_with_pa
 Testes: round-trip de jogadores+cabeçalho, reconstrução de rodada com
 classificação idêntica à original, e rejeição de arquivo sem jogadores. O
 torneio importado fica pronto para classificação/tabela cruzada/exportações.
+
+**Pendente (2026-12-02):** os itens 1 (parser do XML) e 3 (estudo sobre o
+`.TUN`) do detalhamento abaixo; só o item 2 (TRF16) foi entregue. Equipes e
+escalações, que só o XML traz, ainda não são importadas.
 
 Detalhamento original abaixo.
 
