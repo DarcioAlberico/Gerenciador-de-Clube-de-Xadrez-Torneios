@@ -10,12 +10,15 @@ o botão sai, em vez de ganhar um casamento inventado.
 """
 from __future__ import annotations
 
+import json
 import unittest
 from pathlib import Path
 
 from src.services.import_service import ImportService
 
-TELA_DE_MEMBROS = Path(__file__).resolve().parents[1] / "src" / "ui" / "screens" / "club_members_ui.py"
+# A tela migrou para o pacote members/ (B-6): a varredura cobre todos os módulos dele.
+TELA_DE_MEMBROS = Path(__file__).resolve().parents[1] / "src" / "ui" / "screens" / "members"
+CATALOGO = Path(__file__).resolve().parents[1] / "i18n" / "pt_BR.json"
 
 
 class SemImportacaoQueNaoAtualizaNinguemTest(unittest.TestCase):
@@ -23,9 +26,14 @@ class SemImportacaoQueNaoAtualizaNinguemTest(unittest.TestCase):
         self.assertFalse(hasattr(ImportService, "import_rating_list_csv"))
 
     def test_a_tela_de_membros_nao_tem_o_botao(self) -> None:
-        fonte = TELA_DE_MEMBROS.read_text(encoding="utf-8")
+        fonte = "\n".join(arquivo.read_text(encoding="utf-8") for arquivo in TELA_DE_MEMBROS.glob("*.py"))
+        self.assertTrue(fonte)
         self.assertNotIn("Importar Ratings", fonte)
         self.assertNotIn("import_rating_list_csv", fonte)
+        # Os rótulos agora vêm do catálogo: o botão também não pode voltar por lá.
+        catalogo = json.loads(CATALOGO.read_text(encoding="utf-8"))
+        rotulos = [texto for chave, texto in catalogo.items() if chave.startswith("members.")]
+        self.assertFalse([texto for texto in rotulos if "Importar Ratings" in texto])
 
 
 if __name__ == "__main__":
