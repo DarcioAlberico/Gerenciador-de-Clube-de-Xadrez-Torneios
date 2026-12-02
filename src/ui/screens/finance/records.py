@@ -16,7 +16,7 @@ import customtkinter as ctk
 
 from ...components import DangerAction, FormStack
 from .controller import FinanceController
-from .memberships import fill_entries, make_tree, select_row, selected_id
+from ..shared.tables import fill_entries, make_tree, select_row, selected_id
 from .state import FinanceState
 
 FIELD_WIDTH = 260

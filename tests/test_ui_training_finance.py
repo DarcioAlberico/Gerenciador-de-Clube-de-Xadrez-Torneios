@@ -34,13 +34,12 @@ from src.ui.screens.finance.state import (
     transaction_type,
     transaction_type_label,
 )
+from src.ui.screens.shared.options import OptionMenuState, club_label
 from src.ui.screens.training.controller import TrainingController
 from src.ui.screens.training.state import (
-    OptionMenuState,
     SessionForm,
     TrainingState,
     attendance_row,
-    club_label,
     session_matches,
     session_row,
 )

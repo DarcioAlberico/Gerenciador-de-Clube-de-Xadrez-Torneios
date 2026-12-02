@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ...i18n import t
-from .memberships import fill_entries
+from ..shared.tables import fill_entries
 from .records import RecordTab
 from .state import SponsorForm, form_texts, sponsor_columns, sponsor_fields
 
