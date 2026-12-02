@@ -193,6 +193,15 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > `import *` novo reprova, e uma tela migrada que sair da lista também reprova
 > (a base não envelhece sozinha).
 >
+> **Atualização (2026-12-02): linha de base zerada.** As 12 que sobravam
+> (`app.py` entre elas) trocaram o `*` por imports explícitos de forma
+> mecânica: tirar a linha, pedir ao `ruff` os nomes que ficaram indefinidos e
+> importar exatamente esses do `support` — nenhum nome ficou sem origem. Antes,
+> um mapeamento do que **código de fora** alcança nesses módulos (testes que
+> trocam `filedialog`, `alert_dialog`, `FriendlyModeService`...) confirmou que
+> nada dependia de um nome que só a estrela trazia. `WILDCARD_PERMITIDO`
+> ficou vazio: `import *` novo reprova.
+>
 > **F3.3:** zero cor ou fonte cravada em `src/ui/screens`. A regra adotada é
 > **nomear é permitido, embutir não**: as cores do Modo Projetor viraram uma
 > paleta nomeada (contraste fixo, alheio ao tema — quem vê é a sala), o verde do
@@ -389,8 +398,9 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
   **concluída em 2026-12-02**: as cinco posições da fila mais a Configuração
   do torneio, que tinha passado de 1.000 linhas fora da fila; e a `view.py`
   de Rodadas (1.682 linhas) dividida por área; e `club.py` (889). Nenhum
-  arquivo de tela passa de 750 linhas. Fica, com item próprio: 12 telas com
-  `import *` (F1.6). A dívida de `busy_widget` (F5.9) foi zerada logo depois.
+  arquivo de tela passa de 750 linhas. As duas dívidas que ficavam com item
+  próprio — `import *` (F1.6) e `busy_widget` (F5.9) — foram zeradas logo
+  depois; as duas linhas de base estão vazias.
 - ✅ **B-7** Acentuar cabeçalhos/títulos de `src/services/export_*` (F3.5) — a
   decisão de compatibilidade foi tomada: acentuar **inclusive CSV/XLSX**, com
   fronteira ASCII no pacote Access, TRF e PGN. Ver o status abaixo.

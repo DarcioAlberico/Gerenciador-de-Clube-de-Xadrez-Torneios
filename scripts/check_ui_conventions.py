@@ -38,20 +38,9 @@ TELAS = UI / "screens"
 
 # --- Linha de base: telas que ainda usam `from ..support import *` -----------
 # Encolhe a cada tela migrada para imports explícitos (F1.6). Não cresce.
-WILDCARD_PERMITIDO = {
-    "app.py",
-    "screens/admin.py",
-    "screens/admin_calendar_ranking.py",
-    "screens/communication.py",
-    "screens/free_tournament.py",
-    "screens/integrations.py",
-    "screens/pairing_results/view.py",
-    "screens/pairings.py",
-    "screens/settings.py",
-    "screens/settings_reports_ui.py",
-    "screens/settings_users_ui.py",
-    "screens/tournament_widgets.py",
-}
+# Zerada em 2026-12-02 (F1.6): nenhuma tela importa ``support`` com ``*``.
+# Import novo com ``*`` reprova; não há mais o que encolher.
+WILDCARD_PERMITIDO: set[str] = set()
 
 # `\.+` e não `\.{1,2}`: a B-6 moveu uma tela para subpacote e o `import *`
 # dela virou `from ...support import *` — com o limite antigo, mudar de

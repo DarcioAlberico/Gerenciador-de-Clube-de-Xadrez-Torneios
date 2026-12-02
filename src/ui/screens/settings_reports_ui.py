@@ -1,6 +1,16 @@
 from __future__ import annotations
 
-from ..support import *
+from ..support import (
+    SPACE_SM,
+    THEME_TEXT_SUB,
+    Any,
+    AppError,
+    ctk,
+    filedialog,
+    font_section,
+    Path,
+    round_option_label,
+)
 from ..components import Dialog, WrapRow, actions_bar, primary_button, secondary_button
 
 

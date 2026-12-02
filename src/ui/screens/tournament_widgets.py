@@ -1,6 +1,12 @@
 from __future__ import annotations
 
-from ..support import *
+from ..support import (
+    THEME_DANGER,
+    THEME_DANGER_HOVER,
+    THEME_TEXT_SUB,
+    Any,
+    ctk,
+)
 
 from src.services.pairing.acceleration import acceleration_spec
 from src.services.pairing import (

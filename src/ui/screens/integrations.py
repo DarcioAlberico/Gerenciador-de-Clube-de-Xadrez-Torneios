@@ -4,7 +4,14 @@ import json
 import tkinter as tk
 from typing import Any
 
-from ..support import *
+from ..support import (
+    THEME_TEXT_SUB,
+    AppError,
+    ctk,
+    filedialog,
+    player_pairing_name,
+    ttk,
+)
 from ..components import report_dialog
 from src.services.clock_integration_service import CLOCK_EVENT_TYPES
 
