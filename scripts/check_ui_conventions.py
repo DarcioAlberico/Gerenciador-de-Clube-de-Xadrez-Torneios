@@ -42,7 +42,6 @@ WILDCARD_PERMITIDO = {
     "app.py",
     "screens/admin.py",
     "screens/admin_calendar_ranking.py",
-    "screens/club.py",
     "screens/communication.py",
     "screens/free_tournament.py",
     "screens/integrations.py",
