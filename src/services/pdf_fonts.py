@@ -52,3 +52,23 @@ def install_pdf_fonts() -> None:
     for family, (normal, bold, italic, bold_italic) in _FAMILIES.items():
         pdfmetrics.registerFontFamily(family, normal=normal, bold=bold, italic=italic, boldItalic=bold_italic)
     _installed = True
+
+
+def fit_text(
+    text: object,
+    max_width: float,
+    font_name: str = "Helvetica",
+    font_size: float = 9,
+) -> str:
+    """Encurta com reticências o que não couber em ``max_width`` (pontos).
+
+    Mede com a fonte registrada — por isso mora aqui, junto da instalação.
+    Devolve o maior começo do texto que cabe com "..." no fim."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    value = str(text or "")
+    if stringWidth(value, font_name, font_size) <= max_width:
+        return value
+    while value and stringWidth(f"{value}...", font_name, font_size) > max_width:
+        value = value[:-1]
+    return f"{value}..."
