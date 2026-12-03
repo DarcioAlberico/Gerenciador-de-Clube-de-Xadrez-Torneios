@@ -2912,42 +2912,18 @@ class PairingService:
             allowed.update({"BYE", "F", "H", "Z"})
         if result not in allowed:
             raise AppError("Resultado inválido.")
-        before = {
-            "pairing_id": int(pairing_id),
-            "result": pairing.get("result", ""),
-            "round_status": pairing.get("round_status", ""),
-        }
-        is_correction = pairing["round_status"] == "closed"
-        round_id = int(pairing["round_id"])
-        if is_correction:
-            reason = self._authorize_correction(
-                tournament_id, round_id, reason, will_unlock=unlock_minutes is not None
-            )
-        action = "result_corrected" if is_correction else "result_updated"
-        after = {"pairing_id": int(pairing_id), "result": result, "round_status": pairing.get("round_status", "")}
-        if is_correction and correction_extra:
-            after.update(correction_extra)
-        if audit_extra:
-            after.update(audit_extra)
-
-        def gravar() -> None:
-            if is_correction and unlock_minutes is not None:
-                self._create_correction_unlock(tournament_id, round_id, reason, unlock_minutes)
-            self.db.update_pairing_result(pairing_id, result)
-            self.db.create_audit_event(
-                action=action,
-                tournament_id=tournament_id,
-                round_id=round_id,
-                entity_type="pairing",
-                entity_id=int(pairing_id),
-                reason=reason if is_correction else "",
-                before=before,
-                after=after,
-            )
-            if is_correction:
-                self._after_correction(tournament_id, round_id, reason)
-
-        self._commit_result(tournament_id, round_id, is_correction, gravar)
+        self._record_result(
+            tournament_id,
+            "pairing",
+            int(pairing_id),
+            pairing,
+            result,
+            reason,
+            self.db.update_pairing_result,
+            unlock_minutes=unlock_minutes,
+            correction_extra=correction_extra,
+            audit_extra=audit_extra,
+        )
         logger.info("Resultado da mesa %s atualizado para %s", pairing_id, result or "pendente")
 
     def undo_result(
@@ -3193,34 +3169,68 @@ class PairingService:
             raise AppError("Tabuleiro não encontrado para o torneio selecionado.")
         if result not in RESULTS:
             raise AppError("Resultado inválido.")
-        before = {
-            "team_board_id": int(team_board_id),
-            "result": board.get("result", ""),
-            "round_status": board.get("round_status", ""),
-        }
-        is_correction = board["round_status"] == "closed"
-        round_id = int(board["round_id"])
+        self._record_result(
+            tournament_id,
+            "team_board",
+            int(team_board_id),
+            board,
+            result,
+            reason,
+            self.db.update_team_board_result,
+            unlock_minutes=unlock_minutes,
+            correction_extra=correction_extra,
+            audit_extra=audit_extra,
+        )
+        logger.info("Resultado do tabuleiro de equipe %s atualizado para %s", team_board_id, result or "pendente")
+
+    def _record_result(
+        self,
+        tournament_id: int,
+        entity_type: str,
+        entity_id: int,
+        row: Mapping[str, Any],
+        result: str,
+        reason: str,
+        update: Callable[[int, str], None],
+        *,
+        unlock_minutes: int | None,
+        correction_extra: Mapping[str, Any] | None,
+        audit_extra: Mapping[str, Any] | None,
+    ) -> None:
+        """Grava o resultado já validado de uma mesa ou tabuleiro de equipe, com trilha.
+
+        Uma regra para os dois (``entity_type`` é ``"pairing"`` ou ``"team_board"``):
+        rodada fechada é correção — exige motivo autorizado, pode desbloquear a
+        rodada na mesma transação e dispara a cascata —; o evento de auditoria
+        leva antes/depois, e ``correction_extra`` só entra na correção.
+        """
+        key = f"{entity_type}_id"
+        round_status = row.get("round_status", "")
+        is_correction = row["round_status"] == "closed"
+        round_id = int(row["round_id"])
         if is_correction:
             reason = self._authorize_correction(
                 tournament_id, round_id, reason, will_unlock=unlock_minutes is not None
             )
-        action = "team_result_corrected" if is_correction else "team_result_updated"
-        after = {"team_board_id": int(team_board_id), "result": result, "round_status": board.get("round_status", "")}
+        before = {key: entity_id, "result": row.get("result", ""), "round_status": round_status}
+        after = {key: entity_id, "result": result, "round_status": round_status}
         if is_correction and correction_extra:
             after.update(correction_extra)
         if audit_extra:
             after.update(audit_extra)
+        prefix = "result" if entity_type == "pairing" else "team_result"
+        action = f"{prefix}_corrected" if is_correction else f"{prefix}_updated"
 
         def gravar() -> None:
             if is_correction and unlock_minutes is not None:
                 self._create_correction_unlock(tournament_id, round_id, reason, unlock_minutes)
-            self.db.update_team_board_result(team_board_id, result)
+            update(entity_id, result)
             self.db.create_audit_event(
                 action=action,
                 tournament_id=tournament_id,
                 round_id=round_id,
-                entity_type="team_board",
-                entity_id=int(team_board_id),
+                entity_type=entity_type,
+                entity_id=entity_id,
                 reason=reason if is_correction else "",
                 before=before,
                 after=after,
@@ -3229,7 +3239,6 @@ class PairingService:
                 self._after_correction(tournament_id, round_id, reason)
 
         self._commit_result(tournament_id, round_id, is_correction, gravar)
-        logger.info("Resultado do tabuleiro de equipe %s atualizado para %s", team_board_id, result or "pendente")
 
     # ------------------------------------------------------------------ #
     # Correção em rodada fechada: motivo, desbloqueio, cascata, retratos
