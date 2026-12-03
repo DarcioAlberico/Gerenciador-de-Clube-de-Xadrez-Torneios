@@ -18,6 +18,7 @@ from src.services.constants import *
 from src.services.categories import normalized_sex
 from src.services.transactions import atomic
 from src.services.permissions import requires
+from src.services.records import toggle_active
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -56,13 +57,10 @@ class GuardianService:
 
     @requires("member_write")
     def toggle_guardian_active(self, guardian_id: int) -> int:
-        guardian = self.db.get_guardian(guardian_id)
-        if not guardian:
-            raise AppError("Responsável não encontrado.")
-        next_active = 0 if guardian.get("active") else 1
-        self.db.set_guardian_active(guardian_id, next_active)
-        logger.info("Responsavel %s alterado para active=%s", guardian_id, next_active)
-        return next_active
+        return toggle_active(
+            guardian_id, get=self.db.get_guardian, set_active=self.db.set_guardian_active,
+            not_found="Responsável não encontrado.", label="guardian",
+        )
 
     def link_guardian_to_member(self, data: dict[str, Any]) -> None:
         try:

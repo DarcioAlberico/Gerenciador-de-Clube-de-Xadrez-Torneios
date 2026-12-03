@@ -16,6 +16,7 @@ from src.domain.dates import is_iso_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.permissions import requires
+from src.services.records import save_record
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -40,15 +41,11 @@ class EventService:
     @requires("member_write")
     def save_event(self, data: dict[str, Any], event_id: int | None = None) -> int:
         payload = self._validated_event_payload(data)
-        if event_id:
-            if not self.db.get_club_event(event_id):
-                raise AppError("Evento não encontrado.")
-            self.db.update_club_event(event_id, **payload)
-            logger.info("Evento atualizado: %s", event_id)
-            return event_id
-        saved_id = self.db.create_club_event(**payload)
-        logger.info("Evento criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, event_id,
+            get=self.db.get_club_event, create=self.db.create_club_event, update=self.db.update_club_event,
+            not_found="Evento não encontrado.", label="event",
+        )
 
     def sync_tournament_event(self, tournament_id: int) -> int:
         tournament = self.db.get_tournament(tournament_id)

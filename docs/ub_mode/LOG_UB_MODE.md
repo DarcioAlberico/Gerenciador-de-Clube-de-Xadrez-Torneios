@@ -69,6 +69,8 @@ cobertura: o CRAP delas é só a complexidade de uma cascata de migração.
 | Frente D — `choose_bye_player_with_pairing_quality` | 51,5 → 7 | 69 / 13 (limites de busca, equivalentes) | `4cd6ff5` |
 | Frente D — `TRF16Exporter.validate` | 51,0 → 8 | 82 / 1 (rating 1 não existe) | `05cdeae` |
 | `except` do ID ilegível justificado (RGS-32) | — | — | `d78c44f` |
+| varredura de permissão conta gravação por referência | — | — | `843937b` |
+| `save_X` (9) e `toggle_X_active` (5) → `records.py` | dryer 1,00 → `save_record` / `toggle_active` (CRAP 3 / 5) | 15 / 0 | (este) |
 
 ## 4. Bugs
 
@@ -125,12 +127,20 @@ cobertura: o CRAP delas é só a complexidade de uma cascata de migração.
     - Compilação, ruff, mypy, convenções de UI e acentos: OK.
     - Suíte sem GUI: um único teste falhou, `test_rgs32`, por causa de um `except` sem justificativa criado na frente C. Comentei o porquê e fiz o commit.
 18. Remedi o CRAP e o dryer (seção 2), removi as quatro worktrees das frentes (os branches já estavam juntos e limpos) e escrevi este log.
+19. **Gravar cadastro e ativar/inativar** (pedido do dono: "Sim, segue aqui").
+    - Antes de juntar, conferi a varredura de permissão (RG2-04): ela só contava `self.db.update_x(...)` *chamado*. Passar `self.db.update_x` a um ajudante tiraria o método da varredura, e o `@requires` poderia sumir sem teste reclamar. Escrevi o teste (falhou), passei a contar a referência também. Commit `843937b`.
+    - Caracterização pelos serviços, como a tela chama: 9 cadastros × (criar, editar, editar id inexistente) e 5 ativar/inativar × id inexistente, mais a regra do item com empréstimo aberto. 32 subtestes passaram no código antigo.
+    - `src/services/records.py`: `save_record` e `toggle_active`. Cada serviço continua validando na fronteira e mantém o `@requires`; a regra do inventário virou `_refuse_open_loans`, passada como `before_deactivate`. O `or 0` saiu porque `borrowed_quantity` já vem com `COALESCE(..., 0)` do banco.
+    - A troca dos 14 corpos foi feita por script com regex estrito (só casa o formato exato; contou 9 + 5).
+    - Mutator em `records.py`: 15 mutantes, 0 sobreviventes. mypy: mesmos erros antigos nos 5 serviços antes e depois (o gate só cobre `src/core`); `records.py` limpo.
+    - Dryer fora da UI (`--sql`): 493 → 474 pares ≥ 0,8, 33 → 27 em 1,00. Todos os pares de `toggle_*` saíram.
+    - **Ficou de propósito:** os 36 pares entre os próprios `save_X` (0,96–1,00). Cada um agora é só a fiação (validar → `save_record` com as funções do banco e a mensagem daquele cadastro); o dryer normaliza os nomes e vê forma igual. Tirar isso pediria amarrar o banco por nome (`getattr`), o que cegaria o mypy e a varredura de permissão — pior do que o par.
+    - Logs: viraram `Cadastro <rótulo> criado/atualizado: <id>`; nenhum teste nem tela lê esse texto.
 
 ## 6. O que falta para "o programa inteiro"
 
-1. **Serviços: o padrão `save_X` / `toggle_X_active`.**
-   - São 7 `save_*` (validar → atualizar ou criar → log) e 5 `toggle_*`: a maior parte dos 33 pares 1,00 que restam.
-   - O núcleo do banco já está pronto (`_set_active`), então dá para começar logo.
+1. ~~**Serviços: o padrão `save_X` / `toggle_X_active`.**~~ Feito (ação 19).
+   - Ficaram de fora `toggle_referee_active` (outra forma: não devolve o valor) e os pares `IntegrityError` de `create_level` / `create_template`.
 2. **`LibraryService`**, depois que a `fix/apostila-seguranca` entrar: `export_collection_html` (251,8), `export_to_html` e `check_repetition`.
 3. **Os 306 que restam fora da UI com CRAP 10–49.** Começar pelos de cobertura baixa: `render_overlay`, `import_foreign_list_from_url`, `chess_strip_border`.
    - Os de cobertura ≥ 90 % e cc alto (`calculate_player_standings`, `save_tournament_settings`, as migrações) são cascatas. Só valem a divisão quando outra mudança passar por eles.

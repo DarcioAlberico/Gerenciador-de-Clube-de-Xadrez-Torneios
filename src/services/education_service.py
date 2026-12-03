@@ -18,6 +18,7 @@ from src.services.numeric_fields import decimal_field
 from src.services.pdf_fonts import install_pdf_fonts
 from src.services.transactions import atomic
 from src.services.permissions import requires
+from src.services.records import save_record, toggle_active
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -113,15 +114,11 @@ class TrainingService:
     @requires("education_write")
     def save_session(self, data: dict[str, Any], session_id: int | None = None) -> int:
         payload = self._validated_session_payload(data)
-        if session_id:
-            if not self.db.get_training_session(session_id):
-                raise AppError("Aula/treino não encontrado.")
-            self.db.update_training_session(session_id, **payload)
-            logger.info("Aula/treino atualizado: %s", session_id)
-            return session_id
-        saved_id = self.db.create_training_session(**payload)
-        logger.info("Aula/treino criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, session_id,
+            get=self.db.get_training_session, create=self.db.create_training_session, update=self.db.update_training_session,
+            not_found="Aula/treino não encontrado.", label="session",
+        )
 
     @requires("education_write")
     @atomic
@@ -249,38 +246,27 @@ class ExerciseService:
     @requires("education_write")
     def save_exercise(self, data: dict[str, Any], exercise_id: int | None = None) -> int:
         payload = self._validated_exercise_payload(data)
-        if exercise_id:
-            if not self.db.get_exercise(exercise_id):
-                raise AppError("Exercício não encontrado.")
-            self.db.update_exercise(exercise_id, **payload)
-            logger.info("Exercicio atualizado: %s", exercise_id)
-            return exercise_id
-        saved_id = self.db.create_exercise(**payload)
-        logger.info("Exercicio criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, exercise_id,
+            get=self.db.get_exercise, create=self.db.create_exercise, update=self.db.update_exercise,
+            not_found="Exercício não encontrado.", label="exercise",
+        )
 
     @requires("education_write")
     def toggle_exercise_active(self, exercise_id: int) -> int:
-        exercise = self.db.get_exercise(exercise_id)
-        if not exercise:
-            raise AppError("Exercício não encontrado.")
-        next_active = 0 if exercise.get("active") else 1
-        self.db.set_exercise_active(exercise_id, next_active)
-        logger.info("Exercicio %s alterado para active=%s", exercise_id, next_active)
-        return next_active
+        return toggle_active(
+            exercise_id, get=self.db.get_exercise, set_active=self.db.set_exercise_active,
+            not_found="Exercício não encontrado.", label="exercise",
+        )
 
     @requires("education_write")
     def save_training_list(self, data: dict[str, Any], list_id: int | None = None) -> int:
         payload = self._validated_training_list_payload(data)
-        if list_id:
-            if not self.db.get_training_list(list_id):
-                raise AppError("Lista de treino não encontrada.")
-            self.db.update_training_list(list_id, **payload)
-            logger.info("Lista de treino atualizada: %s", list_id)
-            return list_id
-        saved_id = self.db.create_training_list(**payload)
-        logger.info("Lista de treino criada: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, list_id,
+            get=self.db.get_training_list, create=self.db.create_training_list, update=self.db.update_training_list,
+            not_found="Lista de treino não encontrada.", label="training_list",
+        )
 
     @requires("education_write")
     def set_training_list_exercises(self, list_id: int, exercise_ids: list[int]) -> None:
@@ -476,13 +462,10 @@ class LearningLevelService:
 
     @requires("education_write")
     def toggle_level_active(self, learning_level_id: int) -> int:
-        level = self.db.get_learning_level(learning_level_id)
-        if not level:
-            raise AppError("Nível de aprendizagem não encontrado.")
-        next_active = 0 if level.get("active") else 1
-        self.db.set_learning_level_active(learning_level_id, next_active)
-        logger.info("Nivel de aprendizagem %s ativo=%s", learning_level_id, next_active)
-        return next_active
+        return toggle_active(
+            learning_level_id, get=self.db.get_learning_level, set_active=self.db.set_learning_level_active,
+            not_found="Nível de aprendizagem não encontrado.", label="level",
+        )
 
     @staticmethod
     def _validated_payload(data: dict[str, Any]) -> dict[str, Any]:
