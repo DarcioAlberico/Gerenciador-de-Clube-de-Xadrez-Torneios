@@ -13,6 +13,7 @@ import os
 import secrets
 import sqlite3
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from src.domain.numbers import setting_number
@@ -26,6 +27,32 @@ logger = logging.getLogger(__name__)
 # RG2-31: a partir de quantas linhas da lista antiga removidas vale compactar o
 # banco. A lista FIDE tem ~550 mil; a CBX, ~3 mil (não compensa os segundos).
 OFFICIAL_LIST_VACUUM_ROWS = 10_000
+
+
+@dataclass(frozen=True)
+class _ArbitrationSubject:
+    """Alvo de bye solicitado e de proibição de pareamento: jogador ou equipe.
+
+    Nomes de tabela e coluna são constantes daqui — nunca vêm do usuário —,
+    por isso podem entrar no SQL."""
+
+    kind: str
+    owner_table: str
+    byes_table: str
+    prohibitions_table: str
+
+
+_PLAYER = _ArbitrationSubject("player", "players", "requested_byes", "prohibited_pairings")
+_TEAM = _ArbitrationSubject("team", "teams", "requested_team_byes", "prohibited_team_pairings")
+_BYE_TYPES = frozenset({"F", "H", "Z"})
+
+
+def _normalized_bye_type(bye_type: str) -> str:
+    """F, H ou Z, em maiúscula; vazio vale H (meio ponto)."""
+    normalized = str(bye_type or "H").strip().upper()
+    if normalized not in _BYE_TYPES:
+        raise ValueError("Tipo de bye inválido (use F, H ou Z).")
+    return normalized
 
 
 def default_pairing_system() -> str:
@@ -2720,6 +2747,121 @@ class TournamentCoreMixin(_DatabaseInfra):
                 "DELETE FROM point_adjustments WHERE id = ?", (int(adjustment_id),)
             )
 
+    # --- Bye solicitado e proibição: um núcleo para jogador e equipe --------
+    # As duas famílias de tabelas têm a mesma forma; o alvo só troca nomes.
+
+    def _add_prohibition(
+        self,
+        subject: _ArbitrationSubject,
+        tournament_id: int,
+        a_id: int,
+        b_id: int,
+        first_round: int,
+        last_round: int,
+        reason: str,
+    ) -> int:
+        """`last_round=0` significa "até a última rodada" (proibição aberta)."""
+        kind = subject.kind
+        with self.connect() as connection:
+            cursor = connection.execute(
+                f"""
+                INSERT INTO {subject.prohibitions_table} (
+                    tournament_id, {kind}_a_id, {kind}_b_id,
+                    first_round, last_round, reason, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(tournament_id),
+                    int(a_id),
+                    int(b_id),
+                    int(first_round or 1),
+                    int(last_round or 0),
+                    str(reason or "").strip(),
+                    self.now(),
+                ),
+            )
+            return int(cursor.lastrowid)
+
+    def _list_prohibitions(
+        self, subject: _ArbitrationSubject, tournament_id: int
+    ) -> list[dict[str, Any]]:
+        kind, owners = subject.kind, subject.owner_table
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT pp.*, oa.name AS {kind}_a_name, ob.name AS {kind}_b_name
+                FROM {subject.prohibitions_table} pp
+                LEFT JOIN {owners} oa ON oa.id = pp.{kind}_a_id
+                LEFT JOIN {owners} ob ON ob.id = pp.{kind}_b_id
+                WHERE pp.tournament_id = ?
+                ORDER BY pp.first_round ASC, pp.id ASC
+                """,
+                (int(tournament_id),),
+            ).fetchall()
+            return self.rows_to_dicts(rows)
+
+    def _add_requested_bye(
+        self,
+        subject: _ArbitrationSubject,
+        tournament_id: int,
+        owner_id: int,
+        round_number: int,
+        bye_type: str,
+        reason: str,
+    ) -> int:
+        """Grava o pedido; outro pedido do mesmo alvo na mesma rodada sobrescreve."""
+        normalized = _normalized_bye_type(bye_type)
+        kind = subject.kind
+        with self.connect() as connection:
+            cursor = connection.execute(
+                f"""
+                INSERT INTO {subject.byes_table} (
+                    tournament_id, {kind}_id, round_number, bye_type, reason, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (tournament_id, {kind}_id, round_number)
+                DO UPDATE SET bye_type = excluded.bye_type, reason = excluded.reason
+                """,
+                (
+                    int(tournament_id),
+                    int(owner_id),
+                    int(round_number),
+                    normalized,
+                    str(reason or "").strip(),
+                    self.now(),
+                ),
+            )
+            return int(cursor.lastrowid)
+
+    def _list_requested_byes(
+        self,
+        subject: _ArbitrationSubject,
+        tournament_id: int,
+        round_number: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Todos os pedidos (por rodada) ou só os de uma rodada."""
+        kind = subject.kind
+        if round_number is None:
+            where, order, params = "", "rb.round_number ASC, rb.id ASC", (int(tournament_id),)
+        else:
+            where, order = "AND rb.round_number = ?", "rb.id ASC"
+            params = (int(tournament_id), int(round_number))
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT rb.*, o.name AS {kind}_name
+                FROM {subject.byes_table} rb
+                LEFT JOIN {subject.owner_table} o ON o.id = rb.{kind}_id
+                WHERE rb.tournament_id = ? {where}
+                ORDER BY {order}
+                """,
+                params,
+            ).fetchall()
+            return self.rows_to_dicts(rows)
+
+    def _delete_by_id(self, table: str, row_id: int) -> None:
+        with self.connect() as connection:
+            connection.execute(f"DELETE FROM {table} WHERE id = ?", (int(row_id),))
+
     def add_prohibited_pairing(
         self,
         tournament_id: int,
@@ -2733,40 +2875,14 @@ class TournamentCoreMixin(_DatabaseInfra):
         """Registra uma proibição de pareamento entre dois jogadores.
 
         `last_round=0` significa "até a última rodada" (proibição aberta)."""
-        with self.connect() as connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO prohibited_pairings (
-                    tournament_id, player_a_id, player_b_id,
-                    first_round, last_round, reason, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    int(tournament_id),
-                    int(player_a_id),
-                    int(player_b_id),
-                    int(first_round or 1),
-                    int(last_round or 0),
-                    str(reason or "").strip(),
-                    self.now(),
-                ),
-            )
-            return int(cursor.lastrowid)
+        return self._add_prohibition(
+            _PLAYER, tournament_id, player_a_id, player_b_id, first_round, last_round, reason
+        )
+
 
     def list_prohibited_pairings(self, tournament_id: int) -> list[dict[str, Any]]:
-        with self.connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT pp.*, pa.name AS player_a_name, pb.name AS player_b_name
-                FROM prohibited_pairings pp
-                LEFT JOIN players pa ON pa.id = pp.player_a_id
-                LEFT JOIN players pb ON pb.id = pp.player_b_id
-                WHERE pp.tournament_id = ?
-                ORDER BY pp.first_round ASC, pp.id ASC
-                """,
-                (int(tournament_id),),
-            ).fetchall()
-            return self.rows_to_dicts(rows)
+        return self._list_prohibitions(_PLAYER, tournament_id)
+
 
     def list_knockout_advancements(self, tournament_id: int) -> list[dict[str, Any]]:
         """Avancos de fase registrados pelo arbitro no mata-mata (PAR-03)."""
@@ -2889,10 +3005,8 @@ class TournamentCoreMixin(_DatabaseInfra):
             )
 
     def delete_prohibited_pairing(self, prohibition_id: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                "DELETE FROM prohibited_pairings WHERE id = ?", (int(prohibition_id),)
-            )
+        self._delete_by_id(_PLAYER.prohibitions_table, prohibition_id)
+
 
     def add_prohibited_team_pairing(
         self,
@@ -2907,46 +3021,18 @@ class TournamentCoreMixin(_DatabaseInfra):
         """Registra uma proibição de pareamento entre duas equipes.
 
         `last_round=0` significa "até a última rodada" (proibição aberta)."""
-        with self.connect() as connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO prohibited_team_pairings (
-                    tournament_id, team_a_id, team_b_id,
-                    first_round, last_round, reason, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    int(tournament_id),
-                    int(team_a_id),
-                    int(team_b_id),
-                    int(first_round or 1),
-                    int(last_round or 0),
-                    str(reason or "").strip(),
-                    self.now(),
-                ),
-            )
-            return int(cursor.lastrowid)
+        return self._add_prohibition(
+            _TEAM, tournament_id, team_a_id, team_b_id, first_round, last_round, reason
+        )
+
 
     def list_prohibited_team_pairings(self, tournament_id: int) -> list[dict[str, Any]]:
-        with self.connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT pp.*, ta.name AS team_a_name, tb.name AS team_b_name
-                FROM prohibited_team_pairings pp
-                LEFT JOIN teams ta ON ta.id = pp.team_a_id
-                LEFT JOIN teams tb ON tb.id = pp.team_b_id
-                WHERE pp.tournament_id = ?
-                ORDER BY pp.first_round ASC, pp.id ASC
-                """,
-                (int(tournament_id),),
-            ).fetchall()
-            return self.rows_to_dicts(rows)
+        return self._list_prohibitions(_TEAM, tournament_id)
+
 
     def delete_prohibited_team_pairing(self, prohibition_id: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                "DELETE FROM prohibited_team_pairings WHERE id = ?", (int(prohibition_id),)
-            )
+        self._delete_by_id(_TEAM.prohibitions_table, prohibition_id)
+
 
     def add_requested_bye(
         self,
@@ -2960,64 +3046,22 @@ class TournamentCoreMixin(_DatabaseInfra):
         """Registra um bye solicitado (F/H/Z) de um jogador numa rodada.
 
         Sobrescreve o tipo caso já exista solicitação para o mesmo jogador/rodada."""
-        normalized = str(bye_type or "H").strip().upper()
-        if normalized not in {"F", "H", "Z"}:
-            raise ValueError("Tipo de bye inválido (use F, H ou Z).")
-        with self.connect() as connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO requested_byes (
-                    tournament_id, player_id, round_number, bye_type, reason, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT (tournament_id, player_id, round_number)
-                DO UPDATE SET bye_type = excluded.bye_type, reason = excluded.reason
-                """,
-                (
-                    int(tournament_id),
-                    int(player_id),
-                    int(round_number),
-                    normalized,
-                    str(reason or "").strip(),
-                    self.now(),
-                ),
-            )
-            return int(cursor.lastrowid)
+        return self._add_requested_bye(_PLAYER, tournament_id, player_id, round_number, bye_type, reason)
+
 
     def list_requested_byes(self, tournament_id: int) -> list[dict[str, Any]]:
-        with self.connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT rb.*, p.name AS player_name
-                FROM requested_byes rb
-                LEFT JOIN players p ON p.id = rb.player_id
-                WHERE rb.tournament_id = ?
-                ORDER BY rb.round_number ASC, rb.id ASC
-                """,
-                (int(tournament_id),),
-            ).fetchall()
-            return self.rows_to_dicts(rows)
+        return self._list_requested_byes(_PLAYER, tournament_id)
+
 
     def list_requested_byes_for_round(
         self, tournament_id: int, round_number: int
     ) -> list[dict[str, Any]]:
-        with self.connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT rb.*, p.name AS player_name
-                FROM requested_byes rb
-                LEFT JOIN players p ON p.id = rb.player_id
-                WHERE rb.tournament_id = ? AND rb.round_number = ?
-                ORDER BY rb.id ASC
-                """,
-                (int(tournament_id), int(round_number)),
-            ).fetchall()
-            return self.rows_to_dicts(rows)
+        return self._list_requested_byes(_PLAYER, tournament_id, round_number)
+
 
     def delete_requested_bye(self, requested_bye_id: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                "DELETE FROM requested_byes WHERE id = ?", (int(requested_bye_id),)
-            )
+        self._delete_by_id(_PLAYER.byes_table, requested_bye_id)
+
 
     def add_requested_team_bye(
         self,
@@ -3031,64 +3075,22 @@ class TournamentCoreMixin(_DatabaseInfra):
         """Registra um bye solicitado (F/H/Z) de uma equipe numa rodada.
 
         Sobrescreve o tipo caso já exista solicitação para a mesma equipe/rodada."""
-        normalized = str(bye_type or "H").strip().upper()
-        if normalized not in {"F", "H", "Z"}:
-            raise ValueError("Tipo de bye inválido (use F, H ou Z).")
-        with self.connect() as connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO requested_team_byes (
-                    tournament_id, team_id, round_number, bye_type, reason, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT (tournament_id, team_id, round_number)
-                DO UPDATE SET bye_type = excluded.bye_type, reason = excluded.reason
-                """,
-                (
-                    int(tournament_id),
-                    int(team_id),
-                    int(round_number),
-                    normalized,
-                    str(reason or "").strip(),
-                    self.now(),
-                ),
-            )
-            return int(cursor.lastrowid)
+        return self._add_requested_bye(_TEAM, tournament_id, team_id, round_number, bye_type, reason)
+
 
     def list_requested_team_byes(self, tournament_id: int) -> list[dict[str, Any]]:
-        with self.connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT rb.*, t.name AS team_name
-                FROM requested_team_byes rb
-                LEFT JOIN teams t ON t.id = rb.team_id
-                WHERE rb.tournament_id = ?
-                ORDER BY rb.round_number ASC, rb.id ASC
-                """,
-                (int(tournament_id),),
-            ).fetchall()
-            return self.rows_to_dicts(rows)
+        return self._list_requested_byes(_TEAM, tournament_id)
+
 
     def list_requested_team_byes_for_round(
         self, tournament_id: int, round_number: int
     ) -> list[dict[str, Any]]:
-        with self.connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT rb.*, t.name AS team_name
-                FROM requested_team_byes rb
-                LEFT JOIN teams t ON t.id = rb.team_id
-                WHERE rb.tournament_id = ? AND rb.round_number = ?
-                ORDER BY rb.id ASC
-                """,
-                (int(tournament_id), int(round_number)),
-            ).fetchall()
-            return self.rows_to_dicts(rows)
+        return self._list_requested_byes(_TEAM, tournament_id, round_number)
+
 
     def delete_requested_team_bye(self, requested_bye_id: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                "DELETE FROM requested_team_byes WHERE id = ?", (int(requested_bye_id),)
-            )
+        self._delete_by_id(_TEAM.byes_table, requested_bye_id)
+
 
     def update_team_match_summary(
         self,
