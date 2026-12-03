@@ -6,7 +6,7 @@ Logado como ``viewer``, a sonda da R4 lançou 1-0, adiou mesa e criou ajuste de
 +1 ponto.
 
 A varredura descobre por AST os métodos públicos de ``src/services`` que
-gravam (chamam ``self.db.(create|update|delete|replace|save|add|close|set)_*``,
+gravam (chamam ou passam adiante ``self.db.(create|update|delete|replace|save|add|close|set)_*``,
 abrem ``self.db.transaction()`` ou são ``@atomic``) e reprova o que não tem
 ``@requires(...)``, não chama ``require_permission`` nem está isento com motivo.
 """
@@ -34,13 +34,15 @@ ISENTOS = {
 def _grava(metodo: ast.FunctionDef) -> bool:
     if any(isinstance(d, ast.Name) and d.id == "atomic" for d in metodo.decorator_list):
         return True
+    # Conta o ``self.db.<verbo>_*`` chamado ou só referenciado (passado a um
+    # ajudante comum, como ``save_record``): nos dois casos o método grava.
     for no in ast.walk(metodo):
-        if isinstance(no, ast.Call) and isinstance(no.func, ast.Attribute):
-            alvo = no.func.value
+        if isinstance(no, ast.Attribute):
+            alvo = no.value
             if (
                 isinstance(alvo, ast.Attribute) and alvo.attr == "db"
                 and isinstance(alvo.value, ast.Name) and alvo.value.id == "self"
-                and (VERBO.match(no.func.attr) or no.func.attr == "transaction")
+                and (VERBO.match(no.attr) or no.attr == "transaction")
             ):
                 return True
     return False
@@ -75,6 +77,21 @@ def gravam_sem_checar() -> list[str]:
 class VarreduraTest(unittest.TestCase):
     def test_todo_metodo_que_grava_checa_permissao(self) -> None:
         self.assertEqual([], [m for m in gravam_sem_checar() if m not in ISENTOS])
+
+    def test_gravar_por_referencia_tambem_conta(self) -> None:
+        """Passar ``self.db.update_x`` a um ajudante é gravar, como chamá-lo direto.
+
+        Sem isso, juntar cópias num ajudante comum tiraria o método da varredura
+        — e o ``@requires`` dele poderia sumir sem nenhum teste reclamar.
+        """
+        fonte = (
+            "def save_plan(self, data, plan_id=None):\n"
+            "    return save_record(data, plan_id, get=self.db.get_plan,\n"
+            "                       create=self.db.create_plan, update=self.db.update_plan)\n"
+        )
+        so_leitura = "def ver(self, plan_id):\n    return mostrar(self.db.get_plan, plan_id)\n"
+        self.assertTrue(_grava(ast.parse(fonte).body[0]))
+        self.assertFalse(_grava(ast.parse(so_leitura).body[0]))
 
     def test_isencao_que_nao_precisa_mais_sai_da_lista(self) -> None:
         self.assertEqual(set(), set(ISENTOS) - set(gravam_sem_checar()), "a isenção só encolhe")
