@@ -9,7 +9,7 @@ import sqlite3
 import unicodedata
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, Mapping, TYPE_CHECKING
+from typing import Any, Callable, Mapping, TYPE_CHECKING
 
 from src.domain.dates import is_iso_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
@@ -34,6 +34,63 @@ if TYPE_CHECKING:
     from src.services.dashboard_service import DashboardService, CommunicationService
 
 logger = logging.getLogger(__name__)
+
+
+# --- Leitura dos campos de formulário da educação -------------------------
+# Aula, lista e tentativa leem os mesmos tipos de campo; a regra de cada tipo
+# fica aqui, uma vez só, e cada validador diz só o campo e a frase da recusa.
+
+_SESSION_TEXT_FIELDS = (
+    "start_time", "end_time", "instructor", "location",
+    "objective", "content", "homework", "notes",
+)
+
+
+def _required_text(data: Mapping[str, Any], key: str, missing: str) -> str:
+    """Texto obrigatório, sem espaços nas pontas."""
+    value = str(data.get(key, "")).strip()
+    if not value:
+        raise AppError(missing)
+    return value
+
+
+def _form_int(data: Mapping[str, Any], key: str, invalid: str, *, default: int = 0) -> int:
+    """Inteiro do formulário: vazio vale ``default``; texto que não é número é recusado."""
+    try:
+        return int(data.get(key) or default)
+    except ValueError as exc:
+        raise AppError(invalid) from exc
+
+
+def _reference_id(
+    data: Mapping[str, Any],
+    key: str,
+    exists: Callable[[int], object],
+    invalid: str,
+    missing: str,
+    *,
+    default: int = 0,
+    required: bool = False,
+) -> int:
+    """Id que aponta para outro cadastro: precisa existir quando informado (sempre, se ``required``)."""
+    value = _form_int(data, key, invalid, default=default)
+    if (required or value) and not exists(value):
+        raise AppError(missing)
+    return value
+
+
+def _choice(data: Mapping[str, Any], key: str, default: str, allowed: Mapping[str, str], invalid: str) -> str:
+    """Opção de lista fechada: vazio vale ``default``; fora da lista é recusado."""
+    value = str(data.get(key, default)).strip() or default
+    if value not in allowed:
+        raise AppError(invalid)
+    return value
+
+
+def _class_in_club(db: Database, class_id: int, club_id: int) -> bool:
+    found = db.get_class(class_id)
+    return bool(found) and int(found["club_id"]) == club_id
+
 
 class TrainingService:
     def __init__(self, db: Database) -> None:
@@ -114,55 +171,26 @@ class TrainingService:
         )
 
     def _validated_session_payload(self, data: dict[str, Any]) -> dict[str, Any]:
-        title = str(data.get("title", "")).strip()
-        if not title:
-            raise AppError("Informe o título da aula/treino.")
-
-        try:
-            club_id = int(data.get("club_id") or 1)
-        except ValueError as exc:
-            raise AppError("Clube/escola da aula inválido.") from exc
-        if not self.db.get_club(club_id):
-            raise AppError("Clube/escola da aula não encontrado.")
-
-        try:
-            class_id = int(data.get("class_id") or 0)
-        except ValueError as exc:
-            raise AppError("Turma da aula inválida.") from exc
-        if class_id:
-            class_data = self.db.get_class(class_id)
-            if not class_data or int(class_data["club_id"]) != club_id:
-                raise AppError("Turma não pertence ao clube/escola selecionado.")
-
-        try:
-            learning_level_id = int(data.get("learning_level_id") or 0)
-        except ValueError as exc:
-            raise AppError("Nível pedagógico da aula inválido.") from exc
-        if learning_level_id and not self.db.get_learning_level(learning_level_id):
-            raise AppError("Nível pedagógico da aula não encontrado.")
-
-        try:
-            training_list_id = int(data.get("training_list_id") or 0)
-        except ValueError as exc:
-            raise AppError("Lista de treino da aula inválida.") from exc
+        # A ordem das checagens é a ordem da recusa: o instrutor vê o primeiro erro.
+        title = _required_text(data, "title", "Informe o título da aula/treino.")
+        club_id = _reference_id(
+            data, "club_id", self.db.get_club,
+            "Clube/escola da aula inválido.", "Clube/escola da aula não encontrado.",
+            default=1, required=True,
+        )
+        class_id = _reference_id(
+            data, "class_id", lambda value: _class_in_club(self.db, value, club_id),
+            "Turma da aula inválida.", "Turma não pertence ao clube/escola selecionado.",
+        )
+        learning_level_id = _reference_id(
+            data, "learning_level_id", self.db.get_learning_level,
+            "Nível pedagógico da aula inválido.", "Nível pedagógico da aula não encontrado.",
+        )
+        training_list_id = _form_int(data, "training_list_id", "Lista de treino da aula inválida.")
         if training_list_id:
-            training_list = self.db.get_training_list(training_list_id)
-            if not training_list:
-                raise AppError("Lista de treino da aula não encontrada.")
-            if int(training_list.get("club_id") or 1) != club_id:
-                raise AppError("Lista de treino não pertence ao clube/escola selecionado.")
-            list_class_id = int(training_list.get("class_id") or 0)
-            if list_class_id and list_class_id != class_id:
-                raise AppError("Lista de treino não pertence a turma selecionada.")
-
-        session_type = str(data.get("session_type", "aula")).strip() or "aula"
-        if session_type not in TRAINING_SESSION_TYPES:
-            raise AppError("Tipo de aula/treino inválido.")
-
-        status = str(data.get("status", "planned")).strip() or "planned"
-        if status not in TRAINING_SESSION_STATUSES:
-            raise AppError("Status de aula/treino inválido.")
-
+            self._check_list_fits_session(training_list_id, club_id, class_id)
+        session_type = _choice(data, "session_type", "aula", TRAINING_SESSION_TYPES, "Tipo de aula/treino inválido.")
+        status = _choice(data, "status", "planned", TRAINING_SESSION_STATUSES, "Status de aula/treino inválido.")
         session_date = str(data.get("session_date", "")).strip()
         self._validate_optional_date(session_date, "Data da aula inválida.")
 
@@ -170,20 +198,25 @@ class TrainingService:
             "club_id": club_id,
             "class_id": class_id or None,
             "training_list_id": training_list_id or None,
+            "learning_level_id": learning_level_id or None,
             "title": title,
             "session_type": session_type,
-            "session_date": session_date,
-            "start_time": str(data.get("start_time", "")),
-            "end_time": str(data.get("end_time", "")),
-            "instructor": str(data.get("instructor", "")),
-            "location": str(data.get("location", "")),
-            "learning_level_id": learning_level_id or None,
-            "objective": str(data.get("objective", "")),
-            "content": str(data.get("content", "")),
-            "homework": str(data.get("homework", "")),
             "status": status,
-            "notes": str(data.get("notes", "")),
+            "session_date": session_date,
+            **{key: str(data.get(key, "")) for key in _SESSION_TEXT_FIELDS},
         }
+
+    def _check_list_fits_session(self, training_list_id: int, club_id: int, class_id: int) -> None:
+        """A lista da aula é da mesma escola e, se tem turma, da mesma turma da aula."""
+        training_list = self.db.get_training_list(training_list_id)
+        if not training_list:
+            raise AppError("Lista de treino da aula não encontrada.")
+        # club_id da lista vira NULL quando a escola é apagada (ON DELETE SET NULL).
+        if int(training_list.get("club_id") or 1) != club_id:
+            raise AppError("Lista de treino não pertence ao clube/escola selecionado.")
+        list_class_id = int(training_list.get("class_id") or 0)
+        if list_class_id and list_class_id != class_id:
+            raise AppError("Lista de treino não pertence a turma selecionada.")
 
     @staticmethod
     def _validate_optional_date(value: str, message: str) -> None:
