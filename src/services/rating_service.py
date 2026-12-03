@@ -63,25 +63,52 @@ class OfficialRatingService:
         source: str,
         list_date: str = "",
     ) -> dict[str, Any]:
-        source = source.strip().upper()
-        if source not in self.SOURCES:
-            raise AppError("Fonte inválida. Use FIDE, CBX ou LBX.")
-
+        source = self._official_source(source)
         path = Path(file_path)
-        errors: list[str] = []
-        payloads: list[dict[str, Any]] = []
-
         _headers, records = csv_records(read_text_file(path))
-        for line_number, row in records:
-            payload = self._official_payload(row, source)
-            if not payload["name"]:
-                errors.append(f"Linha {line_number}: nome vazio.")
-                continue
-            if not payload["external_id"]:
-                errors.append(f"Linha {line_number}: ID {source} vazio.")
-                continue
-            payloads.append(payload)
+        rows = [(f"Linha {line_number}", row) for line_number, row in records]
+        return self._save_official_list(rows, source, path, list_date)
 
+    @staticmethod
+    def _official_source(source: str) -> str:
+        """A fonte da lista, já normalizada; fonte desconhecida é recusada antes de ler o arquivo."""
+        source = source.strip().upper()
+        if source not in OfficialRatingService.SOURCES:
+            raise AppError("Fonte inválida. Use FIDE, CBX ou LBX.")
+        return source
+
+    @staticmethod
+    def _official_payloads(
+        rows: list[tuple[str, dict[str, Any]]], source: str
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """Separa as linhas lidas em jogadores graváveis e erros, para qualquer formato de arquivo.
+
+        Cada linha vem com o rótulo que o árbitro reconhece no arquivo
+        ("Linha 7", "Registro 3"); linha sem nome ou sem o ID da fonte vira erro
+        com esse rótulo e não é gravada.
+        """
+        payloads: list[dict[str, Any]] = []
+        errors: list[str] = []
+        for label, row in rows:
+            payload = OfficialRatingService._official_payload(row, source)
+            if not payload["name"]:
+                errors.append(f"{label}: nome vazio.")
+            elif not payload["external_id"]:
+                errors.append(f"{label}: ID {source} vazio.")
+            else:
+                payloads.append(payload)
+        return payloads, errors
+
+    def _save_official_list(
+        self,
+        rows: list[tuple[str, dict[str, Any]]],
+        source: str,
+        path: Path,
+        list_date: str,
+    ) -> dict[str, Any]:
+        """Grava a lista lida como um retrato novo da fonte (sem jogador válido, nenhum retrato)."""
+        payloads, errors = self._official_payloads(rows, source)
+        snapshot_id = None
         if payloads:
             snapshot_id = self.db.create_official_rating_snapshot_with_players(
                 source=source,
@@ -89,9 +116,6 @@ class OfficialRatingService:
                 file_name=path.name,
                 players=payloads,
             )
-        else:
-            snapshot_id = None
-
         logger.info("%s jogadores oficiais importados de %s (%s)", len(payloads), path, source)
         return {
             "snapshot_id": snapshot_id,
@@ -150,50 +174,26 @@ class OfficialRatingService:
 
     @requires("tournament_write")
     def import_official_xml(self, file_path: str | Path, source: str, list_date: str = "") -> dict[str, Any]:
-        import xml.etree.ElementTree as ET
-        source = source.strip().upper()
-        if source not in self.SOURCES:
-            raise AppError("Fonte inválida. Use FIDE, CBX ou LBX.")
-            
+        source = self._official_source(source)
         path = Path(file_path)
-        errors: list[str] = []
-        payloads: list[dict[str, Any]] = []
-        
+        return self._save_official_list(self._xml_rows(path), source, path, list_date)
+
+    @staticmethod
+    def _xml_rows(path: Path) -> list[tuple[str, dict[str, Any]]]:
+        """Cada filho da raiz é um jogador; as tags dos netos são as colunas.
+
+        O rótulo é "Registro N", contado a partir de 0, como sempre foi.
+        """
+        import xml.etree.ElementTree as ET
+
         try:
-            tree = ET.parse(path)
-            root = tree.getroot()
-        except ET.ParseError:
-            raise AppError("Arquivo XML inválido.")
-
-        for index, node in enumerate(root):
-            row = {child.tag.lower(): child.text or "" for child in node}
-            payload = self._official_payload(row, source)
-            
-            if not payload["name"]:
-                errors.append(f"Registro {index}: nome vazio.")
-                continue
-            if not payload["external_id"]:
-                errors.append(f"Registro {index}: ID {source} vazio.")
-                continue
-            payloads.append(payload)
-
-        if payloads:
-            snapshot_id = self.db.create_official_rating_snapshot_with_players(
-                source=source,
-                list_date=list_date,
-                file_name=path.name,
-                players=payloads,
-            )
-        else:
-            snapshot_id = None
-
-        logger.info("%s jogadores oficiais importados de %s (%s)", len(payloads), path, source)
-        return {
-            "snapshot_id": snapshot_id,
-            "source": source,
-            "imported": len(payloads),
-            "errors": errors,
-        }
+            root = ET.parse(path).getroot()
+        except ET.ParseError as exc:
+            raise AppError("Arquivo XML inválido.") from exc
+        return [
+            (f"Registro {index}", {child.tag: child.text or "" for child in node})
+            for index, node in enumerate(root)
+        ]
 
     @requires("tournament_write")
     def import_official_excel(self, file_path: str | Path, source: str, list_date: str = "") -> dict[str, Any]:
