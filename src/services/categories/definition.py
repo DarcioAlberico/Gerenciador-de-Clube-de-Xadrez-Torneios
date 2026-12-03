@@ -69,9 +69,11 @@ class CategoryDefinition:
     def describe(self) -> str:
         """Como a categoria aparece para o árbitro conferir o edital."""
         if self.kind == AGE:
-            return _range_text(self.min_value, self.max_value, "ano(s)", inclusive_max=True)
+            return _range_text(self.min_value, self.max_value, "ano(s)",
+                               inclusive_max=True, unlimited="sem limite de ano(s)")
         if self.kind == RATING:
-            return _range_text(self.min_value, self.max_value, "de rating", inclusive_max=False)
+            return _range_text(self.min_value, self.max_value, "de rating",
+                               inclusive_max=False, unlimited="sem limite de rating")
         if self.kind == SEX:
             return {"F": "Feminino", "M": "Masculino"}.get(
                 str(self.sex).strip().upper(), str(self.sex)
@@ -81,15 +83,20 @@ class CategoryDefinition:
         return "Todos os inscritos"
 
 
-def _range_text(minimum: int, maximum: int, unit: str, *, inclusive_max: bool) -> str:
+def _range_text(minimum: int, maximum: int, unit: str, *, inclusive_max: bool, unlimited: str) -> str:
+    """Faixa em texto; ``0`` é "sem limite desse lado" e ``unlimited`` vale para os dois lados.
+
+    O texto mostra o último valor que entra: no máximo exclusivo (rating), um a menos.
+    """
     low, high = int(minimum or 0), int(maximum or 0)
+    last = high if inclusive_max else high - 1
     if low and high:
-        return f"{low} a {high if inclusive_max else high - 1} {unit}"
+        return f"{low} a {last} {unit}"
     if high:
-        return f"até {high if inclusive_max else high - 1} {unit}"
+        return f"até {last} {unit}"
     if low:
         return f"{low} {unit} ou mais"
-    return f"sem limite de {unit}"
+    return unlimited
 
 
 def impossible_reason(definition: CategoryDefinition) -> str:
