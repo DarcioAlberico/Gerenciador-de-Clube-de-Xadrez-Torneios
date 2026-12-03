@@ -707,7 +707,7 @@ class ImportService:
         """O ID que a planilha traz para clube, turma ou nível; ``None`` se não for um número inteiro."""
         try:
             return int(raw_id)
-        except ValueError:
+        except ValueError:  # silencioso: ID ilegível vira None (quem chama recusa a linha ou avisa "ilegível")
             return None
 
     @classmethod
