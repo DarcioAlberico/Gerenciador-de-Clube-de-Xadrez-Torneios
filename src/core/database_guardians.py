@@ -119,15 +119,7 @@ class GuardianMixin(_DatabaseInfra):
             return self.rows_to_dicts(rows)
 
     def set_guardian_active(self, guardian_id: int, active: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                UPDATE guardians
-                SET active = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (int(active), self.now(), guardian_id),
-            )
+        self._set_active("guardians", guardian_id, active)
 
     def link_guardian_to_member(
         self,

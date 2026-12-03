@@ -582,6 +582,7 @@ class ImportService:
 
         rating = self._rating(row, errors, "rating", "rating", "elo", "rtg")
 
+        # Clube recusado é ``None``: a turma não é procurada nem criada (a linha já não entra).
         club_id, club_error = self._resolve_club_id(
             self._pick(row, "club_id", "id_clube", "id escola", "id_escola"),
             self._pick(row, "club", "clube", "escola", "unidade"),
@@ -641,69 +642,82 @@ class ImportService:
         }
         return payload, errors, warnings
 
-    def _resolve_club_id(self, raw_id: str, raw_name: str) -> tuple[int, str]:
-        if raw_id:
-            try:
-                club_id = int(raw_id)
-            except ValueError:
-                return 1, "id do clube/escola inválido"
-            if self.db.get_club(club_id):
-                return club_id, ""
-            return 1, "clube/escola não encontrado"
+    def _resolve_club_id(self, raw_id: str, raw_name: str) -> tuple[int | None, str]:
+        """``(clube, erro)`` da linha: pelo ID, pelo nome (criando a escola que falta) ou o clube principal.
 
+        ID ilegível ou de clube que não existe recusa a linha, e o clube sai ``None``.
+        """
+        if raw_id:
+            club_id = self._reference_id(raw_id)
+            if club_id is None:
+                return None, "id do clube/escola inválido"
+            if not self.db.get_club(club_id):
+                return None, "clube/escola não encontrado"
+            return club_id, ""
         if raw_name:
-            normalized = self._normalize_text(raw_name)
-            for club in self.db.list_clubs(active_only=False):
-                if self._normalize_text(str(club.get("name") or "")) == normalized:
-                    return int(club["id"]), ""
-            club_id = self.db.save_club(
-                name=raw_name,
-                kind="school",
-                active=1,
-                club_id=None,
-            )
+            club_id = self._id_by_name(self.db.list_clubs(active_only=False), raw_name)
+            if club_id is None:
+                club_id = self.db.save_club(name=raw_name, kind="school", active=1, club_id=None)
             return club_id, ""
         return 1, ""
 
-    def _resolve_class_id(self, club_id: int, raw_id: str, raw_name: str) -> tuple[int | None, str]:
+    def _resolve_class_id(self, club_id: int | None, raw_id: str, raw_name: str) -> tuple[int | None, str]:
+        """``(turma, erro)`` da linha, dentro do clube já resolvido; sem clube não há turma.
+
+        Pelo ID, a turma tem de existir e ser do clube; pelo nome, a turma do
+        clube que casa sem caixa nem acento, ou uma nova nesse clube.
+        """
+        if club_id is None:
+            return None, ""
         if raw_id:
-            try:
-                class_id = int(raw_id)
-            except ValueError:
+            class_id = self._reference_id(raw_id)
+            if class_id is None:
                 return None, "id da turma inválido"
             class_data = self.db.get_class(class_id)
             if not class_data:
                 return None, "turma não encontrada"
-            if int(class_data["club_id"]) != int(club_id):
+            if int(class_data["club_id"]) != club_id:
                 return None, "turma não pertence ao clube/escola informado"
             return class_id, ""
-
         if raw_name:
-            normalized = self._normalize_text(raw_name)
-            for class_data in self.db.list_classes(club_id=club_id, active_only=False):
-                if self._normalize_text(str(class_data.get("name") or "")) == normalized:
-                    return int(class_data["id"]), ""
-            class_id = self.db.create_class(club_id=club_id, name=raw_name, active=1)
+            class_id = self._id_by_name(self.db.list_classes(club_id=club_id, active_only=False), raw_name)
+            if class_id is None:
+                class_id = self.db.create_class(club_id=club_id, name=raw_name, active=1)
             return class_id, ""
         return None, ""
 
     def _resolve_learning_level_id(self, raw_id: str, raw_name: str) -> tuple[int | None, str]:
         """``(id, aviso)``: nível que não existe importa o membro sem nível e diz qual (RG2-32)."""
         if raw_id:
-            try:
-                level_id = int(raw_id)
-            except ValueError:
+            level_id = self._reference_id(raw_id)
+            if level_id is None:
                 return None, f"nível de aprendizagem “{raw_id}” ilegível; membro importado sem nível."
             if self.db.get_learning_level(level_id):
                 return level_id, ""
             return None, f"nível de aprendizagem {level_id} não existe; membro importado sem nível."
         if raw_name:
-            normalized = self._normalize_text(raw_name)
-            for level in self.db.list_learning_levels(active_only=False):
-                if self._normalize_text(str(level.get("name") or "")) == normalized:
-                    return int(level["id"]), ""
-            return None, f"nível de aprendizagem “{raw_name}” não existe; membro importado sem nível."
+            level_id = self._id_by_name(self.db.list_learning_levels(active_only=False), raw_name)
+            if level_id is None:
+                return None, f"nível de aprendizagem “{raw_name}” não existe; membro importado sem nível."
+            return level_id, ""
         return None, ""
+
+    @staticmethod
+    def _reference_id(raw_id: str) -> int | None:
+        """O ID que a planilha traz para clube, turma ou nível; ``None`` se não for um número inteiro."""
+        try:
+            return int(raw_id)
+        except ValueError:  # silencioso: ID ilegível vira None (quem chama recusa a linha ou avisa "ilegível")
+            return None
+
+    @classmethod
+    def _id_by_name(cls, records: list[dict[str, Any]], raw_name: str) -> int | None:
+        """O ID do primeiro registro cujo nome casa com ``raw_name`` sem caixa nem acento."""
+        wanted = cls._normalize_text(raw_name)
+        for record in records:
+            if cls._normalize_text(str(record.get("name") or "")) == wanted:
+                return int(record["id"])
+        return None
 
     @classmethod
     def _matches_existing_member(cls, payload: dict[str, Any], existing_members: list[dict[str, Any]]) -> bool:

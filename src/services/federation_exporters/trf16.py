@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,41 @@ def write_trf_file(file_path: str | Path, content: str) -> None:
         os.replace(temporario, destino)
     finally:
         temporario.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class _ValidationInput:
+    """O que as regras de validação do TRF16 olham."""
+
+    tournament_id: int
+    tournament: dict[str, Any]
+    settings: dict[str, Any]
+    players: list[dict[str, Any]]
+    rounds: list[dict[str, Any]]
+
+
+_REQUIRED_TOURNAMENT_FIELDS = (
+    ("location", "cidade/local"),
+    ("start_date", "data de início"),
+    ("end_date", "data de término"),
+    ("time_control", "ritmo de jogo"),
+)
+
+# Problemas de cadastro do jogador, na ordem do relatório: primeiro o que
+# falta, depois o que está preenchido fora do formato.
+_PLAYER_PROBLEMS = (
+    "FIDE ID",
+    "data de nascimento",
+    "federação",
+    "rating FIDE",
+    "FIDE ID numérico",
+    "data de nascimento válida",
+    "federação FIDE com 3 letras",
+)
+
+
+def _filled(value: Any) -> bool:
+    return bool(str(value or "").strip())
 
 
 class TRF16Exporter:
@@ -320,115 +356,161 @@ class TRF16Exporter:
         return record_250(0.0, bonus, 1, round_count, [1, upper])
 
     def validate(self, tournament_id: int) -> list[str]:
+        """Pendências do TRF16, na ordem em que o árbitro as lê.
+
+        Recusa (``AppError``) o que não tem como exportar; o resto é uma lista de
+        regras, cada uma devolvendo as suas pendências.
+        """
+        data = self._validation_input(tournament_id)
+        rules = (
+            self._friendly_warnings,
+            self._tournament_field_warnings,
+            self._federation_warnings,
+            self._fide_event_warnings,
+            self._chief_arbiter_warnings,
+            self._round_warnings,
+            self._special_result_warnings,
+            self._missing_round_date_warnings,
+            self._invalid_round_date_warnings,
+            self._tournament_date_warnings,
+            self._player_warnings,
+        )
+        return [warning for rule in rules for warning in rule(data)]
+
+    def _validation_input(self, tournament_id: int) -> _ValidationInput:
+        """Dados da validação; recusa torneio inexistente, sem jogadores, sem nome ou sem equipes."""
         tournament = self.db.get_tournament(tournament_id)
         if not tournament:
             raise AppError("Selecione um torneio válido.")
-
-        settings = self.db.get_tournament_settings(tournament_id) or {}
         players = self.db.list_players(tournament_id, active_only=False)
-        rounds = self.db.list_rounds(tournament_id)
-        warnings: list[str] = []
-        if friendly_mode.played_as_friendly(self.db, tournament_id):
-            warnings.append(friendly_mode.RATING_REFUSAL)
-
         if not players:
             raise AppError("Cadastre jogadores antes de exportar para Chess-Results/TRF16.")
         if not str(tournament.get("name") or "").strip():
             raise AppError("Informe o nome do torneio antes de exportar para Chess-Results/TRF16.")
         if tournament.get("competition_type") == "team" and not self.db.list_teams(tournament_id, active_only=False):
             raise AppError("Cadastre equipes antes de exportar um TRF16 por equipes.")
+        return _ValidationInput(
+            tournament_id=tournament_id,
+            tournament=tournament,
+            settings=self.db.get_tournament_settings(tournament_id) or {},
+            players=players,
+            rounds=self.db.list_rounds(tournament_id),
+        )
 
-        required_tournament_fields = [
-            ("location", "cidade/local"),
-            ("start_date", "data de início"),
-            ("end_date", "data de término"),
-            ("time_control", "ritmo de jogo"),
+    def _friendly_warnings(self, data: _ValidationInput) -> list[str]:
+        if friendly_mode.played_as_friendly(self.db, data.tournament_id):
+            return [friendly_mode.RATING_REFUSAL]
+        return []
+
+    @staticmethod
+    def _tournament_field_warnings(data: _ValidationInput) -> list[str]:
+        return [
+            f"Torneio sem {label}."
+            for field, label in _REQUIRED_TOURNAMENT_FIELDS
+            if not str(data.tournament.get(field) or "").strip()
         ]
-        for field, label in required_tournament_fields:
-            if not str(tournament.get(field) or "").strip():
-                warnings.append(f"Torneio sem {label}.")
-        if not str(settings.get("federation") or "").strip():
-            warnings.append("Torneio sem federação FIDE.")
-        elif not self.export_service._trf_valid_federation_code(settings.get("federation")):
-            warnings.append("Federação FIDE do torneio deve ter 3 letras.")
-        if str(settings.get("tournament_profile") or "").strip() == "fide" and not str(
-            settings.get("fide_event_id") or ""
-        ).strip():
-            warnings.append("Torneio FIDE-rated sem FIDE Event-ID.")
-        if not self.export_service._trf_chief_arbiter(tournament_id, settings):
-            warnings.append("Torneio sem árbitro-chefe.")
-        if not rounds:
+
+    def _federation_warnings(self, data: _ValidationInput) -> list[str]:
+        federation = str(data.settings.get("federation") or "").strip()
+        if not federation:
+            return ["Torneio sem federação FIDE."]
+        if not self.export_service._trf_valid_federation_code(federation):
+            return ["Federação FIDE do torneio deve ter 3 letras."]
+        return []
+
+    @staticmethod
+    def _fide_event_warnings(data: _ValidationInput) -> list[str]:
+        fide_rated = str(data.settings.get("tournament_profile") or "").strip() == "fide"
+        if fide_rated and not str(data.settings.get("fide_event_id") or "").strip():
+            return ["Torneio FIDE-rated sem FIDE Event-ID."]
+        return []
+
+    def _chief_arbiter_warnings(self, data: _ValidationInput) -> list[str]:
+        if self.export_service._trf_chief_arbiter(data.tournament_id, data.settings):
+            return []
+        return ["Torneio sem árbitro-chefe."]
+
+    def _round_warnings(self, data: _ValidationInput) -> list[str]:
+        warnings: list[str] = []
+        if not data.rounds:
             warnings.append("Torneio sem rodadas geradas; jogadores serão exportados sem resultados.")
         open_rounds = [
             str(round_data["number"])
-            for round_data in rounds
+            for round_data in data.rounds
             if str(round_data.get("status") or "") != "closed"
         ]
         if open_rounds:
             warnings.append(f"Rodadas ainda não fechadas: {', '.join(open_rounds)}.")
-        pending_rounds = self.export_service._trf_pending_result_rounds(tournament, rounds)
+        pending_rounds = self.export_service._trf_pending_result_rounds(data.tournament, data.rounds)
         if pending_rounds:
             warnings.append(f"Rodadas com resultados pendentes/incompletos: {', '.join(pending_rounds)}.")
+        return warnings
 
-        warnings.extend(self._result_status_warnings(tournament_id, tournament, rounds))
+    def _special_result_warnings(self, data: _ValidationInput) -> list[str]:
+        return self._result_status_warnings(data.tournament_id, data.tournament, data.rounds)
 
-        schedule = {
+    def _round_dates(self, tournament_id: int) -> dict[int, str]:
+        """Data de cada rodada no calendário (vazia quando não marcada)."""
+        return {
             int(item["round_number"]): str(item.get("date") or "").strip()
             for item in self.db.list_round_schedule(tournament_id)
         }
-        rounds_count = int(tournament.get("rounds_count") or 0)
-        missing_round_dates = [
-            str(round_number)
-            for round_number in range(1, rounds_count + 1)
-            if not schedule.get(round_number)
-        ]
-        if missing_round_dates:
-            warnings.append(f"Rodadas sem data no calendário: {', '.join(missing_round_dates)}.")
-        invalid_round_dates = [
-            str(round_number)
-            for round_number, date_value in schedule.items()
+
+    def _missing_round_date_warnings(self, data: _ValidationInput) -> list[str]:
+        dates = self._round_dates(data.tournament_id)
+        rounds_count = int(data.tournament.get("rounds_count") or 0)
+        missing = [str(number) for number in range(1, rounds_count + 1) if not dates.get(number)]
+        return [f"Rodadas sem data no calendário: {', '.join(missing)}."] if missing else []
+
+    def _invalid_round_date_warnings(self, data: _ValidationInput) -> list[str]:
+        invalid = [
+            str(number)
+            for number, date_value in self._round_dates(data.tournament_id).items()
             if date_value and not self.export_service._trf_date_is_valid(date_value)
         ]
-        if invalid_round_dates:
-            warnings.append(f"Rodadas com data inválida no calendário: {', '.join(invalid_round_dates)}.")
-        for field, label in [("start_date", "data de início"), ("end_date", "data de término")]:
-            date_value = str(tournament.get(field) or "").strip()
-            if date_value and not self.export_service._trf_date_is_valid(date_value):
-                warnings.append(f"Torneio com {label} inválida.")
+        return [f"Rodadas com data inválida no calendário: {', '.join(invalid)}."] if invalid else []
 
-        missing_fide = []
-        missing_birth = []
-        missing_federation = []
-        missing_rating = []
-        invalid_fide = []
-        invalid_birth = []
-        invalid_federation = []
-        for player in players:
-            name = player_pairing_name(player)
-            if not str(player.get("fide_id") or "").strip():
-                missing_fide.append(name)
-            elif not str(player.get("fide_id") or "").strip().isdigit():
-                invalid_fide.append(name)
-            if not str(player.get("birth_date") or "").strip():
-                missing_birth.append(name)
-            elif not self.export_service._trf_date_is_valid(player.get("birth_date")):
-                invalid_birth.append(name)
-            federation = effective_federation(player, settings)
-            if not federation:
-                missing_federation.append(name)
-            elif not self.export_service._trf_valid_federation_code(federation):
-                invalid_federation.append(name)
-            if fide_rating(player) <= 0:
-                missing_rating.append(name)
+    def _tournament_date_warnings(self, data: _ValidationInput) -> list[str]:
+        return [
+            f"Torneio com {label} inválida."
+            for field, label in (("start_date", "data de início"), ("end_date", "data de término"))
+            if _filled(data.tournament.get(field))
+            and not self.export_service._trf_date_is_valid(data.tournament.get(field))
+        ]
 
-        warnings.extend(self.export_service._trf_missing_field_warnings("FIDE ID", missing_fide))
-        warnings.extend(self.export_service._trf_missing_field_warnings("data de nascimento", missing_birth))
-        warnings.extend(self.export_service._trf_missing_field_warnings("federação", missing_federation))
-        warnings.extend(self.export_service._trf_missing_field_warnings("rating FIDE", missing_rating))
-        warnings.extend(self.export_service._trf_missing_field_warnings("FIDE ID numérico", invalid_fide))
-        warnings.extend(self.export_service._trf_missing_field_warnings("data de nascimento válida", invalid_birth))
-        warnings.extend(self.export_service._trf_missing_field_warnings("federação FIDE com 3 letras", invalid_federation))
-        return warnings
+    def _player_warnings(self, data: _ValidationInput) -> list[str]:
+        """Uma linha por problema (na ordem de ``_PLAYER_PROBLEMS``) com os nomes de quem o tem."""
+        problems = [
+            (player_pairing_name(player), self._player_problems(player, data.settings))
+            for player in data.players
+        ]
+        return [
+            warning
+            for problem in _PLAYER_PROBLEMS
+            for warning in self.export_service._trf_missing_field_warnings(
+                problem, [name for name, found in problems if problem in found]
+            )
+        ]
+
+    def _player_problems(self, player: dict[str, Any], settings: dict[str, Any]) -> set[str]:
+        """O que falta (ou está errado) no cadastro FIDE de um jogador.
+
+        Campo vazio é "falta"; preenchido e fora do formato é "inválido" — nunca os dois.
+        """
+        service = self.export_service
+        fide_id = str(player.get("fide_id") or "").strip()
+        birth_date = player.get("birth_date")
+        federation = effective_federation(player, settings)
+        checks = {
+            "FIDE ID": not fide_id,
+            "FIDE ID numérico": bool(fide_id) and not fide_id.isdigit(),
+            "data de nascimento": not _filled(birth_date),
+            "data de nascimento válida": _filled(birth_date) and not service._trf_date_is_valid(birth_date),
+            "federação": not federation,
+            "federação FIDE com 3 letras": bool(federation) and not service._trf_valid_federation_code(federation),
+            "rating FIDE": fide_rating(player) <= 0,
+        }
+        return {problem for problem, found in checks.items() if found}
 
     def validation_report_rows(self, tournament_id: int) -> list[list[object]]:
         tournament = self.db.get_tournament(tournament_id)

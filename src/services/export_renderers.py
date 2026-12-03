@@ -27,7 +27,7 @@ from src.services.pairing.team_tiebreaks import (
     extra_team_columns as _extra_team_columns,
     team_standing_value as _team_standing_value,
 )
-from src.services.pdf_fonts import install_pdf_fonts
+from src.services.pdf_fonts import fit_text, install_pdf_fonts
 from src.services.prizes import PRIZE_KINDS, PRIZE_POLICIES, allocate_prizes
 from src.services.trf_import import build_trf_rounds, parse_trf
 
@@ -94,11 +94,11 @@ class ReportRenderersMixin:
                     "white_name": pairing_player_name(pairing, "white"),
                     "white_rating": pairing.get("white_rating", ""),
                     "white_club": pairing.get("white_club", ""),
-                    "white_ids": self._official_ids_label(pairing, "white"),
+                    "white_ids": self._official_ids_label(pairing, "white_"),
                     "black_name": pairing_player_name(pairing, "black"),
                     "black_rating": pairing.get("black_rating", ""),
                     "black_club": pairing.get("black_club", ""),
-                    "black_ids": self._official_ids_label(pairing, "black"),
+                    "black_ids": self._official_ids_label(pairing, "black_"),
                 }
                 for pairing in self.db.get_pairings_for_round(int(round_data["id"]))
                 if not pairing.get("is_bye")
@@ -116,31 +116,20 @@ class ReportRenderersMixin:
                         "white_name": self._team_board_player_name(board, "white"),
                         "white_rating": board.get("white_player_rating", ""),
                         "white_club": board.get("white_player_club", ""),
-                        "white_ids": self._team_board_official_ids_label(board, "white"),
+                        "white_ids": self._official_ids_label(board, "white_player_"),
                         "black_name": self._team_board_player_name(board, "black"),
                         "black_rating": board.get("black_player_rating", ""),
                         "black_club": board.get("black_player_club", ""),
-                        "black_ids": self._team_board_official_ids_label(board, "black"),
+                        "black_ids": self._official_ids_label(board, "black_player_"),
                     }
                 )
         return scoresheets
 
     @staticmethod
-    def _official_ids_label(player: Mapping[str, Any], color: str) -> str:
-        values = [
-            ("FIDE", player.get(f"{color}_fide_id")),
-            ("CBX", player.get(f"{color}_cbx_id")),
-            ("LBX", player.get(f"{color}_lbx_id")),
-        ]
-        return " | ".join(f"{label}: {value}" for label, value in values if value)
-
-    @staticmethod
-    def _team_board_official_ids_label(board: Mapping[str, Any], color: str) -> str:
-        values = [
-            ("FIDE", board.get(f"{color}_player_fide_id")),
-            ("CBX", board.get(f"{color}_player_cbx_id")),
-            ("LBX", board.get(f"{color}_player_lbx_id")),
-        ]
+    def _official_ids_label(row: Mapping[str, Any], prefix: str) -> str:
+        """"FIDE: … | CBX: … | LBX: …" com os IDs presentes. ``prefix`` é o começo
+        da coluna: "white_" no pareamento, "white_player_" no tabuleiro de equipe."""
+        values = [(label, row.get(f"{prefix}{label.lower()}_id")) for label in ("FIDE", "CBX", "LBX")]
         return " | ".join(f"{label}: {value}" for label, value in values if value)
 
     @staticmethod
@@ -153,7 +142,6 @@ class ReportRenderersMixin:
         try:
             from reportlab.lib.pagesizes import A4
             from reportlab.lib.units import mm
-            from reportlab.pdfbase.pdfmetrics import stringWidth
             from reportlab.pdfgen import canvas
         except ImportError as exc:
             raise AppError("Instale reportlab para exportar PDF.") from exc
@@ -164,14 +152,6 @@ class ReportRenderersMixin:
         document = canvas.Canvas(str(path), pagesize=A4)
         document.setTitle(f"Súmulas - {tournament.get('name', '')} - Rodada {round_data.get('number', '')}")
 
-        def fitted_text(text: Any, max_width: float, font_name: str = "Helvetica", font_size: int = 9) -> str:
-            value = str(text or "")
-            if stringWidth(value, font_name, font_size) <= max_width:
-                return value
-            while value and stringWidth(f"{value}...", font_name, font_size) > max_width:
-                value = value[:-1]
-            return f"{value}..."
-
         margin = 14 * mm
         content_width = page_width - 2 * margin
         row_height = 6.2 * mm
@@ -180,7 +160,7 @@ class ReportRenderersMixin:
 
         for scoresheet in scoresheets:
             document.setFont("Helvetica-Bold", 14)
-            document.drawString(margin, page_height - 17 * mm, fitted_text(tournament.get("name", ""), content_width, "Helvetica-Bold", 14))
+            document.drawString(margin, page_height - 17 * mm, fit_text(tournament.get("name", ""), content_width, "Helvetica-Bold", 14))
             document.setFont("Helvetica", 9)
             document.drawString(margin, page_height - 23 * mm, f"Rodada: {round_data.get('number', '')}")
             document.drawRightString(page_width - margin, page_height - 23 * mm, f"Mesa: {scoresheet['board_label']}")
@@ -192,16 +172,16 @@ class ReportRenderersMixin:
                 or (f"Tolerância de atraso: {tolerancia} min" if tolerancia else "Tolerância: zero (perde a hora marcada)"),
             )
             if scoresheet.get("context"):
-                document.drawString(margin, page_height - 28 * mm, fitted_text(scoresheet["context"], content_width, font_size=9))
+                document.drawString(margin, page_height - 28 * mm, fit_text(scoresheet["context"], content_width, font_size=9))
 
             player_top = page_height - 37 * mm
             for color_label, prefix in (("Brancas", "white"), ("Pretas", "black")):
                 document.setFont("Helvetica-Bold", 10)
-                document.drawString(margin, player_top, f"{color_label}: {fitted_text(scoresheet[f'{prefix}_name'], 116 * mm, 'Helvetica-Bold', 10)}")
+                document.drawString(margin, player_top, f"{color_label}: {fit_text(scoresheet[f'{prefix}_name'], 116 * mm, 'Helvetica-Bold', 10)}")
                 document.setFont("Helvetica", 8)
                 details = f"Rating: {scoresheet[f'{prefix}_rating'] or '-'}   Clube: {scoresheet[f'{prefix}_club'] or '-'}"
-                document.drawString(margin + 18 * mm, player_top - 4 * mm, fitted_text(details, content_width - 18 * mm, font_size=8))
-                document.drawString(margin + 18 * mm, player_top - 8 * mm, fitted_text(scoresheet[f"{prefix}_ids"], content_width - 18 * mm, font_size=8))
+                document.drawString(margin + 18 * mm, player_top - 4 * mm, fit_text(details, content_width - 18 * mm, font_size=8))
+                document.drawString(margin + 18 * mm, player_top - 8 * mm, fit_text(scoresheet[f"{prefix}_ids"], content_width - 18 * mm, font_size=8))
                 player_top -= 14 * mm
 
             headers = ["N.", "Brancas", "Pretas", "N.", "Brancas", "Pretas"]
@@ -249,7 +229,6 @@ class ReportRenderersMixin:
         try:
             from reportlab.lib.pagesizes import A4
             from reportlab.lib.units import mm
-            from reportlab.pdfbase.pdfmetrics import stringWidth
             from reportlab.pdfgen import canvas
         except ImportError as exc:
             raise AppError("Instale reportlab para exportar PDF.") from exc
@@ -268,17 +247,9 @@ class ReportRenderersMixin:
         pdf_headers = [*headers[:-1], "Assinatura"]
         total_pages = max(1, math.ceil(len(rows) / rows_per_page))
 
-        def fitted_text(text: Any, max_width: float, font_name: str = "Helvetica", font_size: int = 7) -> str:
-            value = str(text or "")
-            if stringWidth(value, font_name, font_size) <= max_width:
-                return value
-            while value and stringWidth(f"{value}...", font_name, font_size) > max_width:
-                value = value[:-1]
-            return f"{value}..."
-
         for page_index in range(total_pages):
             document.setFont("Helvetica-Bold", 13)
-            document.drawString(margin, page_height - 15 * mm, fitted_text(title, content_width, "Helvetica-Bold", 13))
+            document.drawString(margin, page_height - 15 * mm, fit_text(title, content_width, "Helvetica-Bold", 13))
             document.setFont("Helvetica", 8)
             document.drawString(margin, page_height - 21 * mm, "Lista de chamada por ranking inicial")
             document.drawRightString(
@@ -311,7 +282,7 @@ class ReportRenderersMixin:
                 for column_index, value in enumerate(row[:-1]):
                     left = x_positions[column_index]
                     width = column_widths[column_index]
-                    text = fitted_text(value, width - 2 * mm)
+                    text = fit_text(value, width - 2 * mm, font_size=7)
                     if column_index in {0, 2}:
                         document.drawCentredString(left + width / 2, bottom + 2.1 * mm, text)
                     else:
@@ -336,7 +307,6 @@ class ReportRenderersMixin:
             from reportlab.lib.pagesizes import A4
             from reportlab.lib.units import mm
             from reportlab.lib.utils import ImageReader
-            from reportlab.pdfbase.pdfmetrics import stringWidth
             from reportlab.pdfgen import canvas
         except ImportError as exc:
             raise AppError("Instale reportlab e qrcode para exportar o mural em PDF.") from exc
@@ -365,20 +335,12 @@ class ReportRenderersMixin:
             ],
         )
 
-        def fitted_text(text: Any, max_width: float, font_name: str = "Helvetica", font_size: int = 9) -> str:
-            value = str(text or "")
-            if stringWidth(value, font_name, font_size) <= max_width:
-                return value
-            while value and stringWidth(f"{value}...", font_name, font_size) > max_width:
-                value = value[:-1]
-            return f"{value}..."
-
         for page_index in range(total_pages):
             document.setFont("Helvetica-Bold", 14)
             document.drawString(
                 margin,
                 page_height - 14 * mm,
-                fitted_text(tournament.get("name", ""), content_width - 42 * mm, "Helvetica-Bold", 14),
+                fit_text(tournament.get("name", ""), content_width - 42 * mm, "Helvetica-Bold", 14),
             )
             document.setFont("Helvetica-Bold", 12)
             document.drawRightString(page_width - margin, page_height - 14 * mm, f"Rodada {round_data.get('number', '')}")
@@ -418,13 +380,13 @@ class ReportRenderersMixin:
                 document.drawString(
                     x_positions[1] + 1.5 * mm,
                     middle - 1.5 * mm,
-                    fitted_text(pairing_player_name(pairing, "white"), column_widths[1] - 3 * mm, "Helvetica-Bold", 9),
+                    fit_text(pairing_player_name(pairing, "white"), column_widths[1] - 3 * mm, "Helvetica-Bold", 9),
                 )
                 black_name = "BYE" if pairing["is_bye"] else pairing_player_name(pairing, "black")
                 document.drawString(
                     x_positions[3] + 1.5 * mm,
                     middle - 1.5 * mm,
-                    fitted_text(black_name, column_widths[3] - 3 * mm, "Helvetica-Bold", 9),
+                    fit_text(black_name, column_widths[3] - 3 * mm, "Helvetica-Bold", 9),
                 )
                 document.setFont("Helvetica", 9)
                 document.drawCentredString(x_positions[2] + column_widths[2] / 2, middle - 1.5 * mm, str(pairing["white_rating"]))

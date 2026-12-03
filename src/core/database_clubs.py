@@ -13,17 +13,7 @@ from ._database_base import _DatabaseInfra
 
 class ClubMixin(_DatabaseInfra):
     def get_club(self, club_id: int = 1) -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT *
-                FROM clubs
-                WHERE id = ?
-                """
-                ,
-                (club_id,),
-            ).fetchone()
-            return dict(row) if row else None
+        return self._get_by_id("clubs", club_id)
 
     def list_clubs(self, active_only: bool = False) -> list[dict[str, Any]]:
         where = "WHERE active = 1" if active_only else ""

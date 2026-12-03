@@ -11,6 +11,12 @@ Uso:
 
 Os arquivos dados são comparados entre si e com todas as funções de
 ``--contra`` (padrão: ``src``, sem o motor Gacrux copiado da FIDE).
+
+``--sql``: o texto que é SQL deixa de ser um ``S`` só e conta pela forma —
+palavra-chave fica, nome de tabela ou coluna vira ``N``. Sem isso, todo
+método de banco "abre conexão, executa, devolve linhas" dá 1,0 com qualquer
+outro, por mais diferente que seja a consulta; com isso, só dá 1,0 a mesma
+consulta sobre outra tabela.
 """
 from __future__ import annotations
 
@@ -18,6 +24,7 @@ import argparse
 import ast
 import io
 import keyword
+import re
 import sys
 import tokenize
 from dataclasses import dataclass
@@ -35,7 +42,30 @@ class Funcao:
     tokens: tuple[str, ...]
 
 
-def normalizar(fonte: str) -> tuple[str, ...]:
+_SQL = re.compile(r"\b(SELECT|INSERT|UPDATE|DELETE)\b")
+_PALAVRA_SQL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*|\?|[^\sA-Za-z_0-9]")
+_CHAVES_SQL = frozenset(
+    "SELECT INSERT INTO VALUES UPDATE SET DELETE FROM WHERE AND OR NOT NULL IS IN AS ON "
+    "JOIN LEFT INNER OUTER GROUP BY ORDER HAVING LIMIT OFFSET DISTINCT COUNT SUM MAX MIN "
+    "CASE WHEN THEN ELSE END EXISTS UNION ALL ASC DESC COLLATE NOCASE CONFLICT DO EXCLUDED "
+    "COALESCE LIKE BETWEEN".split()
+)
+
+
+def _forma_do_sql(texto: str) -> list[str]:
+    """Palavra-chave SQL fica (em maiúscula); nome vira N; pontuação e ? ficam."""
+    saida: list[str] = []
+    for palavra in _PALAVRA_SQL.findall(texto):
+        if palavra.upper() in _CHAVES_SQL:
+            saida.append(palavra.upper())
+        elif palavra[0].isalpha() or palavra[0] == "_":
+            saida.append("N")
+        else:
+            saida.append(palavra)
+    return saida
+
+
+def normalizar(fonte: str, sql: bool = False) -> tuple[str, ...]:
     """Tokens da função sem nomes, textos e números — só a forma."""
     saida: list[str] = []
     for tok in tokenize.generate_tokens(io.StringIO(fonte).readline):
@@ -44,7 +74,10 @@ def normalizar(fonte: str) -> tuple[str, ...]:
         if tok.type == tokenize.NAME:
             saida.append(tok.string if keyword.iskeyword(tok.string) else "N")
         elif tok.type == tokenize.STRING:
-            saida.append("S")
+            if sql and _SQL.search(tok.string):
+                saida.extend(_forma_do_sql(tok.string))
+            else:
+                saida.append("S")
         elif tok.type == tokenize.NUMBER:
             saida.append("0")
         elif tok.string:
@@ -56,7 +89,7 @@ def semelhanca(a: tuple[str, ...], b: tuple[str, ...]) -> float:
     return SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
-def funcoes(arquivo: Path, min_tokens: int) -> list[Funcao]:
+def funcoes(arquivo: Path, min_tokens: int, sql: bool = False) -> list[Funcao]:
     fonte = arquivo.read_text(encoding="utf-8")
     try:
         arvore = ast.parse(fonte)
@@ -72,7 +105,7 @@ def funcoes(arquivo: Path, min_tokens: int) -> list[Funcao]:
             continue
         trecho = "\n".join(ast.unparse(c) for c in corpo)
         try:
-            tokens = normalizar(trecho)
+            tokens = normalizar(trecho, sql)
         except (tokenize.TokenError, IndentationError):
             continue
         if len(tokens) >= min_tokens:
@@ -106,14 +139,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--contra", default="src")
     parser.add_argument("--limite", type=float, default=0.8)
     parser.add_argument("--min-tokens", type=int, default=40)
+    parser.add_argument("--sql", action="store_true", help="o SQL dentro do texto conta pela forma")
     args = parser.parse_args(argv)
 
-    alvos = [f for arq in args.arquivos for f in funcoes(Path(arq), args.min_tokens)]
+    alvos = [f for arq in args.arquivos for f in funcoes(Path(arq), args.min_tokens, args.sql)]
     universo = [
         f
         for arq in sorted((RAIZ / args.contra).rglob("*.py"))
         if not arq.relative_to(RAIZ).as_posix().startswith(FORA)
-        for f in funcoes(arq, args.min_tokens)
+        for f in funcoes(arq, args.min_tokens, args.sql)
     ]
     achados = pares(alvos, universo, args.limite)
     for nota, a, b in achados:

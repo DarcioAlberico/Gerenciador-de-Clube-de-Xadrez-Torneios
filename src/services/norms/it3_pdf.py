@@ -12,7 +12,7 @@ from typing import Any, Sequence
 
 from src.services.constants import AppError
 from src.services.norms.it3 import DISCLAIMER, IT3Certificate, IT3Game
-from src.services.pdf_fonts import install_pdf_fonts
+from src.services.pdf_fonts import fit_text, install_pdf_fonts
 
 _COLUMNS: tuple[tuple[str, float, str], ...] = (
     ("Rd", 12.0, "center"),
@@ -24,18 +24,6 @@ _COLUMNS: tuple[tuple[str, float, str], ...] = (
     ("Col", 14.0, "center"),
     ("Res", 18.0, "center"),
 )
-
-
-def _fitted(text: object, max_width: float, font: str, size: float) -> str:
-    """Encurta com reticências o que não couber na coluna."""
-    from reportlab.pdfbase.pdfmetrics import stringWidth
-
-    value = str(text or "")
-    if stringWidth(value, font, size) <= max_width:
-        return value
-    while value and stringWidth(f"{value}...", font, size) > max_width:
-        value = value[:-1]
-    return f"{value}..."
 
 
 def _game_cells(game: IT3Game) -> tuple[str, ...]:
@@ -140,7 +128,7 @@ def _draw_fields(sheet: _Sheet, title: str, fields: Sequence[tuple[str, str]], m
             sheet.document.drawString(
                 x,
                 sheet.y - 4.2 * mm,
-                _fitted(value or "-", column_width - 4 * mm, "Helvetica-Bold", 9.5),
+                fit_text(value or "-", column_width - 4 * mm, "Helvetica-Bold", 9.5),
             )
         sheet.y -= 8.5 * mm
     sheet.y -= 1.5 * mm
@@ -167,7 +155,7 @@ def _draw_games(sheet: _Sheet, games: Sequence[IT3Game], mm: float) -> None:
     def _cell(index: int, value: str, align: str, size: float, font: str) -> None:
         left, right = positions[index], positions[index + 1]
         baseline = sheet.y - row_height + 1.8 * mm
-        text = _fitted(value, right - left - 2 * mm, font, size)
+        text = fit_text(value, right - left - 2 * mm, font, size)
         if align == "center":
             document.drawCentredString((left + right) / 2, baseline, text)
         else:

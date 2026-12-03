@@ -57,6 +57,37 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Resultados com marcador próprio no PGN. Qualquer outro código de mesa (sem
+# resultado, decisão do árbitro, W.O.) sai como `*`, o "desconhecido" do padrão.
+PGN_RESULTS = frozenset({"1-0", "0-1", "1/2-1/2"})
+
+
+def _pgn_tag(name: str, value: object) -> str:
+    """Tag PGN com o valor escapado (PGN 8.1: `\\` e `"` levam barra antes)."""
+    text = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    return f'[{name} "{text}"]'
+
+
+def _pgn_date(value: object) -> str:
+    """Data no formato PGN `AAAA.MM.DD`; `????.??.??` quando não há data legível."""
+    lido = parse_date(value)
+    return lido.valor.strftime("%Y.%m.%d") if isinstance(lido, Data) else "????.??.??"
+
+
+def _pgn_game(tournament: Mapping[str, Any], round_number: int, pairing: Mapping[str, Any]) -> str:
+    """Uma partida: as sete tags obrigatórias (Seven Tag Roster) e o marcador de fim."""
+    result = pairing["result"] if pairing["result"] in PGN_RESULTS else "*"
+    tags = (
+        ("Event", tournament["name"]),
+        ("Site", tournament["location"] or "?"),
+        ("Date", _pgn_date(tournament["start_date"])),
+        ("Round", round_number),
+        ("White", pairing["white_name"]),
+        ("Black", pairing["black_name"]),
+        ("Result", result),
+    )
+    return "\n".join(_pgn_tag(name, value) for name, value in tags) + f"\n\n{result}\n\n"
+
 
 class FederationReportsMixin:
     def rating_fee_summary(self, tournament_id: int) -> dict[str, Any]:
@@ -477,35 +508,15 @@ class FederationReportsMixin:
         tournament = self.db.get_tournament(tournament_id)
         if not tournament:
             raise AppError("Selecione um torneio válido.")
-            
-        path = Path(file_path)
-        with path.open("w", encoding="utf-8") as f:
-            for round_data in sorted(self.db.list_rounds(tournament_id), key=lambda r: r["number"]):
-                pairings = self.db.get_pairings_for_round(round_data["id"])
-                for p in pairings:
-                    if p["is_bye"]:
-                        continue
-                    
-                    white_name = p.get("white_name") or "Unknown"
-                    black_name = p.get("black_name") or "Unknown"
-                    result = p.get("result") or "*"
-                    if result == "1-0":
-                        res_str = "1-0"
-                    elif result == "0-1":
-                        res_str = "0-1"
-                    elif result == "1/2-1/2":
-                        res_str = "1/2-1/2"
-                    else:
-                        res_str = "*"
-                        
-                    f.write(f'[Event "{tournament["name"]}"]\n')
-                    f.write(f'[Site "{tournament.get("location") or ""}"]\n')
-                    f.write(f'[Date "{tournament.get("start_date") or ""}"]\n')
-                    f.write(f'[Round "{round_data["number"]}"]\n')
-                    f.write(f'[White "{white_name}"]\n')
-                    f.write(f'[Black "{black_name}"]\n')
-                    f.write(f'[Result "{res_str}"]\n')
-                    f.write(f'\n{res_str}\n\n')
+        # O banco lista as rodadas da última para a primeira; o PGN segue a ordem
+        # do torneio. As mesas já vêm por número; o bye não é partida.
+        games = [
+            _pgn_game(tournament, round_data["number"], pairing)
+            for round_data in sorted(self.db.list_rounds(tournament_id), key=lambda r: r["number"])
+            for pairing in self.db.get_pairings_for_round(round_data["id"])
+            if not pairing["is_bye"]
+        ]
+        Path(file_path).write_text("".join(games), encoding="utf-8")
 
     def export_trf(self, tournament_id: int, file_path: str | Path) -> list[str]:
         return self.export_chess_results_trf(tournament_id, file_path)

@@ -12,6 +12,66 @@ from typing import Any
 from ._database_base import _DatabaseInfra
 
 
+def _where(*filters: tuple[object, str, list[Any]]) -> tuple[str, list[Any]]:
+    """Cláusula WHERE e parâmetros dos filtros ligados, unidos por AND.
+
+    Cada filtro é ``(ligado, condição SQL, parâmetros)``; filtro desligado
+    (valor vazio, zero, ``None`` ou ``False``) fica de fora.
+    """
+    conditions = [condition for enabled, condition, _ in filters if enabled]
+    params = [value for enabled, _, values in filters if enabled for value in values]
+    return (f"WHERE {' AND '.join(conditions)}" if conditions else ""), params
+
+
+# Colunas de texto em que a busca livre da biblioteca de exercícios procura.
+_EXERCISE_SEARCH_COLUMNS = ("title", "theme", "source", "fen", "pgn", "solution", "objective", "tags", "notes")
+_EXERCISE_SEARCH = "(" + " OR ".join(f"e.{column} LIKE ?" for column in _EXERCISE_SEARCH_COLUMNS) + ")"
+
+# A linha de exercício que as telas leem: a ficha e a listagem mostram as mesmas colunas.
+_EXERCISE_SELECT = """
+    SELECT
+        e.*,
+        c.name AS club_name,
+        ll.name AS learning_level_name,
+        (
+            SELECT COUNT(*)
+            FROM training_list_exercises tle
+            WHERE tle.exercise_id = e.id
+        ) AS list_usage_count,
+        (
+            SELECT COUNT(*)
+            FROM exercise_attempts ea
+            WHERE ea.exercise_id = e.id
+        ) AS attempt_count
+    FROM exercise_library e
+    LEFT JOIN clubs c ON c.id = e.club_id
+    LEFT JOIN learning_levels ll ON ll.id = e.learning_level_id
+"""
+
+
+# A linha de lista de treino que as telas leem: a ficha e a listagem mostram as mesmas colunas.
+_TRAINING_LIST_SELECT = """
+    SELECT
+        tl.*,
+        c.name AS club_name,
+        cl.name AS class_name,
+        ll.name AS learning_level_name,
+        (
+            SELECT COUNT(*)
+            FROM training_list_exercises tle
+            WHERE tle.list_id = tl.id
+        ) AS exercise_count,
+        (
+            SELECT COUNT(*)
+            FROM exercise_attempts ea
+            WHERE ea.list_id = tl.id
+        ) AS attempt_count
+    FROM training_lists tl
+    LEFT JOIN clubs c ON c.id = tl.club_id
+    LEFT JOIN classes cl ON cl.id = tl.class_id
+    LEFT JOIN learning_levels ll ON ll.id = tl.learning_level_id
+"""
+
 class EducationMixin(_DatabaseInfra):
     def create_class(
         self,
@@ -275,29 +335,7 @@ class EducationMixin(_DatabaseInfra):
 
     def get_exercise(self, exercise_id: int) -> dict[str, Any] | None:
         with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT
-                    e.*,
-                    c.name AS club_name,
-                    ll.name AS learning_level_name,
-                    (
-                        SELECT COUNT(*)
-                        FROM training_list_exercises tle
-                        WHERE tle.exercise_id = e.id
-                    ) AS list_usage_count,
-                    (
-                        SELECT COUNT(*)
-                        FROM exercise_attempts ea
-                        WHERE ea.exercise_id = e.id
-                    ) AS attempt_count
-                FROM exercise_library e
-                LEFT JOIN clubs c ON c.id = e.club_id
-                LEFT JOIN learning_levels ll ON ll.id = e.learning_level_id
-                WHERE e.id = ?
-                """,
-                (exercise_id,),
-            ).fetchone()
+            row = connection.execute(f"{_EXERCISE_SELECT} WHERE e.id = ?", (exercise_id,)).fetchone()
             return dict(row) if row else None
 
     def list_exercises(
@@ -309,54 +347,18 @@ class EducationMixin(_DatabaseInfra):
         difficulty: str = "",
         active_only: bool = False,
     ) -> list[dict[str, Any]]:
-        conditions = []
-        params: list[Any] = []
-        if search:
-            conditions.append(
-                """
-                (
-                    e.title LIKE ? OR e.theme LIKE ? OR e.source LIKE ? OR
-                    e.fen LIKE ? OR e.pgn LIKE ? OR e.solution LIKE ? OR
-                    e.objective LIKE ? OR e.tags LIKE ? OR e.notes LIKE ?
-                )
-                """
-            )
-            params.extend([f"%{search.strip()}%"] * 9)
-        if club_id:
-            conditions.append("e.club_id = ?")
-            params.append(club_id)
-        if learning_level_id:
-            conditions.append("e.learning_level_id = ?")
-            params.append(learning_level_id)
-        if theme:
-            conditions.append("e.theme = ?")
-            params.append(theme.strip())
-        if difficulty:
-            conditions.append("e.difficulty = ?")
-            params.append(difficulty.strip())
-        if active_only:
-            conditions.append("e.active = 1")
-        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        where, params = _where(
+            (search, _EXERCISE_SEARCH, [f"%{search.strip()}%"] * len(_EXERCISE_SEARCH_COLUMNS)),
+            (club_id, "e.club_id = ?", [club_id]),
+            (learning_level_id, "e.learning_level_id = ?", [learning_level_id]),
+            (theme, "e.theme = ?", [theme.strip()]),
+            (difficulty, "e.difficulty = ?", [difficulty.strip()]),
+            (active_only, "e.active = 1", []),
+        )
         with self.connect() as connection:
             rows = connection.execute(
                 f"""
-                SELECT
-                    e.*,
-                    c.name AS club_name,
-                    ll.name AS learning_level_name,
-                    (
-                        SELECT COUNT(*)
-                        FROM training_list_exercises tle
-                        WHERE tle.exercise_id = e.id
-                    ) AS list_usage_count,
-                    (
-                        SELECT COUNT(*)
-                        FROM exercise_attempts ea
-                        WHERE ea.exercise_id = e.id
-                    ) AS attempt_count
-                FROM exercise_library e
-                LEFT JOIN clubs c ON c.id = e.club_id
-                LEFT JOIN learning_levels ll ON ll.id = e.learning_level_id
+                {_EXERCISE_SELECT}
                 {where}
                 ORDER BY e.active DESC, e.theme COLLATE NOCASE ASC, e.title COLLATE NOCASE ASC, e.id DESC
                 """,
@@ -365,15 +367,7 @@ class EducationMixin(_DatabaseInfra):
             return self.rows_to_dicts(rows)
 
     def set_exercise_active(self, exercise_id: int, active: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                UPDATE exercise_library
-                SET active = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (int(active), self.now(), exercise_id),
-            )
+        self._set_active("exercise_library", exercise_id, active)
 
     def create_training_list(self, **data: Any) -> int:
         now = self.now()
@@ -426,31 +420,7 @@ class EducationMixin(_DatabaseInfra):
 
     def get_training_list(self, list_id: int) -> dict[str, Any] | None:
         with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT
-                    tl.*,
-                    c.name AS club_name,
-                    cl.name AS class_name,
-                    ll.name AS learning_level_name,
-                    (
-                        SELECT COUNT(*)
-                        FROM training_list_exercises tle
-                        WHERE tle.list_id = tl.id
-                    ) AS exercise_count,
-                    (
-                        SELECT COUNT(*)
-                        FROM exercise_attempts ea
-                        WHERE ea.list_id = tl.id
-                    ) AS attempt_count
-                FROM training_lists tl
-                LEFT JOIN clubs c ON c.id = tl.club_id
-                LEFT JOIN classes cl ON cl.id = tl.class_id
-                LEFT JOIN learning_levels ll ON ll.id = tl.learning_level_id
-                WHERE tl.id = ?
-                """,
-                (list_id,),
-            ).fetchone()
+            row = connection.execute(f"{_TRAINING_LIST_SELECT} WHERE tl.id = ?", (list_id,)).fetchone()
             return dict(row) if row else None
 
     def list_training_lists(
@@ -461,45 +431,18 @@ class EducationMixin(_DatabaseInfra):
         status: str = "",
         include_archived: bool = True,
     ) -> list[dict[str, Any]]:
-        conditions = []
-        params: list[Any] = []
-        if club_id:
-            conditions.append("tl.club_id = ?")
-            params.append(club_id)
-        if class_id:
-            conditions.append("(tl.class_id IS NULL OR tl.class_id = ?)")
-            params.append(class_id)
-        if learning_level_id:
-            conditions.append("tl.learning_level_id = ?")
-            params.append(learning_level_id)
-        if status:
-            conditions.append("tl.status = ?")
-            params.append(status.strip())
-        if not include_archived:
-            conditions.append("tl.status <> 'archived'")
-        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        where, params = _where(
+            (club_id, "tl.club_id = ?", [club_id]),
+            # Lista sem turma serve a qualquer turma da escola.
+            (class_id, "(tl.class_id IS NULL OR tl.class_id = ?)", [class_id]),
+            (learning_level_id, "tl.learning_level_id = ?", [learning_level_id]),
+            (status, "tl.status = ?", [status.strip()]),
+            (not include_archived, "tl.status <> 'archived'", []),
+        )
         with self.connect() as connection:
             rows = connection.execute(
                 f"""
-                SELECT
-                    tl.*,
-                    c.name AS club_name,
-                    cl.name AS class_name,
-                    ll.name AS learning_level_name,
-                    (
-                        SELECT COUNT(*)
-                        FROM training_list_exercises tle
-                        WHERE tle.list_id = tl.id
-                    ) AS exercise_count,
-                    (
-                        SELECT COUNT(*)
-                        FROM exercise_attempts ea
-                        WHERE ea.list_id = tl.id
-                    ) AS attempt_count
-                FROM training_lists tl
-                LEFT JOIN clubs c ON c.id = tl.club_id
-                LEFT JOIN classes cl ON cl.id = tl.class_id
-                LEFT JOIN learning_levels ll ON ll.id = tl.learning_level_id
+                {_TRAINING_LIST_SELECT}
                 {where}
                 ORDER BY
                     CASE tl.status
