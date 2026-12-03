@@ -70,6 +70,167 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# --------------------------------------------------------------------------- #
+# Configurações do torneio: as regras de cada campo. Campo que segue a mesma
+# regra de outros mora numa tabela; o que tem regra própria tem função própria.
+# --------------------------------------------------------------------------- #
+
+# Texto livre: gravado como veio.
+SETTINGS_TEXT_FIELDS = (
+    "fide_event_id",
+    "organizer",
+    "website",
+    "contact_email",
+    "director",
+    "chief_arbiter",
+    "arbiters",
+    "federation",
+    "state",
+    "categories",
+    "comments",
+    "prizes",
+)
+
+# Escolha dentre opções fixas: campo -> (padrão, opções, mensagem da recusa).
+# Vazio (ou só espaços) volta ao padrão. `pairing_system` fica fora porque o
+# padrão dele é lido do ambiente na hora; `pairing_method`, porque só entra
+# quando o pedido o traz.
+SETTINGS_CHOICE_FIELDS: dict[str, tuple[str, Any, str]] = {
+    "initial_order": ("rating", INITIAL_ORDER_OPTIONS, "Ordem inicial inválida."),
+    "tournament_type": ("real", TOURNAMENT_TYPES, "Tipo de torneio inválido."),
+    "tournament_profile": ("free", TOURNAMENT_PROFILES, "Perfil do torneio inválido."),
+    "team_pairing_method": ("swiss", TEAM_PAIRING_METHODS, "Método de emparceiramento por equipes inválido."),
+    "team_standing_primary": ("match_points", TEAM_STANDING_CRITERIA, "Critério principal por equipes inválido."),
+    "team_standing_secondary": ("game_points", TEAM_STANDING_CRITERIA, "Critério secundário por equipes inválido."),
+    "prize_tie_split": ("equal", PRIZE_TIE_SPLITS, "Forma de rateio entre empatados inválida."),
+    "prize_policy": ("best_only", PRIZE_POLICIES, "Política de premiação inválida."),
+}
+
+# Pontos do match por equipes: campo -> (padrão, mensagem da recusa).
+TEAM_MATCH_POINT_FIELDS: dict[str, tuple[float, str]] = {
+    "team_match_win_points": (2.0, "Pontos por vitória da equipe inválidos."),
+    "team_match_draw_points": (1.0, "Pontos por empate da equipe inválidos."),
+    "team_match_loss_points": (0.0, "Pontos por derrota da equipe inválidos."),
+}
+
+# Taxas de rating: campo -> entidade, como aparece na mensagem.
+RATING_FEE_FIELDS = {"rating_fee_fide": "FIDE", "rating_fee_cbx": "CBX", "rating_fee_lbx": "LBX"}
+
+
+def _choice_setting(raw: object, default: str, options: Any, message: str) -> str:
+    """Valor aparado dentre ``options``; vazio vira ``default``; fora delas, recusa."""
+    value = str(raw).strip() or default
+    if value not in options:
+        raise AppError(message)
+    return value
+
+
+def _int_setting(data: Mapping[str, Any], field: str, default: int, message: str) -> int:
+    """Inteiro do campo; vazio é ``default``; ilegível, recusa com ``message``."""
+    try:
+        return int(data.get(field) or default)
+    except (TypeError, ValueError) as exc:
+        raise AppError(message) from exc
+
+
+def _bounded_int_setting(
+    data: Mapping[str, Any], field: str, default: int, message: str, *, minimum: int, below_minimum: str
+) -> int:
+    """Como ``_int_setting``, e abaixo de ``minimum`` é recusa com ``below_minimum``."""
+    value = _int_setting(data, field, default, message)
+    if value < minimum:
+        raise AppError(below_minimum)
+    return value
+
+
+def _initial_color_setting(data: Mapping[str, Any]) -> str:
+    """``"W"``, ``"B"`` ou ``""`` (sem cor no pedido: fica a sorteada na criação, RGS-14)."""
+    color = str(data.get("initial_color") or "").strip().upper()
+    if color not in ("", "W", "B"):
+        raise AppError("Cor inicial inválida: use brancas ou pretas.")
+    return color
+
+
+def _acceleration_setting(raw: object) -> str:
+    """Método de aceleração; o personalizado precisa de parâmetros que acelerem de fato."""
+    method = str(raw).strip() or "none"
+    head = method.partition(":")[0]
+    if head not in ACCELERATION_METHODS:
+        raise AppError("Método de aceleração inválido.")
+    if head == "custom" and not _custom_acceleration_accelerates(acceleration_spec(method)):
+        raise AppError("Método de aceleração inválido.")
+    return method
+
+
+def _custom_acceleration_accelerates(spec: Mapping[str, Any]) -> bool:
+    """Ao menos uma rodada, bônus positivo e fração do grupo de cima maior que zero.
+
+    ``acceleration_spec`` sempre preenche os três números e já limita a fração
+    a [0, 1]; por isso basta conferir o lado de baixo.
+    """
+    return spec["round_count"] >= 1 and spec["bonus"] > 0.0 and spec["upper_fraction"] > 0.0
+
+
+def _team_settings(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Tabuleiros, escalação e pontos do match do torneio por equipes."""
+    return {
+        "team_boards_count": _bounded_int_setting(
+            data,
+            "team_boards_count",
+            4,
+            "Quantidade de tabuleiros por equipe inválida.",
+            minimum=1,
+            below_minimum="Use pelo menos um tabuleiro por equipe.",
+        ),
+        "team_rating_tolerance": _bounded_int_setting(
+            data,
+            "team_rating_tolerance",
+            0,
+            "Tolerância de rating por equipe inválida.",
+            minimum=0,
+            below_minimum="Tolerância de rating por equipe não pode ser negativa.",
+        ),
+        # Limite negativo não é recusa: vira "sem substituição".
+        "team_max_substitutions": max(
+            0, _int_setting(data, "team_max_substitutions", 0, "Limite de substituições por equipe inválido.")
+        ),
+        **{
+            field: points_field(data.get(field), message, None, vazio=default)
+            for field, (default, message) in TEAM_MATCH_POINT_FIELDS.items()
+        },
+        # Ausente = ordem fixa; presente vale o que diz (vazio/0 desliga).
+        "team_fixed_board_order": int(bool(data.get("team_fixed_board_order", True))),
+        "team_board_order_policy": str(data.get("team_board_order_policy", "fixed")).strip() or "fixed",
+        "team_reserve_policy": str(data.get("team_reserve_policy", "same_team")).strip() or "same_team",
+    }
+
+
+def _rating_fees(data: Mapping[str, Any]) -> dict[str, float]:
+    """Taxas de rating FIDE/CBX/LBX em dinheiro, nenhuma negativa."""
+    fees: dict[str, float] = {}
+    for field, label in RATING_FEE_FIELDS.items():
+        value = money_field(data.get(field), f"Taxa de rating {label} inválida.")
+        if value < 0:
+            raise AppError(f"Taxa de rating {label} não pode ser negativa.")
+        fees[field] = value
+    return fees
+
+
+def _rating_speed_setting(data: Mapping[str, Any]) -> str:
+    """Ritmo declarado para o rating; vazio deixa o ritmo ser lido do controle de tempo."""
+    speed = str(data.get("rating_speed", "")).strip().lower()
+    if speed not in SPEED_CHOICES:
+        raise AppError("Ritmo para rating inválido.")
+    return speed
+
+
+def _prize_tax_percent(data: Mapping[str, Any]) -> float:
+    """Percentual de imposto sobre a premiação, de 0 a 100."""
+    percent = decimal_field(data.get("prize_tax_percent"), "Imposto de premiação inválido.", vazio=0.0)
+    if not 0.0 <= percent <= 100.0:
+        raise AppError("Imposto de premiação deve estar entre 0 e 100%.")
+    return percent
+
 
 @dataclass(frozen=True)
 class _PerfilPreparado:
@@ -922,195 +1083,76 @@ class TournamentService:
     def _validated_settings(
         self, data: dict[str, Any], *, untouched_dates: frozenset[str] = frozenset()
     ) -> dict[str, Any]:
-        initial_order = str(data.get("initial_order", "rating")).strip() or "rating"
-        if initial_order not in INITIAL_ORDER_OPTIONS:
-            raise AppError("Ordem inicial inválida.")
+        """Ajustes do torneio validados e normalizados, prontos para gravar.
 
-        tournament_type = str(data.get("tournament_type", "real")).strip() or "real"
-        if tournament_type not in TOURNAMENT_TYPES:
-            raise AppError("Tipo de torneio inválido.")
-
-        tournament_profile = str(data.get("tournament_profile", "free")).strip() or "free"
-        if tournament_profile not in TOURNAMENT_PROFILES:
-            raise AppError("Perfil do torneio inválido.")
-
-        pairing_system = str(data.get("pairing_system", default_pairing_system())).strip() or default_pairing_system()
-        if pairing_system not in PAIRING_SYSTEMS:
-            raise AppError("Sistema de emparceiramento normativo inválido.")
-
-        initial_color = str(data.get("initial_color") or "").strip().upper()
-        if initial_color not in ("", "W", "B"):
-            raise AppError("Cor inicial inválida: use brancas ou pretas.")
-
-        pairing_method = None
-        if "pairing_method" in data:
-            pairing_method = str(data.get("pairing_method") or "swiss").strip() or "swiss"
-            if pairing_method not in PAIRING_METHODS:
-                raise AppError("Método de pareamento inválido.")
-
-        acceleration_method = str(data.get("acceleration_method", "none")).strip() or "none"
-        acceleration_head = acceleration_method.partition(":")[0]
-        if acceleration_head not in ACCELERATION_METHODS:
-            raise AppError("Método de aceleração inválido.")
-        if acceleration_head == "custom":
-            spec = acceleration_spec(acceleration_method)
-            if (
-                spec.get("scheme") != "custom"
-                or int(spec.get("round_count") or 0) < 1
-                or float(spec.get("bonus") or 0.0) <= 0.0
-                or not 0.0 < float(spec.get("upper_fraction") or 0.0) <= 1.0
-            ):
-                raise AppError("Método de aceleração inválido.")
-
-        late_entry_points = points_field(
-            data.get("late_entry_points"), "Pontos por adesão tardia inválidos.", BYE_POINTS, vazio=0.0
-        )
-        try:
-            team_boards_count = int(data.get("team_boards_count") or 4)
-        except ValueError as exc:
-            raise AppError("Quantidade de tabuleiros por equipe inválida.") from exc
-        if team_boards_count < 1:
-            raise AppError("Use pelo menos um tabuleiro por equipe.")
-
-        try:
-            team_rating_tolerance = int(data.get("team_rating_tolerance") or 0)
-        except ValueError as exc:
-            raise AppError("Tolerância de rating por equipe inválida.") from exc
-        if team_rating_tolerance < 0:
-            raise AppError("Tolerância de rating por equipe não pode ser negativa.")
-
-        try:
-            team_max_substitutions = int(data.get("team_max_substitutions") or 0)
-        except ValueError as exc:
-            raise AppError("Limite de substituições por equipe inválido.") from exc
-        if team_max_substitutions < 0:
-            team_max_substitutions = 0
-
-        team_point_fields = {
-            "team_match_win_points": "Pontos por vitória da equipe inválidos.",
-            "team_match_draw_points": "Pontos por empate da equipe inválidos.",
-            "team_match_loss_points": "Pontos por derrota da equipe inválidos.",
+        A primeira recusa vira ``AppError`` com a mensagem do campo. As regras de
+        cada campo moram nas tabelas e funções do topo do módulo; aqui só se
+        junta o resultado.
+        """
+        choices = {
+            field: _choice_setting(data.get(field, default), default, options, message)
+            for field, (default, options, message) in SETTINGS_CHOICE_FIELDS.items()
         }
-        team_point_defaults = {
-            "team_match_win_points": "2",
-            "team_match_draw_points": "1",
-            "team_match_loss_points": "0",
-        }
-        team_points: dict[str, float] = {}
-        for field, message in team_point_fields.items():
-            team_points[field] = points_field(
-                data.get(field), message, None, vazio=float(team_point_defaults[field])
-            )
-
-        rating_fees: dict[str, float] = {}
-        for field, label in (
-            ("rating_fee_fide", "FIDE"),
-            ("rating_fee_cbx", "CBX"),
-            ("rating_fee_lbx", "LBX"),
-        ):
-            value = money_field(data.get(field), f"Taxa de rating {label} inválida.")
-            if value < 0:
-                raise AppError(f"Taxa de rating {label} não pode ser negativa.")
-            rating_fees[field] = value
-
-        team_pairing_method = str(data.get("team_pairing_method", "swiss")).strip() or "swiss"
-        if team_pairing_method not in TEAM_PAIRING_METHODS:
-            raise AppError("Método de emparceiramento por equipes inválido.")
-        team_standing_primary = str(data.get("team_standing_primary", "match_points")).strip() or "match_points"
-        team_standing_secondary = str(data.get("team_standing_secondary", "game_points")).strip() or "game_points"
-        if team_standing_primary not in TEAM_STANDING_CRITERIA:
-            raise AppError("Critério principal por equipes inválido.")
-        if team_standing_secondary not in TEAM_STANDING_CRITERIA:
-            raise AppError("Critério secundário por equipes inválido.")
-        if team_standing_primary == team_standing_secondary:
+        if choices["team_standing_primary"] == choices["team_standing_secondary"]:
             raise AppError("Use critérios diferentes para classificação por equipes.")
-
-        tiebreak_sequence = serialize_tiebreak_sequence(
-            parse_player_tiebreak_sequence(data.get("tiebreak_sequence"))
-        )
-        team_tiebreak_sequence = serialize_tiebreak_sequence(
-            parse_team_tiebreak_sequence(data.get("team_tiebreak_sequence"))
-        )
-
-        rating_speed = str(data.get("rating_speed", "")).strip().lower()
-        if rating_speed not in SPEED_CHOICES:
-            raise AppError("Ritmo para rating inválido.")
-        rating_regulation = serialize_regulation_overrides(data.get("rating_regulation"))
-
-        prize_tie_split = str(data.get("prize_tie_split", "equal")).strip() or "equal"
-        if prize_tie_split not in PRIZE_TIE_SPLITS:
-            raise AppError("Forma de rateio entre empatados inválida.")
-        try:
-            late_tolerance_minutes = int(data.get("late_tolerance_minutes") or 0)
-        except (TypeError, ValueError) as exc:
-            raise AppError("Tolerância de atraso inválida.") from exc
-        if late_tolerance_minutes < 0:
-            raise AppError("Tolerância de atraso não pode ser negativa.")
-
-        prize_policy = str(data.get("prize_policy", "best_only")).strip() or "best_only"
-        if prize_policy not in PRIZE_POLICIES:
-            raise AppError("Política de premiação inválida.")
-        prize_tax_percent = decimal_field(data.get("prize_tax_percent"), "Imposto de premiação inválido.", vazio=0.0)
-        if not 0.0 <= prize_tax_percent <= 100.0:
-            raise AppError("Imposto de premiação deve estar entre 0 e 100%.")
-
+        pairing_system = default_pairing_system()
         payload = {
-            "fide_event_id": str(data.get("fide_event_id", "")),
-            "organizer": str(data.get("organizer", "")),
-            "website": str(data.get("website", "")),
-            "contact_email": str(data.get("contact_email", "")),
-            "director": str(data.get("director", "")),
-            "chief_arbiter": str(data.get("chief_arbiter", "")),
-            "arbiters": str(data.get("arbiters", "")),
-            "federation": str(data.get("federation", "")),
-            "state": str(data.get("state", "")),
-            "categories": str(data.get("categories", "")),
+            **{field: str(data.get(field, "")) for field in SETTINGS_TEXT_FIELDS},
+            **choices,
+            "pairing_system": _choice_setting(
+                data.get("pairing_system", pairing_system),
+                pairing_system,
+                PAIRING_SYSTEMS,
+                "Sistema de emparceiramento normativo inválido.",
+            ),
+            "acceleration_method": _acceleration_setting(data.get("acceleration_method", "none")),
+            "late_entry_points": points_field(
+                data.get("late_entry_points"), "Pontos por adesão tardia inválidos.", BYE_POINTS, vazio=0.0
+            ),
+            **_team_settings(data),
+            **_rating_fees(data),
+            "tiebreak_sequence": serialize_tiebreak_sequence(
+                parse_player_tiebreak_sequence(data.get("tiebreak_sequence"))
+            ),
+            "team_tiebreak_sequence": serialize_tiebreak_sequence(
+                parse_team_tiebreak_sequence(data.get("team_tiebreak_sequence"))
+            ),
+            "rating_speed": _rating_speed_setting(data),
+            "rating_regulation": serialize_regulation_overrides(data.get("rating_regulation")),
+            "late_tolerance_minutes": _bounded_int_setting(
+                data,
+                "late_tolerance_minutes",
+                0,
+                "Tolerância de atraso inválida.",
+                minimum=0,
+                below_minimum="Tolerância de atraso não pode ser negativa.",
+            ),
+            "prize_tax_percent": _prize_tax_percent(data),
             "cutoff_date": self._settings_date(data, "cutoff_date", untouched_dates),
-            "comments": str(data.get("comments", "")),
-            "prizes": str(data.get("prizes", "")),
-            "initial_order": initial_order,
-            "tournament_type": tournament_type,
-            "tournament_profile": tournament_profile,
-            "pairing_system": pairing_system,
-            "acceleration_method": acceleration_method,
-            "late_entry_points": late_entry_points,
-            "team_boards_count": team_boards_count,
-            "team_match_win_points": team_points["team_match_win_points"],
-            "team_match_draw_points": team_points["team_match_draw_points"],
-            "team_match_loss_points": team_points["team_match_loss_points"],
-            "team_pairing_method": team_pairing_method,
-            "team_standing_primary": team_standing_primary,
-            "team_standing_secondary": team_standing_secondary,
-            "tiebreak_sequence": tiebreak_sequence,
-            "team_tiebreak_sequence": team_tiebreak_sequence,
-            "prize_policy": prize_policy,
-            "prize_tax_percent": prize_tax_percent,
-            "team_fixed_board_order": 1 if data.get("team_fixed_board_order", 1) else 0,
-            "team_board_order_policy": str(data.get("team_board_order_policy", "fixed")).strip() or "fixed",
-            "team_reserve_policy": str(data.get("team_reserve_policy", "same_team")).strip() or "same_team",
             "team_lineup_deadline": self._settings_date(data, "team_lineup_deadline", untouched_dates),
-            "team_rating_tolerance": team_rating_tolerance,
-            "team_max_substitutions": team_max_substitutions,
-            "rating_speed": rating_speed,
-            "rating_regulation": rating_regulation,
-            "prize_tie_split": prize_tie_split,
-            "late_tolerance_minutes": late_tolerance_minutes,
-            **rating_fees,
+            **{flag: int(bool(data.get(flag))) for flag in TOURNAMENT_FLAG_FIELDS},
         }
-        if pairing_method is not None:
-            payload["pairing_method"] = pairing_method
+        payload.update(self._requested_only_settings(data, untouched_dates))
+        return payload
+
+    def _requested_only_settings(self, data: dict[str, Any], untouched_dates: frozenset[str]) -> dict[str, Any]:
+        """Ajustes que só entram no payload quando o pedido os traz; sem eles, fica o gravado."""
+        requested: dict[str, Any] = {}
+        if "pairing_method" in data:
+            requested["pairing_method"] = _choice_setting(
+                data["pairing_method"] or "swiss", "swiss", PAIRING_METHODS, "Método de pareamento inválido."
+            )
+        initial_color = _initial_color_setting(data)
         if initial_color:
             # Sem cor no pedido, fica a gravada (o sorteio da criação, RGS-14).
-            payload["initial_color"] = initial_color
+            requested["initial_color"] = initial_color
         if "category_reference_date" in data:
             # Data ou só o ano (RGS-07). Antes ficava fora do payload: o campo
             # da tela era lido e descartado, e o banco guardava o valor antigo.
-            payload["category_reference_date"] = self._settings_date(
+            requested["category_reference_date"] = self._settings_date(
                 data, "category_reference_date", untouched_dates
             )
-        for field in TOURNAMENT_FLAG_FIELDS:
-            payload[field] = 1 if data.get(field) else 0
-        return payload
+        return requested
 
     @staticmethod
     def _validate_optional_date(value: str, message: str) -> None:
