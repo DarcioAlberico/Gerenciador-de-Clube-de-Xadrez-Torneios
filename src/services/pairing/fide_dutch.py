@@ -708,6 +708,114 @@ def rematch_search_limits(
     return ((3, 2_000), (4, 4_000)), 8_000
 
 
+def _has_pairing_history(
+    histories: dict[int, list[str]],
+    played_pairs: set[frozenset[int]],
+    bye_player_ids: set[int],
+) -> bool:
+    """Já houve rodada: confronto, bye ou cor jogada (W/B). Ausência não conta."""
+    return bool(played_pairs or bye_player_ids) or any(
+        color in {"W", "B"} for history in histories.values() for color in history
+    )
+
+
+def _points(standings: dict[int, dict[str, Any]], player: dict[str, Any]) -> float:
+    return float(standings.get(player["id"], {}).get("points", 0.0) or 0.0)
+
+
+def _rating_name_key(player: dict[str, Any]) -> tuple[int, str]:
+    """Menor rating primeiro; empate pelo nome, sem caixa."""
+    return int(player["rating"] or 0), str(player.get("name") or "").casefold()
+
+
+def _lowest_score_bye_candidates(
+    players: list[dict[str, Any]],
+    standings: dict[int, dict[str, Any]],
+    bye_player_ids: set[int],
+) -> list[dict[str, Any]]:
+    """Quem ainda não teve bye (todos, se todos já tiveram), só os da menor pontuação."""
+    candidates = [player for player in players if player["id"] not in bye_player_ids] or players
+    min_score = min(_points(standings, player) for player in candidates)
+    return [player for player in candidates if _points(standings, player) == min_score]
+
+
+def _bye_candidate_limit(field_size: int) -> int | None:
+    """Quantos empatados entram na disputa do bye; ``None`` = todos (campo pequeno)."""
+    if field_size <= 17:
+        return None
+    if field_size <= 31:
+        return 4
+    if field_size <= 64:
+        return 3
+    return 2
+
+
+def _limit_bye_candidates(candidates: list[dict[str, Any]], field_size: int) -> list[dict[str, Any]]:
+    """Campo grande: só os empatados de menor rating (a busca por qualidade é cara)."""
+    limit = _bye_candidate_limit(field_size)
+    if limit is None:
+        return candidates
+    # Ordenar mesmo sem cortar não muda a escolha: rating/nome também entram na
+    # chave final, e o sorted é estável para quem empata neles.
+    return sorted(candidates, key=_rating_name_key)[:limit]
+
+
+def _fewest_unplayed(
+    candidates: list[dict[str, Any]],
+    float_histories: dict[int, list[str]],
+) -> tuple[list[dict[str, Any]], bool]:
+    """Fica quem tem menos partidas não jogadas ("bye" no histórico de flutuação).
+
+    O ``bool`` diz se houve diferença entre eles: nesse caso o rating passa à
+    frente da penalidade fina na escolha (ver ``_bye_choice_key``).
+    """
+    unplayed = {
+        int(player["id"]): float_histories.get(int(player["id"]), []).count("bye")
+        for player in candidates
+    }
+    if len(set(unplayed.values())) == 1:
+        return candidates, False
+    fewest = min(unplayed.values())
+    return [player for player in candidates if unplayed[int(player["id"])] == fewest], True
+
+
+def _best_pairs_without(
+    bye_player: dict[str, Any],
+    players: list[dict[str, Any]],
+    context: tuple[Any, ...],
+    *,
+    max_exhaustive_pairing_players: int,
+    quality_kwargs: dict[str, Any],
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Melhor pareamento do resto: ótimo exato até 12 jogadores, feixe acima disso."""
+    remaining = [player for player in players if int(player["id"]) != int(bye_player["id"])]
+    if len(remaining) <= min(12, max_exhaustive_pairing_players):
+        return optimal_player_pairs(remaining, *context, **quality_kwargs)
+    small_field = len(players) <= 32
+    return beam_player_pairs(
+        remaining,
+        *context,
+        **quality_kwargs,
+        beam_width=32 if small_field else 20,
+        branch_width=10 if small_field else 8,
+    )
+
+
+def _bye_choice_key(
+    quality: tuple[int, int, float],
+    bye_player: dict[str, Any],
+    prefer_bye_rank: bool,
+) -> tuple[Any, ...]:
+    """Repetições, violações duras de cor, penalidade e rating/nome de quem recebe o bye.
+
+    Com ``prefer_bye_rank``, o rating/nome vem antes da penalidade.
+    """
+    repeats, hard_violations, penalty = quality
+    if prefer_bye_rank:
+        return (repeats, hard_violations, *_rating_name_key(bye_player), penalty)
+    return (repeats, hard_violations, penalty, *_rating_name_key(bye_player))
+
+
 def choose_bye_player_with_pairing_quality(
     players: list[dict[str, Any]],
     standings: dict[int, dict[str, Any]],
@@ -723,45 +831,23 @@ def choose_bye_player_with_pairing_quality(
     score_diff_penalty: int,
     topscorers: frozenset[int] | set[int] = frozenset(),
 ) -> dict[str, Any]:
+    """Quem recebe o bye (motor próprio).
+
+    Sem histórico ou com um só na menor pontuação, o bye padrão
+    (``choose_bye_player``). Senão, entre os empatados na menor pontuação, vence
+    quem deixa o melhor pareamento para o resto (ver ``_bye_choice_key``).
+    Caracterizado em ``tests/test_ub_escolha_do_bye.py``.
+    """
     default_bye = choose_bye_player(players, standings, bye_player_ids)
-    has_pairing_history = bool(played_pairs or bye_player_ids) or any(
-        any(color in {"W", "B"} for color in history)
-        for history in histories.values()
-    )
-    if not has_pairing_history:
+    if not _has_pairing_history(histories, played_pairs, bye_player_ids):
         return default_bye
-
-    candidates = [player for player in players if player["id"] not in bye_player_ids]
-    if not candidates:
-        candidates = players
-
-    min_score = min(
-        float(standings.get(player["id"], {}).get("points", 0.0) or 0.0)
-        for player in candidates
-    )
-    tied_lowest = [
-        player for player in candidates
-        if float(standings.get(player["id"], {}).get("points", 0.0) or 0.0) == min_score
-    ]
+    tied_lowest = _lowest_score_bye_candidates(players, standings, bye_player_ids)
     if len(tied_lowest) < 2:
         return default_bye
-    if len(players) <= 17:
-        candidate_limit = len(tied_lowest)
-    elif len(players) <= 31:
-        candidate_limit = 4
-    elif len(players) <= 64:
-        candidate_limit = 3
-    else:
-        candidate_limit = 2
-    if len(tied_lowest) > candidate_limit:
-        tied_lowest = sorted(
-            tied_lowest,
-            key=lambda player: (
-                int(player["rating"] or 0),
-                str(player.get("name") or "").casefold(),
-            ),
-        )[:candidate_limit]
+    tied_lowest = _limit_bye_candidates(tied_lowest, len(players))
+    tied_lowest, prefer_bye_rank = _fewest_unplayed(tied_lowest, float_histories)
 
+    context = (standings, histories, float_histories, played_pairs, ranks)
     quality_kwargs = {
         "repeat_pairing_penalty": repeat_pairing_penalty,
         "score_group_float_penalty": score_group_float_penalty,
@@ -769,64 +855,18 @@ def choose_bye_player_with_pairing_quality(
         "topscorers": topscorers,
     }
 
-    def unplayed_count(player_id: int) -> int:
-        return sum(1 for item in float_histories.get(int(player_id), []) if item == "bye")
-
-    unplayed_by_player = {int(player["id"]): unplayed_count(int(player["id"])) for player in tied_lowest}
-    if len(set(unplayed_by_player.values())) > 1:
-        min_unplayed = min(unplayed_by_player.values())
-        tied_lowest = [
-            player for player in tied_lowest
-            if unplayed_by_player.get(int(player["id"]), 0) == min_unplayed
-        ]
-        prefer_bye_rank = True
-    else:
-        prefer_bye_rank = False
-
-    def remaining_quality(bye_player: dict[str, Any]) -> tuple[Any, ...]:
-        remaining = [player for player in players if int(player["id"]) != int(bye_player["id"])]
-        if len(remaining) <= min(12, max_exhaustive_pairing_players):
-            pairs = optimal_player_pairs(
-                remaining,
-                standings,
-                histories,
-                float_histories,
-                played_pairs,
-                ranks,
-                **quality_kwargs,
-            )
-        else:
-            beam_width = 32 if len(players) <= 32 else 20
-            branch_width = 10 if len(players) <= 32 else 8
-            pairs = beam_player_pairs(
-                remaining,
-                standings,
-                histories,
-                float_histories,
-                played_pairs,
-                ranks,
-                **quality_kwargs,
-                beam_width=beam_width,
-                branch_width=branch_width,
-            )
-        quality = pairing_quality(
-            pairs,
-            standings,
-            histories,
-            float_histories,
-            played_pairs,
-            ranks,
-            **quality_kwargs,
+    def choice_key(bye_player: dict[str, Any]) -> tuple[Any, ...]:
+        pairs = _best_pairs_without(
+            bye_player,
+            players,
+            context,
+            max_exhaustive_pairing_players=max_exhaustive_pairing_players,
+            quality_kwargs=quality_kwargs,
         )
-        bye_rank = (
-            int(bye_player["rating"] or 0),
-            str(bye_player.get("name") or "").casefold(),
-        )
-        if prefer_bye_rank:
-            return (quality[0], quality[1], *bye_rank, quality[2])
-        return (quality[0], quality[1], quality[2], *bye_rank)
+        quality = pairing_quality(pairs, *context, **quality_kwargs)
+        return _bye_choice_key(quality, bye_player, prefer_bye_rank)
 
-    return min(tied_lowest, key=remaining_quality)
+    return min(tied_lowest, key=choice_key)
 
 
 def swiss_pairings(
