@@ -49,6 +49,29 @@ _EXERCISE_SELECT = """
 """
 
 
+# A linha de lista de treino que as telas leem: a ficha e a listagem mostram as mesmas colunas.
+_TRAINING_LIST_SELECT = """
+    SELECT
+        tl.*,
+        c.name AS club_name,
+        cl.name AS class_name,
+        ll.name AS learning_level_name,
+        (
+            SELECT COUNT(*)
+            FROM training_list_exercises tle
+            WHERE tle.list_id = tl.id
+        ) AS exercise_count,
+        (
+            SELECT COUNT(*)
+            FROM exercise_attempts ea
+            WHERE ea.list_id = tl.id
+        ) AS attempt_count
+    FROM training_lists tl
+    LEFT JOIN clubs c ON c.id = tl.club_id
+    LEFT JOIN classes cl ON cl.id = tl.class_id
+    LEFT JOIN learning_levels ll ON ll.id = tl.learning_level_id
+"""
+
 class EducationMixin(_DatabaseInfra):
     def create_class(
         self,
@@ -405,31 +428,7 @@ class EducationMixin(_DatabaseInfra):
 
     def get_training_list(self, list_id: int) -> dict[str, Any] | None:
         with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT
-                    tl.*,
-                    c.name AS club_name,
-                    cl.name AS class_name,
-                    ll.name AS learning_level_name,
-                    (
-                        SELECT COUNT(*)
-                        FROM training_list_exercises tle
-                        WHERE tle.list_id = tl.id
-                    ) AS exercise_count,
-                    (
-                        SELECT COUNT(*)
-                        FROM exercise_attempts ea
-                        WHERE ea.list_id = tl.id
-                    ) AS attempt_count
-                FROM training_lists tl
-                LEFT JOIN clubs c ON c.id = tl.club_id
-                LEFT JOIN classes cl ON cl.id = tl.class_id
-                LEFT JOIN learning_levels ll ON ll.id = tl.learning_level_id
-                WHERE tl.id = ?
-                """,
-                (list_id,),
-            ).fetchone()
+            row = connection.execute(f"{_TRAINING_LIST_SELECT} WHERE tl.id = ?", (list_id,)).fetchone()
             return dict(row) if row else None
 
     def list_training_lists(
@@ -440,45 +439,18 @@ class EducationMixin(_DatabaseInfra):
         status: str = "",
         include_archived: bool = True,
     ) -> list[dict[str, Any]]:
-        conditions = []
-        params: list[Any] = []
-        if club_id:
-            conditions.append("tl.club_id = ?")
-            params.append(club_id)
-        if class_id:
-            conditions.append("(tl.class_id IS NULL OR tl.class_id = ?)")
-            params.append(class_id)
-        if learning_level_id:
-            conditions.append("tl.learning_level_id = ?")
-            params.append(learning_level_id)
-        if status:
-            conditions.append("tl.status = ?")
-            params.append(status.strip())
-        if not include_archived:
-            conditions.append("tl.status <> 'archived'")
-        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        where, params = _where(
+            (club_id, "tl.club_id = ?", [club_id]),
+            # Lista sem turma serve a qualquer turma da escola.
+            (class_id, "(tl.class_id IS NULL OR tl.class_id = ?)", [class_id]),
+            (learning_level_id, "tl.learning_level_id = ?", [learning_level_id]),
+            (status, "tl.status = ?", [status.strip()]),
+            (not include_archived, "tl.status <> 'archived'", []),
+        )
         with self.connect() as connection:
             rows = connection.execute(
                 f"""
-                SELECT
-                    tl.*,
-                    c.name AS club_name,
-                    cl.name AS class_name,
-                    ll.name AS learning_level_name,
-                    (
-                        SELECT COUNT(*)
-                        FROM training_list_exercises tle
-                        WHERE tle.list_id = tl.id
-                    ) AS exercise_count,
-                    (
-                        SELECT COUNT(*)
-                        FROM exercise_attempts ea
-                        WHERE ea.list_id = tl.id
-                    ) AS attempt_count
-                FROM training_lists tl
-                LEFT JOIN clubs c ON c.id = tl.club_id
-                LEFT JOIN classes cl ON cl.id = tl.class_id
-                LEFT JOIN learning_levels ll ON ll.id = tl.learning_level_id
+                {_TRAINING_LIST_SELECT}
                 {where}
                 ORDER BY
                     CASE tl.status
