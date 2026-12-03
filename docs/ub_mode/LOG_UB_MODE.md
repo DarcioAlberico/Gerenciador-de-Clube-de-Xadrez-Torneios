@@ -70,7 +70,7 @@ cobertura: o CRAP delas é só a complexidade de uma cascata de migração.
 | Frente D — `TRF16Exporter.validate` | 51,0 → 8 | 82 / 1 (rating 1 não existe) | `05cdeae` |
 | `except` do ID ilegível justificado (RGS-32) | — | — | `d78c44f` |
 | varredura de permissão conta gravação por referência | — | — | `843937b` |
-| `save_X` (9) e `toggle_X_active` (5) → `records.py` | dryer 1,00 → `save_record` / `toggle_active` (CRAP 3 / 5) | 15 / 0 | (este) |
+| `save_X` (9) e `toggle_X_active` (5) → `records.py` | dryer 1,00 → `save_record` / `toggle_active` (CRAP 3 / 5) | 15 / 0 | `42f77f7` |
 
 ## 4. Bugs
 
