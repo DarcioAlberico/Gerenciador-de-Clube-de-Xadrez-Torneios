@@ -16,7 +16,6 @@ from src.domain.dates import Data, is_iso_date, parse_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.numeric_fields import money_field
-from src.services.pdf_fonts import install_pdf_fonts
 from src.services.permissions import requires
 
 if TYPE_CHECKING:
@@ -288,47 +287,6 @@ class FinanceService:
     def delete_transaction(self, transaction_id: int) -> None:
         self.db.delete_financial_transaction(transaction_id)
         logger.info("Transacao financeira removida: %s", transaction_id)
-
-    def generate_receipt(self, payment_id: int, output_path: Path) -> None:
-        payment = self.db.get_payment(payment_id)
-        if not payment:
-            raise AppError("Pagamento não encontrado.")
-        if payment.get("status") not in ("paid", "exempt"):
-            raise AppError("Não é possível emitir recibo para pagamentos pendentes/atrasados.")
-            
-        try:
-            from reportlab.pdfgen import canvas
-            from reportlab.lib.pagesizes import A5
-        except ImportError as exc:
-            raise AppError("Instale reportlab para gerar recibos (pip install reportlab).") from exc
-
-        try:
-            if output_path.suffix.lower() != ".pdf":
-                output_path = output_path.with_suffix(".pdf")
-                
-            install_pdf_fonts()
-            c = canvas.Canvas(str(output_path), pagesize=A5)
-            c.setFont("Helvetica-Bold", 16)
-            c.drawString(50, 550, "RECIBO DE PAGAMENTO")
-            
-            c.setFont("Helvetica", 12)
-            c.drawString(50, 500, f"Recibo: {payment['id']}")
-            member_name = self.db.get_member(int(payment["member_id"])).get("name", "Membro")
-            c.drawString(50, 480, f"Recebemos de: {member_name}")
-            c.drawString(50, 460, f"A quantia de: R$ {payment.get('amount', 0):.2f}")
-            c.drawString(50, 440, f"Referente a: {payment.get('description', '')} / Ref: {payment.get('reference_period', '')}")
-            c.drawString(50, 420, f"Plano: {payment.get('plan_name') or 'N/A'}")
-            c.drawString(50, 400, f"Data do Pagamento: {payment.get('payment_date', '')}")
-            c.drawString(50, 380, f"Método: {payment.get('method', '')}")
-            
-            c.line(50, 350, 350, 350)
-            c.drawString(50, 330, "Albericus - Gerenciador de Clube de Xadrez")
-            
-            c.save()
-            logger.info("Recibo gerado: %s", output_path)
-        except Exception as exc:
-            logger.exception("Falha ao gerar recibo")
-            raise AppError("Ocorreu um erro ao gerar o recibo em PDF.") from exc
 
     # generate_dre_report movido para report_engine.py
     @requires("finance_write")
