@@ -197,102 +197,77 @@ class OfficialRatingService:
 
     @requires("tournament_write")
     def import_official_excel(self, file_path: str | Path, source: str, list_date: str = "") -> dict[str, Any]:
-        source = source.strip().upper()
-        if source not in self.SOURCES:
-            raise AppError("Fonte inválida. Use FIDE, CBX ou LBX.")
-            
+        source = self._official_source(source)
         path = Path(file_path)
-        errors: list[str] = []
-        payloads: list[dict[str, Any]] = []
-        
         try:
-            if path.suffix.lower() == ".xls":
-                try:
-                    import xlrd
-                    book = xlrd.open_workbook(path)
-                    sheet = book.sheet_by_index(0)
-                    if sheet.nrows == 0:
-                        raise AppError("Planilha vazia.")
-                    headers = [str(sheet.cell_value(0, col)).strip().lower() for col in range(sheet.ncols)]
-                    
-                    for row_idx in range(1, sheet.nrows):
-                        row_dict = {}
-                        for col_idx in range(sheet.ncols):
-                            val = sheet.cell_value(row_idx, col_idx)
-                            if isinstance(val, float) and val.is_integer():
-                                val = int(val)
-                            row_dict[headers[col_idx]] = str(val).strip()
-                        payload = self._official_payload(row_dict, source)
-                        if not payload["name"] or not payload["external_id"]:
-                            continue
-                        payloads.append(payload)
-                except Exception as xlrd_exc:
-                    # Pode ser um arquivo HTML disfarçado de XLS (comum em sistemas web). Usar pandas.
-                    import pandas as pd
-                    try:
-                        dfs = pd.read_html(path, encoding="utf-8")
-                        if not dfs:
-                            raise AppError("Nenhuma tabela HTML encontrada no arquivo .xls.")
-                        df = dfs[0].fillna("")
-                        headers = [str(c).strip().lower() for c in df.columns]
-                        
-                        for _, row in df.iterrows():
-                            row_dict = {}
-                            for col_idx, val in enumerate(row):
-                                if col_idx < len(headers):
-                                    if isinstance(val, float) and val.is_integer():
-                                        val = int(val)
-                                    row_dict[headers[col_idx]] = str(val).strip()
-                            payload = self._official_payload(row_dict, source)
-                            if not payload["name"] or not payload["external_id"]:
-                                continue
-                            payloads.append(payload)
-                    except Exception as pd_exc:
-                        raise AppError(f"Erro xlrd: {xlrd_exc}. Erro HTML: {pd_exc}")
+            cells = self._sheet_cells(path)
+        except Exception as exc:
+            logger.error("Erro ao ler Excel: %s", exc)
+            raise AppError(f"Arquivo Excel inválido ou corrompido: {exc}") from exc
+        return self._save_official_list(self._sheet_rows(cells), source, path, list_date)
 
-            else:
-                import openpyxl
-                book = openpyxl.load_workbook(path, data_only=True)
-                sheet = book.active
-                rows = list(sheet.iter_rows(values_only=True))
-                if not rows:
-                    raise AppError("Planilha vazia.")
-                headers = [str(cell).strip().lower() if cell is not None else "" for cell in rows[0]]
-                
-                for row in rows[1:]:
-                    row_dict = {}
-                    for col_idx, cell in enumerate(row):
-                        if col_idx < len(headers):
-                            val = cell if cell is not None else ""
-                            if isinstance(val, float) and val.is_integer():
-                                val = int(val)
-                            row_dict[headers[col_idx]] = str(val).strip()
-                    payload = self._official_payload(row_dict, source)
-                    if not payload["name"] or not payload["external_id"]:
-                        continue
-                    payloads.append(payload)
-                    
-        except Exception as e:
-            logger.error("Erro ao ler Excel: %s", e)
-            raise AppError(f"Arquivo Excel inválido ou corrompido: {e}")
+    @staticmethod
+    def _sheet_cells(path: Path) -> list[Any]:
+        """As linhas da primeira folha (cabeçalho incluído), como o leitor as entrega.
 
-        if payloads:
-            snapshot_id = self.db.create_official_rating_snapshot_with_players(
-                source=source,
-                list_date=list_date,
-                file_name=path.name,
-                players=payloads,
-            )
-        else:
-            snapshot_id = None
+        O ``.xls`` de sistema web (como o da CBX) costuma ser uma tabela HTML
+        com outra extensão: o xlrd recusa e o pandas lê. Se nenhum dos dois
+        ler, a mensagem traz os dois erros.
+        """
+        if path.suffix.lower() != ".xls":
+            return OfficialRatingService._openpyxl_cells(path)
+        try:
+            return OfficialRatingService._xlrd_cells(path)
+        except Exception as xlrd_exc:
+            try:
+                return OfficialRatingService._html_cells(path)
+            except Exception as html_exc:
+                raise AppError(f"Erro xlrd: {xlrd_exc}. Erro HTML: {html_exc}") from html_exc
 
-        logger.info("%s jogadores oficiais importados de %s (%s)", len(payloads), path, source)
-        return {
-            "snapshot_id": snapshot_id,
-            "source": source,
-            "imported": len(payloads),
-            "errors": errors,
-        }
+    @staticmethod
+    def _openpyxl_cells(path: Path) -> list[Any]:
+        import openpyxl
+
+        return list(openpyxl.load_workbook(path, data_only=True).active.iter_rows(values_only=True))
+
+    @staticmethod
+    def _xlrd_cells(path: Path) -> list[Any]:
+        import xlrd
+
+        sheet = xlrd.open_workbook(path).sheet_by_index(0)
+        return [sheet.row_values(index) for index in range(sheet.nrows)]
+
+    @staticmethod
+    def _html_cells(path: Path) -> list[Any]:
+        import pandas as pd
+
+        table = pd.read_html(path, encoding="utf-8")[0].fillna("")
+        return [list(table.columns), *table.itertuples(index=False)]
+
+    @staticmethod
+    def _sheet_rows(cells: list[Any]) -> list[tuple[str, dict[str, Any]]]:
+        """Linhas da planilha em ``(rótulo, registro)``; o rótulo é o número da linha no Excel.
+
+        Coluna além do cabeçalho é ignorada; linha toda vazia não é jogador nem erro.
+        """
+        if not cells:
+            raise AppError("Planilha vazia.")
+        headers = [OfficialRatingService._cell_text(cell) for cell in cells[0]]
+        rows: list[tuple[str, dict[str, Any]]] = []
+        for number, line in enumerate(cells[1:], start=2):
+            row = dict(zip(headers, map(OfficialRatingService._cell_text, line)))
+            if any(row.values()):
+                rows.append((f"Linha {number}", row))
+        return rows
+
+    @staticmethod
+    def _cell_text(value: Any) -> str:
+        """Célula como texto: vazio é ``""`` e o número inteiro que a planilha guarda como 123.0 é ``"123"``."""
+        if value is None:
+            return ""
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        return str(value).strip()
 
     FIDE_LIST_URL = "https://ratings.fide.com/download/standard_rating_list.zip"
 
