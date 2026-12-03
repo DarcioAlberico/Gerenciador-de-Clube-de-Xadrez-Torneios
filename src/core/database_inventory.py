@@ -166,15 +166,7 @@ class InventoryMixin(_DatabaseInfra):
             return self.rows_to_dicts(rows)
 
     def set_inventory_item_active(self, item_id: int, active: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                UPDATE inventory_items
-                SET active = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (int(active), self.now(), item_id),
-            )
+        self._set_active("inventory_items", item_id, active)
 
     def inventory_item_open_loan_quantity(self, item_id: int, exclude_loan_id: int | None = None) -> int:
         conditions = ["item_id = ?", "status = 'open'"]

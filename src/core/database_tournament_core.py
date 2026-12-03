@@ -2840,6 +2840,7 @@ class TournamentCoreMixin(_DatabaseInfra):
     ) -> list[dict[str, Any]]:
         """Todos os pedidos (por rodada) ou só os de uma rodada."""
         kind = subject.kind
+        params: tuple[int, ...]
         if round_number is None:
             where, order, params = "", "rb.round_number ASC, rb.id ASC", (int(tournament_id),)
         else:
@@ -2858,10 +2859,6 @@ class TournamentCoreMixin(_DatabaseInfra):
             ).fetchall()
             return self.rows_to_dicts(rows)
 
-    def _delete_by_id(self, table: str, row_id: int) -> None:
-        with self.connect() as connection:
-            connection.execute(f"DELETE FROM {table} WHERE id = ?", (int(row_id),))
-
     def add_prohibited_pairing(
         self,
         tournament_id: int,
@@ -2879,10 +2876,8 @@ class TournamentCoreMixin(_DatabaseInfra):
             _PLAYER, tournament_id, player_a_id, player_b_id, first_round, last_round, reason
         )
 
-
     def list_prohibited_pairings(self, tournament_id: int) -> list[dict[str, Any]]:
         return self._list_prohibitions(_PLAYER, tournament_id)
-
 
     def list_knockout_advancements(self, tournament_id: int) -> list[dict[str, Any]]:
         """Avancos de fase registrados pelo arbitro no mata-mata (PAR-03)."""
@@ -3005,8 +3000,7 @@ class TournamentCoreMixin(_DatabaseInfra):
             )
 
     def delete_prohibited_pairing(self, prohibition_id: int) -> None:
-        self._delete_by_id(_PLAYER.prohibitions_table, prohibition_id)
-
+        self._delete(_PLAYER.prohibitions_table, int(prohibition_id))
 
     def add_prohibited_team_pairing(
         self,
@@ -3025,14 +3019,11 @@ class TournamentCoreMixin(_DatabaseInfra):
             _TEAM, tournament_id, team_a_id, team_b_id, first_round, last_round, reason
         )
 
-
     def list_prohibited_team_pairings(self, tournament_id: int) -> list[dict[str, Any]]:
         return self._list_prohibitions(_TEAM, tournament_id)
 
-
     def delete_prohibited_team_pairing(self, prohibition_id: int) -> None:
-        self._delete_by_id(_TEAM.prohibitions_table, prohibition_id)
-
+        self._delete(_TEAM.prohibitions_table, int(prohibition_id))
 
     def add_requested_bye(
         self,
@@ -3048,20 +3039,16 @@ class TournamentCoreMixin(_DatabaseInfra):
         Sobrescreve o tipo caso já exista solicitação para o mesmo jogador/rodada."""
         return self._add_requested_bye(_PLAYER, tournament_id, player_id, round_number, bye_type, reason)
 
-
     def list_requested_byes(self, tournament_id: int) -> list[dict[str, Any]]:
         return self._list_requested_byes(_PLAYER, tournament_id)
-
 
     def list_requested_byes_for_round(
         self, tournament_id: int, round_number: int
     ) -> list[dict[str, Any]]:
         return self._list_requested_byes(_PLAYER, tournament_id, round_number)
 
-
     def delete_requested_bye(self, requested_bye_id: int) -> None:
-        self._delete_by_id(_PLAYER.byes_table, requested_bye_id)
-
+        self._delete(_PLAYER.byes_table, int(requested_bye_id))
 
     def add_requested_team_bye(
         self,
@@ -3077,20 +3064,16 @@ class TournamentCoreMixin(_DatabaseInfra):
         Sobrescreve o tipo caso já exista solicitação para a mesma equipe/rodada."""
         return self._add_requested_bye(_TEAM, tournament_id, team_id, round_number, bye_type, reason)
 
-
     def list_requested_team_byes(self, tournament_id: int) -> list[dict[str, Any]]:
         return self._list_requested_byes(_TEAM, tournament_id)
-
 
     def list_requested_team_byes_for_round(
         self, tournament_id: int, round_number: int
     ) -> list[dict[str, Any]]:
         return self._list_requested_byes(_TEAM, tournament_id, round_number)
 
-
     def delete_requested_team_bye(self, requested_bye_id: int) -> None:
-        self._delete_by_id(_TEAM.byes_table, requested_bye_id)
-
+        self._delete(_TEAM.byes_table, int(requested_bye_id))
 
     def update_team_match_summary(
         self,
@@ -3190,12 +3173,7 @@ class TournamentCoreMixin(_DatabaseInfra):
             return dict(row) if row else None
 
     def get_round(self, round_id: int) -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                "SELECT * FROM rounds WHERE id = ?",
-                (round_id,),
-            ).fetchone()
-            return dict(row) if row else None
+        return self._get_by_id("rounds", round_id)
 
     def get_latest_round(self, tournament_id: int) -> dict[str, Any] | None:
         with self.connect() as connection:

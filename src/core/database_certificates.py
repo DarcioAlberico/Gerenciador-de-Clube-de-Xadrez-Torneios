@@ -26,16 +26,7 @@ class CertificateMixin(_DatabaseInfra):
             return self.rows_to_dicts(rows)
 
     def get_certificate_template(self, template_id: int) -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT *
-                FROM certificate_templates
-                WHERE id = ?
-                """,
-                (template_id,),
-            ).fetchone()
-            return dict(row) if row else None
+        return self._get_by_id("certificate_templates", template_id)
 
     def create_certificate_template(self, **data: Any) -> int:
         now = self.now()

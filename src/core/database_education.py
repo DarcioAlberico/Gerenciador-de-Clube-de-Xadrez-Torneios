@@ -367,15 +367,7 @@ class EducationMixin(_DatabaseInfra):
             return self.rows_to_dicts(rows)
 
     def set_exercise_active(self, exercise_id: int, active: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                UPDATE exercise_library
-                SET active = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (int(active), self.now(), exercise_id),
-            )
+        self._set_active("exercise_library", exercise_id, active)
 
     def create_training_list(self, **data: Any) -> int:
         now = self.now()
