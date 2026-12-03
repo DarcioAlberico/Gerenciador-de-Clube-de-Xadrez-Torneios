@@ -92,6 +92,20 @@ def _class_in_club(db: Database, class_id: int, club_id: int) -> bool:
     return bool(found) and int(found["club_id"]) == club_id
 
 
+# Pontuação que a tentativa ganha quando o instrutor não digita nenhuma.
+_RESULT_SCORES = {"correct": 1.0, "partial": 0.5}
+
+
+def _attempt_score(value: object, result: str) -> float:
+    """Pontuação da tentativa: a digitada vale (de 0 a 1); em branco, sai do resultado."""
+    if value in (None, ""):
+        return _RESULT_SCORES.get(result, 0.0)
+    score = decimal_field(value, "Pontuação da tentativa inválida.", vazio=0.0)
+    if not 0 <= score <= 1:
+        raise AppError("Pontuação da tentativa deve ficar entre 0 e 1.")
+    return score
+
+
 class TrainingService:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -398,53 +412,28 @@ class ExerciseService:
         }
 
     def _validated_attempt_payload(self, data: dict[str, Any]) -> dict[str, Any]:
-        try:
-            exercise_id = int(data.get("exercise_id") or 0)
-        except ValueError as exc:
-            raise AppError("Exercício da tentativa inválido.") from exc
-        if not self.db.get_exercise(exercise_id):
-            raise AppError("Exercício da tentativa não encontrado.")
-
-        try:
-            member_id = int(data.get("member_id") or 0)
-        except ValueError as exc:
-            raise AppError("Aluno da tentativa inválido.") from exc
-        if not self.db.get_member(member_id):
-            raise AppError("Aluno da tentativa não encontrado.")
-
-        try:
-            list_id = int(data.get("list_id") or 0)
-        except ValueError as exc:
-            raise AppError("Lista da tentativa inválida.") from exc
-        if list_id and not self.db.get_training_list(list_id):
-            raise AppError("Lista da tentativa não encontrada.")
-
-        try:
-            session_id = int(data.get("session_id") or 0)
-        except ValueError as exc:
-            raise AppError("Aula da tentativa inválida.") from exc
-        if session_id and not self.db.get_training_session(session_id):
-            raise AppError("Aula da tentativa não encontrada.")
-
+        # A ordem das checagens é a ordem da recusa.
+        exercise_id = _reference_id(
+            data, "exercise_id", self.db.get_exercise,
+            "Exercício da tentativa inválido.", "Exercício da tentativa não encontrado.", required=True,
+        )
+        member_id = _reference_id(
+            data, "member_id", self.db.get_member,
+            "Aluno da tentativa inválido.", "Aluno da tentativa não encontrado.", required=True,
+        )
+        list_id = _reference_id(
+            data, "list_id", self.db.get_training_list,
+            "Lista da tentativa inválida.", "Lista da tentativa não encontrada.",
+        )
+        session_id = _reference_id(
+            data, "session_id", self.db.get_training_session,
+            "Aula da tentativa inválida.", "Aula da tentativa não encontrada.",
+        )
         attempt_date = str(data.get("attempt_date", "")).strip() or date.today().isoformat()
         TrainingService._validate_optional_date(attempt_date, "Data da tentativa inválida.")
-
-        result = str(data.get("result", "incorrect")).strip() or "incorrect"
-        if result not in EXERCISE_ATTEMPT_RESULTS:
-            raise AppError("Resultado da tentativa inválido.")
-
-        score_value = data.get("score")
-        if score_value in (None, ""):
-            score = {"correct": 1.0, "partial": 0.5}.get(result, 0.0)
-        else:
-            score = decimal_field(score_value, "Pontuação da tentativa inválida.", vazio=0.0)
-        if score < 0 or score > 1:
-            raise AppError("Pontuação da tentativa deve ficar entre 0 e 1.")
-
-        try:
-            time_seconds = int(data.get("time_seconds") or 0)
-        except ValueError as exc:
-            raise AppError("Tempo da tentativa inválido.") from exc
+        result = _choice(data, "result", "incorrect", EXERCISE_ATTEMPT_RESULTS, "Resultado da tentativa inválido.")
+        score = _attempt_score(data.get("score"), result)
+        time_seconds = _form_int(data, "time_seconds", "Tempo da tentativa inválido.")
         if time_seconds < 0:
             raise AppError("Tempo da tentativa não pode ser negativo.")
 
