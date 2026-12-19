@@ -1,13 +1,16 @@
-"""TRF de ida e volta: dupla ausência.
+"""TRF de ida e volta: dupla ausência e elenco das equipes.
 
 - A dupla ausência (``0F-0F``) sai certa no TRF (``-`` dos dois lados), mas a
   importação lia só uma das células e dava o ponto a um dos ausentes.
+- O registro 310 do TRF25 era lido com as colunas do 013: a força e os pontos
+  da equipe viravam números de jogador e a importação caía no banco.
 """
 from __future__ import annotations
 
 import unittest
 from pathlib import Path
 
+from src.services.constants import player_full_name
 from src.services.results_registry import RESULT_CODES, code_from_trf_letters
 from src.services.trf_import import build_trf_rounds, parse_trf
 from tests.support.core_service_base import CoreServiceTestCase
@@ -102,6 +105,30 @@ class IdaEVoltaTest(CoreServiceTestCase):
                     sorted(m["result"] for m in self.db.get_pairings_for_round(rodada_nova)),
                     ["0F-0F", "0F-1F"],
                 )
+
+    def _elencos(self, tournament_id: int) -> dict[str, list[str]]:
+        return {
+            equipe["name"]: [
+                player_full_name({"name": j["player_name"], "surname": j["player_surname"]})
+                for j in sorted(self.db.list_team_players(equipe["id"]), key=lambda j: j["board_number"])
+            ]
+            for equipe in self.db.list_teams(tournament_id)
+        }
+
+    def test_equipes_voltam_com_o_mesmo_elenco(self) -> None:
+        tournament_id, _equipes = self._create_team_tournament(4, 2)
+        self.service.generate_next_round(tournament_id)
+        rodada = self.db.list_rounds(tournament_id)[0]["id"]
+        for confronto in self.db.list_team_matches_for_round(rodada):
+            for mesa in self.db.list_team_boards(confronto["id"]):
+                self.service.update_result(tournament_id, mesa["id"], "1-0")
+        self.service.close_round(tournament_id, rodada)
+        original = self._elencos(tournament_id)
+        self.assertEqual(len(original), 4)
+
+        for exportar in (self.export_service.export_trf, self.export_service.export_chess_results_trf25):
+            with self.subTest(formato=exportar.__name__):
+                self.assertEqual(self._elencos(self._importar(exportar, tournament_id)), original)
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -29,6 +29,12 @@ from src.services.trf_layout import (
     ROUND_CELLS_START as _ROUND_CELLS_START,
     SEX as _SEX,
     START_RANK as _START_RANK,
+    TEAM_013_NAME as _TEAM_013_NAME,
+    TEAM_013_RANKS_START as _TEAM_013_RANKS_START,
+    TEAM_310_NAME as _TEAM_310_NAME,
+    TEAM_310_RANKS_START as _TEAM_310_RANKS_START,
+    TEAM_RANK_STEP as _TEAM_RANK_STEP,
+    TEAM_RANK_WIDTH as _TEAM_RANK_WIDTH,
     TITLE as _TITLE,
     cell_blocks as _cell_blocks,
     field as _slice,
@@ -184,17 +190,17 @@ def _parse_round_dates(line: str, numero: int) -> list[str]:
 def _parse_team_line(line: str, code: str) -> dict[str, Any] | None:
     """Equipe do registro 013 (legado) ou 310 (TRF25): nome + start-ranks.
 
-    O 013 traz o nome em largura fixa e os start-ranks de 4 em 4 a partir da
-    coluna 37; o 310 tem o nome deslocado (o registro começa com o TPN). Sem
-    nome não há equipe — e a linha e ignorada em vez de virar "Equipe vazia".
+    Sem nome não há equipe — e a linha é ignorada em vez de virar "Equipe vazia".
     """
-    inicio_nome, inicio_ranks = (4, 36) if code == "013" else (8, 40)
-    nome = line[inicio_nome:inicio_ranks].strip()
+    limites, inicio_ranks = (
+        (_TEAM_013_NAME, _TEAM_013_RANKS_START) if code == "013" else (_TEAM_310_NAME, _TEAM_310_RANKS_START)
+    )
+    nome = _slice(line, limites)
     if not nome:
         return None
     ranks: list[int] = []
-    for indice in range(inicio_ranks, len(line), 5):
-        bruto = line[indice:indice + 4].strip()
+    for indice in range(inicio_ranks, len(line), _TEAM_RANK_STEP):
+        bruto = line[indice:indice + _TEAM_RANK_WIDTH].strip()
         if bruto.isdigit():
             ranks.append(int(bruto))
     return {"name": nome, "start_ranks": ranks}
