@@ -268,16 +268,16 @@ class InventoryView:
         item_id = self._attempt(lambda: self.controller.save_item(self.current_item_form(), self.state.item_id))
         if item_id:
             self.refresh_all()
-            select_row(self.items_tree, item_id, self._on_item_select)
+            select_row(self.items_tree, item_id, self._on_item_select, self.clear_item_form)
 
     def _toggle_item(self) -> None:
         item_id = self._attempt(lambda: self.controller.toggle_item(self.state.item_id))
         if not item_id:
             return
         self.refresh_all()
-        select_row(self.items_tree, item_id, self._on_item_select)
         # Inativado some da tabela (filtro "Ativos"); o formulário relê do banco
         # para não seguir marcado "Ativo" e reativar o item no próximo salvar.
-        item = self.controller.item(item_id)
-        if item:
-            self._show_item(item)
+        select_row(
+            self.items_tree, item_id, self._on_item_select,
+            lambda: self._show_item(self.controller.item(item_id)),
+        )

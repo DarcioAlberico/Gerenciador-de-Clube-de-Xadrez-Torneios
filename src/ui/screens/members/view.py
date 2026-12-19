@@ -436,7 +436,7 @@ class MembersView:
         member_id = self._attempt(lambda: self.controller.update(self.state.member_id, self.current_form()))
         if member_id:
             self._after_change()
-            select_row(self.tree, member_id, self._on_select)
+            select_row(self.tree, member_id, self._on_select, self.clear_form)
 
     def _toggle(self) -> None:
         def alternar() -> bool:
@@ -460,7 +460,7 @@ class MembersView:
         member_id = self.state.member_id
         self.reload_members()
         if member_id:
-            select_row(self.tree, member_id, self._on_select)
+            select_row(self.tree, member_id, self._on_select, self.clear_form)
 
     def _after_import(self) -> None:
         self.reload_categories()

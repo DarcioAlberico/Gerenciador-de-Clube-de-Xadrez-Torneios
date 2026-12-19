@@ -17,6 +17,7 @@ from ..support import (
 from src.services.rating.history import rating_history_lines
 from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce
 from .shared.options import OptionMenuState, club_label
+from .shared.tables import select_row
 
 
 # Sub-mixin de Admin: calendário, ranking interno e comunicações.
@@ -227,15 +228,6 @@ class CalendarRankingMixin:
             event_id = int(events_tree.item(selected[0], "values")[0])
             return self.db.get_club_event(event_id)
 
-        def select_event_in_tree(event_id: int) -> None:
-            for item_id in events_tree.get_children():
-                values = events_tree.item(item_id, "values")
-                if values and int(values[0]) == event_id:
-                    events_tree.selection_set(item_id)
-                    events_tree.see(item_id)
-                    on_event_select()
-                    return
-
         def on_event_select(_event: Any = None) -> None:
             event = selected_event()
             if not event:
@@ -253,7 +245,7 @@ class CalendarRankingMixin:
             try:
                 event_id = self.event_service.save_event(event_payload(), selected_event_id["value"])
                 load_events()
-                select_event_in_tree(event_id)
+                select_row(events_tree, event_id, on_event_select, clear_form)
             except Exception as exc:
                 self._show_error(exc)
 
@@ -264,7 +256,7 @@ class CalendarRankingMixin:
                     raise AppError("Selecione um torneio.")
                 event_id = self.event_service.sync_tournament_event(tournament_id)
                 load_events()
-                select_event_in_tree(event_id)
+                select_row(events_tree, event_id, on_event_select, clear_form)
             except Exception as exc:
                 self._show_error(exc)
 

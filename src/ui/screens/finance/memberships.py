@@ -318,15 +318,18 @@ class MembershipsTab:
             self._after_plan_change(plan_id)
 
     def _after_plan_change(self, plan_id: int) -> None:
+        # O plano do lançamento aberto continua escolhido: recarregar o menu sem
+        # dizer qual é o trocava por "Sem plano", e o próximo salvar gravava isso.
+        plano_do_lancamento = self.plans.id_for(self.plan_option.get())
         self.reload_plans()
-        self.reload_plan_options()
-        select_row(self.plans_tree, plan_id, self._on_plan_select)
+        self.reload_plan_options(plano_do_lancamento)
+        select_row(self.plans_tree, plan_id, self._on_plan_select, self.clear_plan_form)
 
     def _after_payment_change(self, payment_id: int | None) -> None:
         self.reload_payments()
         self.reload_plans()
         if payment_id:
-            select_row(self.payments_tree, payment_id, self._on_payment_select)
+            select_row(self.payments_tree, payment_id, self._on_payment_select, self.clear_payment_form)
 
     def _save_payment(self) -> None:
         payment_id = self._attempt(

@@ -76,7 +76,7 @@ class UnitsView:
         if clubes:
             # A primeira unidade abre SELECIONADA de verdade (formulário cheio),
             # e não só por dentro: salvar edita o que está na tela.
-            select_row(self.club_tree, int(clubes[0]["id"]), self._on_club_select)
+            select_row(self.club_tree, int(clubes[0]["id"]), self._on_club_select, self.clear_club_form)
 
     def _build_form(self, body: ctk.CTkFrame) -> None:
         host = self.host
@@ -209,7 +209,7 @@ class UnitsView:
             self.host._show_error(exc)
             return
         self.reload_clubs()
-        select_row(self.club_tree, salvo, self._on_club_select)
+        select_row(self.club_tree, salvo, self._on_club_select, self.clear_club_form)
         self.host._show_toast(t("club.toast.saved"), kind="success")
 
     def _save_class(self) -> None:

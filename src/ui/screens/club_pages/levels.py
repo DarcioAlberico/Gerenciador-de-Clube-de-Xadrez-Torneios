@@ -129,4 +129,4 @@ class LevelsView:
             return
         self.reload()
         if level_id:
-            select_row(self.tree, level_id, self._on_select)
+            select_row(self.tree, level_id, self._on_select, self.clear_form)

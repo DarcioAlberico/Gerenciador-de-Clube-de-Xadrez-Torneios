@@ -27,8 +27,16 @@ def make_tree(host: Any, area: Any, row: int, columns: tuple[tuple[str, str, int
     )
 
 
-def select_row(tree: Any, item_id: int, on_select: Callable[[], None]) -> None:
-    """Seleciona a linha cujo primeiro valor é ``item_id`` e repete o efeito do clique."""
+def select_row(
+    tree: Any, item_id: int, on_select: Callable[[], None], on_missing: Callable[[], None]
+) -> None:
+    """Seleciona a linha cujo primeiro valor é ``item_id`` e repete o efeito do clique.
+
+    ``on_missing`` é obrigatório: o que acabou de ser salvo pode ter saído do
+    filtro da tabela, e um formulário preso nele com os dados de antes desfaz o
+    que foi salvo no próximo "Salvar". Cada tela diz o que fazer (limpar o
+    formulário, na maioria).
+    """
     for item in tree.get_children():
         valores = tree.item(item, "values")
         if valores and int(valores[0]) == item_id:
@@ -36,6 +44,7 @@ def select_row(tree: Any, item_id: int, on_select: Callable[[], None]) -> None:
             tree.see(item)
             on_select()
             return
+    on_missing()
 
 
 def selected_id(tree: Any) -> int | None:

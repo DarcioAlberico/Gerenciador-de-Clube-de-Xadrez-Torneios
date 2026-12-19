@@ -217,14 +217,14 @@ class GuardiansView:
         if guardian_id:
             self.clear_form()
             self.reload_guardians()
-            select_row(self.guardian_tree, guardian_id, self._on_select)
+            select_row(self.guardian_tree, guardian_id, self._on_select, self.clear_form)
             self.reload_member_options()
 
     def _update(self) -> None:
         guardian_id = self._attempt(lambda: self.controller.update_guardian(self.guardian_id, self._payload()))
         if guardian_id:
             self.reload_guardians()
-            select_row(self.guardian_tree, guardian_id, self._on_select)
+            select_row(self.guardian_tree, guardian_id, self._on_select, self.clear_form)
 
     def _toggle(self) -> None:
         def alternar() -> bool:
