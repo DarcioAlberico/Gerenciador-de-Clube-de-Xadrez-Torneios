@@ -374,7 +374,9 @@ class DatabaseMigrationsTest(CoreServiceTestCase):
                 CREATE TABLE players (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     tournament_id INTEGER,
-                    name TEXT NOT NULL
+                    name TEXT NOT NULL,
+                    fide_id TEXT DEFAULT '',
+                    active INTEGER NOT NULL DEFAULT 1
                 );
                 PRAGMA user_version = 35;
                 """
@@ -470,7 +472,9 @@ class DatabaseMigrationsTest(CoreServiceTestCase):
                 CREATE TABLE players (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     tournament_id INTEGER,
-                    name TEXT NOT NULL
+                    name TEXT NOT NULL,
+                    fide_id TEXT DEFAULT '',
+                    active INTEGER NOT NULL DEFAULT 1
                 );
                 PRAGMA user_version = 39;
                 """
@@ -501,6 +505,7 @@ class DatabaseMigrationsTest(CoreServiceTestCase):
                     name TEXT NOT NULL,
                     club_id INTEGER,
                     class_id INTEGER,
+                    rounds_count INTEGER NOT NULL DEFAULT 5,
                     created_at TEXT
                 );
                 PRAGMA user_version = 38;

@@ -49,7 +49,10 @@ class MigrationEngine:
             self._em_transacao(connection, migrar_versao)
             logger.info("Banco atualizado para a versão %s", target_version)
 
-        if current_version == self.db.SCHEMA_VERSION:
+        # Também no banco que acabou de migrar: coluna acrescentada a uma migração
+        # que ele já tinha passado só chega por aqui (ex.: tiebreak_engine em
+        # v28–v43). O banco que partiu do zero rodou todas, já completas.
+        if current_version > 0:
             self._em_transacao(connection, legacy._ensure_current_schema)
 
     def _em_transacao(
