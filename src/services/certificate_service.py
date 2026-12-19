@@ -1,49 +1,27 @@
 from __future__ import annotations
-import csv
 import html
-import io
 import json
 import logging
-import math
-import re
 import secrets
-import shutil
 import sqlite3
-import unicodedata
-from datetime import date, datetime, time, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
-from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
-from urllib.request import Request, urlopen
 
 from src.domain.dates import Data, parse_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
-from src.services.access_export import access_driver_available, write_accdb, write_csv_bundle
 from src.services.constants import *
-from src.services.categories import category_names, category_standings
-from src.services.fide_norms import build_norm_report
-from src.services.fide_rating import build_fide_report_rows
-from src.services.list_layouts import STANDINGS_COLUMNS, resolve_column_specs, resolve_columns
+from src.services.categories import category_names
+from src.services.certificates.selection import awarded, category_positions, only
+from src.services.certificates.variables import fill_plain, fill_template
 from src.services.pdf_fonts import install_pdf_fonts
-from src.services.prizes import PRIZE_KINDS, PRIZE_POLICIES, allocate_prizes
-from src.services.trf_import import build_trf_rounds, parse_trf
 from src.services.numeric_fields import decimal_field
 from src.services.transactions import atomic
 from src.services.permissions import requires
 
 if TYPE_CHECKING:
-    from src.services.club_service import ClubService
-    from src.services.member_service import MemberService, GuardianService
-    from src.services.tournament_service import TournamentService, RefereeService, TeamService
     from src.services.pairing_service import PairingService
-    from src.services.finance_service import FinanceService
-    from src.services.event_service import EventService, CalendarService
-    from src.services.education_service import TrainingService, ExerciseService, LibraryService, LearningLevelService
-    from src.services.inventory_service import InventoryService
-    from src.services.security_service import SecurityService
-    from src.services.export_service import ExportService, ImportService, CertificateService
-    from src.services.rating_service import OfficialRatingService, InternalRatingService
-    from src.services.dashboard_service import DashboardService, CommunicationService
+    from src.services.export_service import CertificateService
 
 logger = logging.getLogger(__name__)
 
@@ -235,11 +213,11 @@ class CertificateService:
         )
         recipient = recipients[0]
         return {
-            "title": self._render_template_text(str(template.get("title_template") or ""), recipient),
-            "body": self._render_template_text(str(template.get("body_template") or ""), recipient),
-            "footer": self._render_template_text(str(template.get("footer_template") or ""), recipient),
-            "signature_left": self._render_template_text(str(template.get("signature_left") or ""), recipient),
-            "signature_right": self._render_template_text(str(template.get("signature_right") or ""), recipient),
+            "title": fill_template(str(template.get("title_template") or ""), recipient),
+            "body": fill_template(str(template.get("body_template") or ""), recipient),
+            "footer": fill_template(str(template.get("footer_template") or ""), recipient),
+            "signature_left": fill_template(str(template.get("signature_left") or ""), recipient),
+            "signature_right": fill_template(str(template.get("signature_right") or ""), recipient),
         }
 
     def preview_template_data(
@@ -262,9 +240,9 @@ class CertificateService:
         )
         recipient = recipients[0]
         return {
-            "title": self._plain_rendered_text(str(template.get("title_template") or ""), recipient),
-            "body": self._plain_rendered_text(str(template.get("body_template") or ""), recipient),
-            "footer": self._plain_rendered_text(str(template.get("footer_template") or ""), recipient),
+            "title": fill_plain(str(template.get("title_template") or ""), recipient),
+            "body": fill_plain(str(template.get("body_template") or ""), recipient),
+            "footer": fill_plain(str(template.get("footer_template") or ""), recipient),
         }
 
     def preview_template_recipient(
@@ -278,9 +256,9 @@ class CertificateService:
             template_data=template_data,
         )
         return {
-            "title": self._plain_rendered_text(str(template.get("title_template") or ""), recipient),
-            "body": self._plain_rendered_text(str(template.get("body_template") or ""), recipient),
-            "footer": self._plain_rendered_text(str(template.get("footer_template") or ""), recipient),
+            "title": fill_plain(str(template.get("title_template") or ""), recipient),
+            "body": fill_plain(str(template.get("body_template") or ""), recipient),
+            "footer": fill_plain(str(template.get("footer_template") or ""), recipient),
         }
 
     def tournament_recipients(
@@ -310,29 +288,13 @@ class CertificateService:
             return self._award_recipients(
                 tournament, standings, selected_ids, category_filter, top_limit
             )
-        # A categoria pedida vem do motor de categorias (ORG-01): quem joga no
-        # Sub-12 e no Feminino concorre nas duas, com posição própria em cada.
-        in_category = {
-            int(item["player_id"]): int(item["position"])
-            for item in category_standings(standings, category_filter)
-        }
-        category_positions = in_category if category_filter else self._category_positions(standings)
-        recipients = []
-        for standing in standings:
-            recipient = self._recipient_payload(tournament, standing, category_positions, category_filter)
-            if selected_ids is not None:
-                if int(recipient["player_id"]) not in selected_ids:
-                    continue
-            else:
-                if category_filter and int(recipient["player_id"]) not in in_category:
-                    continue
-                if use_category_ranking:
-                    if top_limit and int(recipient["category_position"]) > top_limit:
-                        continue
-                elif top_limit and int(recipient["position"]) > top_limit:
-                    continue
-            recipients.append(recipient)
-
+        positions = category_positions(standings, category_filter)
+        chosen = (
+            only(standings, selected_ids)
+            if selected_ids is not None
+            else awarded(standings, positions, top_limit=top_limit, by_category=use_category_ranking)
+        )
+        recipients = [self._recipient_payload(tournament, item, positions, category_filter) for item in chosen]
         if not recipients:
             raise AppError("Nenhum jogador encontrado para os filtros selecionados.")
         return recipients
@@ -1055,16 +1017,6 @@ class CertificateService:
         return top_n
 
     @staticmethod
-    def _category_positions(standings: list[dict[str, Any]]) -> dict[int, int]:
-        counters: dict[str, int] = {}
-        positions = {}
-        for standing in standings:
-            category = str(standing.get("category") or "Sem categoria").strip() or "Sem categoria"
-            counters[category] = counters.get(category, 0) + 1
-            positions[int(standing["player_id"])] = counters[category]
-        return positions
-
-    @staticmethod
     def _recipient_payload(
         tournament: dict[str, Any],
         standing: dict[str, Any],
@@ -1330,59 +1282,3 @@ class CertificateService:
             return image_reader_class(str(resolved_image))
         except Exception as exc:
             raise AppError(load_message) from exc
-
-    @staticmethod
-    def _render_template_text(template: str, recipient: dict[str, Any]) -> str:
-        if not template:
-            return ""
-        rendered = html.escape(template, quote=False).replace("\n", "<br/>")
-        for key, value in CertificateService._template_variables(recipient).items():
-            rendered = rendered.replace(f"{{{key}}}", CertificateService._escape_pdf_text(value))
-        return rendered
-
-    @staticmethod
-    def _plain_rendered_text(template: str, recipient: dict[str, Any]) -> str:
-        rendered = CertificateService._render_template_text(template, recipient)
-        return html.unescape(rendered.replace("<br/>", " "))
-
-    @staticmethod
-    def _template_variables(recipient: dict[str, Any]) -> dict[str, str]:
-        return {
-            "nome": str(recipient.get("name") or ""),
-            "torneio": str(recipient.get("tournament") or ""),
-            "local": str(recipient.get("location") or ""),
-            "periodo": str(recipient.get("date_range") or ""),
-            "data": str(recipient.get("date_range") or ""),
-            "posicao": str(recipient.get("position_label") or ""),
-            "posicao_numero": str(recipient.get("position") or ""),
-            "categoria": str(recipient.get("category") or ""),
-            "posicao_categoria": str(recipient.get("category_position_label") or ""),
-            "posicao_categoria_numero": str(recipient.get("category_position") or ""),
-            "pontos": str(recipient.get("points") or "0"),
-            "rating": str(recipient.get("rating") or ""),
-            "clube": str(recipient.get("club") or ""),
-            "turma": str(recipient.get("class_name") or ""),
-            "aula": str(recipient.get("session") or ""),
-            "evento": str(recipient.get("event") or ""),
-            "instrutor": str(recipient.get("instructor") or ""),
-            "professor": str(recipient.get("instructor") or ""),
-            "tipo": str(recipient.get("type_label") or recipient.get("member_type") or ""),
-            "status": str(recipient.get("status") or ""),
-            "nivel": str(recipient.get("learning_level") or ""),
-            "delta": str(recipient.get("last_delta") or ""),
-            "jogos": str(recipient.get("games") or ""),
-            "desempenho": str(recipient.get("last_performance") or ""),
-            "aproveitamento": str(recipient.get("score_rate") or ""),
-            "vitorias": str(recipient.get("wins") or ""),
-            "empates": str(recipient.get("draws") or ""),
-            "derrotas": str(recipient.get("losses") or ""),
-            "ultimo_torneio": str(recipient.get("last_tournament") or ""),
-            "codigo": str(recipient.get("verification_code") or ""),
-            "codigo_verificacao": str(recipient.get("verification_code") or ""),
-            "emissao": str(recipient.get("issued_at_label") or ""),
-            "emitido_em": str(recipient.get("issued_at_label") or ""),
-        }
-
-    @staticmethod
-    def _escape_pdf_text(value: str) -> str:
-        return html.escape(value, quote=False)
