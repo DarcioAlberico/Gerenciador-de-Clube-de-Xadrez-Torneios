@@ -12,6 +12,7 @@ from .screens.club import ClubPagesMixin
 from .screens.dashboard import DashboardPagesMixin
 from .screens.free_tournament import FreeTournamentMixin
 from src.services import friendly_mode
+from .operator_notices import OperatorNoticePump
 from .screens.home import HomePagesMixin
 from .screens.library import LibraryMixin
 from .screens.pairings import PairingPagesMixin
@@ -237,6 +238,7 @@ class AlbericusApp(
         self.local_result_server: LocalResultServer | None = None
         self._scheduled_dispatch_job: str | None = None
         self._arbitration_refresh_job: str | None = None
+        self._notice_pump = OperatorNoticePump(self)
 
         # Navegação central (registro único de destinos) — a casca monta.
         self._build_shell_navigation()
@@ -280,6 +282,7 @@ class AlbericusApp(
             except Exception:
                 pass  # silencioso: o job já rodou ou foi cancelado; nada a cancelar (nada a tratar)
             self._arbitration_refresh_job = None
+        self._notice_pump.stop()
         if self.local_result_server is not None:
             self.local_result_server.stop()
         self.destroy()
@@ -560,6 +563,7 @@ class AlbericusApp(
         self.show_home()
         self._refresh_statusbar()
         self._start_scheduled_dispatch()
+        self._notice_pump.start()
         # RGS-10: termina a reconciliação de retratos que ficou pendente.
         self._start_snapshot_reconciler()
 

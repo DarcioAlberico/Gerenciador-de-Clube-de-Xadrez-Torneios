@@ -402,7 +402,20 @@ class SecurityService:
                 keep_count = int(settings.get("backup_retention_count") or 10)
             except ValueError:
                 keep_count = 10
-        deleted = self.db.prune_backups(keep_count)
+        pruned = self.db.prune_backups(keep_count)
+        deleted = pruned.deleted
+        if pruned.failed:
+            nomes = ", ".join(item.name for item in pruned.failed)
+            self.audit(
+                "backup_retention_failed",
+                entity_type="backup",
+                description=f"Retenção não apagou {len(pruned.failed)} backup(s) antigo(s).",
+                metadata={"keep_count": keep_count, "failed": [str(item) for item in pruned.failed]},
+            )
+            self.db.notices.add(
+                f"A retenção não conseguiu apagar backup antigo: {nomes}. "
+                "Feche o programa que está usando o arquivo. Os backups novos não foram afetados."
+            )
         if deleted:
             self.audit(
                 "backup_retention_applied",

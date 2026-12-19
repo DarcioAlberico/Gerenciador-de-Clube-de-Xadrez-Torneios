@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 if TYPE_CHECKING:
     from .operator import Operator
+    from .operator_notices import OperatorNotices
 
 
 # Quanto uma conexão espera pelo bloqueio de escrita de outra (RGS-08).
@@ -27,6 +28,9 @@ class _DatabaseInfra:
     SCHEMA_VERSION: int
     db_path: Path
     backup_dir: Path
+    _default_backup_dir: Path
+    _backup_dir_in_fallback: Path | None
+    notices: OperatorNotices
     last_cloud_backup: dict[str, str] | None
 
     if TYPE_CHECKING:

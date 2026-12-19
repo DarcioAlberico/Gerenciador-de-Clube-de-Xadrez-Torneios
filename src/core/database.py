@@ -30,6 +30,7 @@ from .database_sync_audit import AuditMixin
 from .database_tournament_core import TournamentCoreMixin
 from .database_ui_prefs import UiPrefsMixin
 from .operator import Operator
+from .operator_notices import OperatorNotices
 
 logger = logging.getLogger(__name__)
 
@@ -457,7 +458,13 @@ class Database(
     ) -> None:
         using_default_db_path = db_path is None
         self.db_path = default_db_path() if db_path is None else Path(db_path)
-        self.backup_dir = Path(backup_dir) if backup_dir else default_backup_dir()
+        # A pasta padrão, e a em uso: a configurada, quando há uma gravada.
+        self._default_backup_dir = Path(backup_dir) if backup_dir else default_backup_dir()
+        self.backup_dir = self._default_backup_dir
+        # A pasta configurada que falhou no último backup, gravado na padrão.
+        self._backup_dir_in_fallback: Path | None = None
+        # Avisos para a tela mostrar, de qualquer thread e desde a abertura.
+        self.notices = OperatorNotices()
         # Resultado da última copia de backup para a nuvem (pasta sincronizada).
         # Preenchido por backup(); lido pela UI/SecurityService para reportar
         # status sem repetir a copia. Inicializado antes de qualquer backup de
@@ -629,9 +636,25 @@ class Database(
                 "Atualize o aplicativo antes de abrir este arquivo."
             )
 
+    def _use_saved_backup_dir(self, connection: sqlite3.Connection) -> None:
+        """A pasta configurada vale já para o retrato de antes da migração.
+
+        Lê direto a linha: nesta hora o esquema ainda é o antigo, e um banco
+        de antes das configurações nem tem a tabela.
+        """
+        if not connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'"
+        ).fetchone():
+            return
+        linha = connection.execute("SELECT value FROM app_settings WHERE key = 'backup_dir'").fetchone()
+        salvas = self._normalize_legacy_app_settings({"backup_dir": linha[0] if linha else ""})
+        if salvas["backup_dir"]:
+            self.backup_dir = Path(str(salvas["backup_dir"]))
+
     def _backup_before_schema_migration_if_needed(self) -> None:
         connection = sqlite3.connect(self.db_path)
         try:
+            self._use_saved_backup_dir(connection)
             schema_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
             if 0 < schema_version < self.SCHEMA_VERSION:
                 self.backup("before_schema_migration")
