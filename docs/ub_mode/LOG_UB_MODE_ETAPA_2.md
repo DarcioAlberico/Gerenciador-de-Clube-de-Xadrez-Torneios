@@ -25,7 +25,23 @@ A branch parte da pilha de PRs abertos, porque eles reescrevem as mesmas telas:
 
 ## 3. Medição
 
-@@MEDICAO@@
+Suíte inteira, com as janelas (Windows), um processo por arquivo. "Antes" é a
+base da seção 1 (`1291b40`). Nela, dois arquivos de tela estouraram o tempo, e
+parte da cobertura da UI saiu subestimada por isso.
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Testes que passam | 3.174 (2 falhas, 1 erro, 2 arquivos sem terminar) | 3.542 (0 falhas) |
+| Cobertura de `src` | 65,6 % | 74,1 % |
+| Funções com CRAP ≥ 10 | 504 | 395 |
+| Funções com CRAP ≥ 50 | 20 | 3 |
+| Pares do dryer ≥ 0,8 (`--sql`) | 1.012 | 956 |
+| Pares idênticos (1,00) | 104 | 93 |
+
+Das três funções ≥ 50, duas são a cascata de migração, com 100 % de cobertura; a
+terceira é `CertificatesView.reload_templates`, que o teste de diplomas não abre.
+
+Depois dessa suíte entraram só 13 testes (backup, recibo, importação, placar).
 
 ## 4. Defeitos corrigidos
 
@@ -156,4 +172,12 @@ A branch parte da pilha de PRs abertos, porque eles reescrevem as mesmas telas:
 
 ## 9. O que falta
 
-@@FALTA@@
+1. **Serviços grandes.** 292 funções fora da UI com CRAP de 10 a 64, quase todas
+   bem cobertas: o número é complexidade. As maiores: `adjust_team_board_player`,
+   `calculate_player_standings`, `calculate_team_standings`, `split_tournament`.
+   Valem a divisão quando outra mudança passar por elas.
+2. **`_validated_payload`** de membros, eventos e inventário: cobertura perto de
+   70 %; faltam testes das recusas.
+3. **Dryer:** os pares que sobram são, na maioria, a mesma forma com conteúdo
+   diferente (cada `save_X`, cada `reload`).
+4. **Seção 7**, que espera decisão do dono.
