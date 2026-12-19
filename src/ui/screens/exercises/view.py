@@ -192,29 +192,28 @@ class ExercisesView:
 
     # ---- Menus ------------------------------------------------------------ #
 
-    @staticmethod
-    def _fill(menu: Any, state: OptionMenuState, values: list[str], selected: Any) -> None:
-        menu.configure(values=values)
-        menu.set(state.label_for(selected))
+    def _fill_clubs(self, menu: Any, state: OptionMenuState, selected: Any) -> None:
+        state.fill(
+            menu, self.controller.clubs(), lambda c: club_label(c, CLUB_KIND_LABELS), selected, self.controller.club
+        )
 
-    def _club_values(self, state: OptionMenuState) -> list[str]:
-        return state.load(self.controller.clubs(), lambda c: club_label(c, CLUB_KIND_LABELS))
+    def _fill_levels(self, menu: Any, state: OptionMenuState, selected: Any) -> None:
+        state.fill(menu, self.controller.levels(), id_name_label, selected, self.controller.level)
 
     def reload_exercise_menus(self, club_id: Any = None, level_id: Any = None) -> None:
-        self._fill(self.club_option, self.exercise_clubs, self._club_values(self.exercise_clubs), club_id)
-        niveis = self.exercise_levels.load(self.controller.levels(), id_name_label)
-        self._fill(self.level_option, self.exercise_levels, niveis, level_id)
+        self._fill_clubs(self.club_option, self.exercise_clubs, club_id)
+        self._fill_levels(self.level_option, self.exercise_levels, level_id)
 
     def reload_list_menus(self, club_id: Any = None, class_id: Any = None, level_id: Any = None) -> None:
-        self._fill(self.list_club_option, self.list_clubs, self._club_values(self.list_clubs), club_id)
+        self._fill_clubs(self.list_club_option, self.list_clubs, club_id)
         self.reload_list_classes(class_id)
-        niveis = self.list_levels.load(self.controller.levels(), id_name_label)
-        self._fill(self.list_level_option, self.list_levels, niveis, level_id)
+        self._fill_levels(self.list_level_option, self.list_levels, level_id)
 
     def reload_list_classes(self, selected: Any = None) -> None:
         clube = self.list_clubs.id_for(self.list_club_option.get())
-        turmas = self.list_classes.load(self.controller.classes(clube), id_name_label)
-        self._fill(self.list_class_option, self.list_classes, turmas, selected)
+        self.list_classes.fill(
+            self.list_class_option, self.controller.classes(clube), id_name_label, selected, self.controller.class_info
+        )
 
     # ---- Ponte com o estado ----------------------------------------------- #
 

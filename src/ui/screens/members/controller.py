@@ -35,12 +35,18 @@ class MembersController:
     def clubs(self) -> list[dict[str, Any]]:
         return list(self.db.list_clubs(active_only=True))
 
+    def club(self, club_id: int) -> dict[str, Any] | None:
+        return self.db.get_club(club_id)
+
     def classes(self, club_id: int | None) -> list[dict[str, Any]]:
         """Turmas do clube; ``None`` traz as de todos os clubes (o filtro "Todos clubes")."""
         return list(self.db.list_classes(club_id=club_id, active_only=True))
 
     def levels(self) -> list[dict[str, Any]]:
         return list(self.db.list_learning_levels(active_only=True))
+
+    def level(self, level_id: int) -> dict[str, Any] | None:
+        return self.db.get_learning_level(level_id)
 
     def members(self, filtros: MemberFilters) -> list[dict[str, Any]]:
         return [m for m in self.db.list_members(active_only=False) if member_matches(m, filtros)]

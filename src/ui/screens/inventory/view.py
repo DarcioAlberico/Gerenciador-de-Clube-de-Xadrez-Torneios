@@ -182,9 +182,10 @@ class InventoryView:
     # ---- Leitura ---------------------------------------------------------- #
 
     def reload_clubs(self, selected: Any = None) -> None:
-        valores = self.clubs.load(self.controller.clubs(), lambda c: club_label(c, CLUB_KIND_LABELS))
-        self.club_option.configure(values=valores)
-        self.club_option.set(self.clubs.label_for(selected))
+        self.clubs.fill(
+            self.club_option, self.controller.clubs(), lambda c: club_label(c, CLUB_KIND_LABELS),
+            selected, self.controller.club,
+        )
 
     def _fill_tree(self, tree: Any, rows: list[tuple[Any, ...]]) -> None:
         tree.delete(*tree.get_children())

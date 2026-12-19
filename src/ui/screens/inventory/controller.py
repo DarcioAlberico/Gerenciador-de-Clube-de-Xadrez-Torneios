@@ -19,6 +19,9 @@ class InventoryController:
     def clubs(self) -> list[dict[str, Any]]:
         return list(self.db.list_clubs(active_only=True))
 
+    def club(self, club_id: int) -> dict[str, Any] | None:
+        return self.db.get_club(club_id)
+
     def members(self) -> list[dict[str, Any]]:
         return list(self.db.list_members(active_only=False))
 

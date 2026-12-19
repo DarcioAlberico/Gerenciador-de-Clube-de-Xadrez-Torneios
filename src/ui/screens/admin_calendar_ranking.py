@@ -16,6 +16,7 @@ from ..support import (
 )
 from src.services.rating.history import rating_history_lines
 from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce
+from .shared.options import OptionMenuState, club_label
 
 
 # Sub-mixin de Admin: calendário, ranking interno e comunicações.
@@ -71,7 +72,7 @@ class CalendarRankingMixin:
         tournament_option.grid(row=option_row + 7, column=0, padx=16, pady=(2, 0), sticky="ew")
 
         selected_event_id: dict[str, int | None] = {"value": None}
-        club_option_map: dict[str, int] = {}
+        clubs = OptionMenuState(fallback=("1 - Clube padrão (Clube)", 1))
         tournament_option_map: dict[str, int | None] = {"Sem torneio": None}
 
         right_panel = ctk.CTkFrame(body, fg_color="transparent")
@@ -135,26 +136,11 @@ class CalendarRankingMixin:
             },
         )
 
-        def club_label(club: dict[str, Any]) -> str:
-            kind = CLUB_KIND_LABELS.get(club.get("kind", "club"), club.get("kind", ""))
-            return f"{club['id']} - {club['name']} ({kind})"
-
         def load_club_options(selected_id: int | None = None) -> None:
-            club_option_map.clear()
-            values = []
-            for club in self.db.list_clubs(active_only=True):
-                label = club_label(club)
-                values.append(label)
-                club_option_map[label] = int(club["id"])
-            if not values:
-                values = ["1 - Clube padrão (Clube)"]
-                club_option_map[values[0]] = 1
-            club_option.configure(values=values)
-            chosen = next(
-                (label for label, club_id in club_option_map.items() if club_id == selected_id),
-                values[0],
+            clubs.fill(
+                club_option, self.db.list_clubs(active_only=True),
+                lambda club: club_label(club, CLUB_KIND_LABELS), selected_id, self.db.get_club,
             )
-            club_option.set(chosen)
 
         def load_tournament_options(selected_id: int | None = None) -> None:
             tournament_option_map.clear()
@@ -178,7 +164,7 @@ class CalendarRankingMixin:
         def event_payload() -> dict[str, Any]:
             self._refuse_invalid_dates(entries)
             return {
-                "club_id": club_option_map.get(club_option.get(), 1),
+                "club_id": clubs.id_for(club_option.get()) or 1,
                 "tournament_id": tournament_option_map.get(tournament_option.get()),
                 "title": entries["title"].get(),
                 "event_type": EVENT_TYPE_VALUES[type_option.get()],

@@ -206,9 +206,9 @@ class MembershipsTab:
         self.member_option.set(escolhido)
 
     def reload_plan_options(self, selected: int | None = None) -> None:
-        valores = self.plans.load(self.controller.active_plans(), plan_option_label)
-        self.plan_option.configure(values=valores)
-        self.plan_option.set(self.plans.label_for(selected))
+        self.plans.fill(
+            self.plan_option, self.controller.active_plans(), plan_option_label, selected, self.controller.plan
+        )
 
     def reload_summary(self) -> None:
         try:

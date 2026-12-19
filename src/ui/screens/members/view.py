@@ -242,11 +242,6 @@ class MembersView:
     # ---- Menus ------------------------------------------------------------ #
 
     @staticmethod
-    def _fill(menu: Any, state: OptionMenuState, values: list[str], selected: Any) -> None:
-        menu.configure(values=values)
-        menu.set(state.label_for(selected))
-
-    @staticmethod
     def _keep(menu: Any, state: OptionMenuState, values: list[str]) -> None:
         """Recarrega um filtro mantendo a escolha atual se ela ainda existir."""
         atual = menu.get()
@@ -256,7 +251,7 @@ class MembersView:
     def reload_clubs(self, selected: Any = None, class_id: Any = None) -> None:
         clubes = self.controller.clubs()
         rotulo = lambda c: club_label(c, CLUB_KIND_LABELS)  # noqa: E731
-        self._fill(self.club_option, self.clubs, self.clubs.load(clubes, rotulo), selected)
+        self.clubs.fill(self.club_option, clubes, rotulo, selected, self.controller.club)
         self.reload_classes(class_id)
         self._keep(self.club_filter, self.club_filter_menu, self.club_filter_menu.load(clubes, rotulo))
         self.reload_class_filter()
@@ -264,18 +259,22 @@ class MembersView:
     def reload_classes(self, selected: Any = None) -> None:
         clube = self.clubs.id_for(self.club_option.get())
         turmas = self.controller.classes(clube) if clube else []
-        self._fill(self.class_option, self.classes, self.classes.load(turmas, id_name_label), selected)
+        self.classes.fill(self.class_option, turmas, id_name_label, selected, self.controller.class_info)
 
     def reload_levels(self, selected: Any = None) -> None:
-        self._fill(self.level_option, self.levels, self.levels.load(self.controller.levels(), id_name_label), selected)
+        self.levels.fill(
+            self.level_option, self.controller.levels(), id_name_label, selected, self.controller.level
+        )
 
     def reload_class_filter(self, selected: int | None = None) -> None:
         clube = self.club_filter_menu.id_for(self.club_filter.get())
-        valores = self.class_filter_menu.load(self.controller.classes(clube), id_name_label)
+        turmas = self.controller.classes(clube)
         if selected is not None:
-            self._fill(self.class_filter, self.class_filter_menu, valores, selected)
+            self.class_filter_menu.fill(
+                self.class_filter, turmas, id_name_label, selected, self.controller.class_info
+            )
         else:
-            self._keep(self.class_filter, self.class_filter_menu, valores)
+            self._keep(self.class_filter, self.class_filter_menu, self.class_filter_menu.load(turmas, id_name_label))
 
     def reload_level_filter(self) -> None:
         valores = self.level_filter_menu.load(self.controller.levels(), id_name_label)

@@ -1267,6 +1267,7 @@
   "round.option": "Rodada {numero} - {status}",
   "round.status.closed": "encerrada",
   "round.status.generated": "em andamento",
+  "shared.option.inactive": "{nome} (inativo)",
   "shell.action.reload": "Recarregar tela (F5)",
   "shell.palette.empty": "Nenhuma ação corresponde.",
   "shell.palette.placeholder": "Buscar ação… (digite e Enter)",

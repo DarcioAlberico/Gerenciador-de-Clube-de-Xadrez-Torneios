@@ -186,27 +186,24 @@ class TrainingView:
 
     # ---- Menus ------------------------------------------------------------ #
 
-    @staticmethod
-    def _fill_menu(menu: Any, state: OptionMenuState, values: list[str], selected_id: Any) -> None:
-        menu.configure(values=values)
-        menu.set(state.label_for(selected_id))
-
     def reload_clubs(self, selected_id: int | None = None) -> None:
-        valores = self.clubs.load(self.controller.clubs(), lambda c: club_label(c, CLUB_KIND_LABELS))
-        self._fill_menu(self.club_option, self.clubs, valores, selected_id)
+        self.clubs.fill(
+            self.club_option, self.controller.clubs(), lambda c: club_label(c, CLUB_KIND_LABELS),
+            selected_id, self.controller.club,
+        )
 
     def reload_classes(self, selected_id: int | None = None) -> None:
-        valores = self.classes.load(self.controller.classes(self.current_club_id()), id_name_label)
-        self._fill_menu(self.class_option, self.classes, valores, selected_id)
+        turmas = self.controller.classes(self.current_club_id())
+        self.classes.fill(self.class_option, turmas, id_name_label, selected_id, self.controller.class_info)
 
     def reload_levels(self, selected_id: int | None = None) -> None:
-        valores = self.levels.load(self.controller.levels(), id_name_label)
-        self._fill_menu(self.level_option, self.levels, valores, selected_id)
+        self.levels.fill(
+            self.level_option, self.controller.levels(), id_name_label, selected_id, self.controller.level
+        )
 
     def reload_training_lists(self, selected_id: int | None = None) -> None:
         itens = self.controller.training_lists(self.current_club_id(), self.classes.id_for(self.class_option.get()))
-        valores = self.lists.load(itens, id_name_label)
-        self._fill_menu(self.list_option, self.lists, valores, selected_id)
+        self.lists.fill(self.list_option, itens, id_name_label, selected_id, self.controller.training_list)
 
     def current_club_id(self) -> int:
         return self.clubs.id_for(self.club_option.get()) or DEFAULT_CLUB_ID

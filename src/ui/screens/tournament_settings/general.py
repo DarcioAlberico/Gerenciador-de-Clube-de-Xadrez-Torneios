@@ -73,19 +73,20 @@ class GeneralTab:
             f"{c['id']} - {c['name'] or t('tournament_settings.club.unnamed')} "
             f"({CLUB_KIND_LABELS.get(c.get('kind', 'club'), c.get('kind', ''))})"
         )
-        valores = self.clubs.load(self.view.controller.clubs(), rotulo_clube)
         self.club_option = pilha.select(
-            t("tournament_settings.field.club"), valores, command=lambda _v: self.reload_classes()
+            t("tournament_settings.field.club"), [], command=lambda _v: self.reload_classes()
         )
-        self.club_option.set(self.clubs.label_for(int(tournament.get("club_id") or 1)))
+        self.clubs.fill(
+            self.club_option, self.view.controller.clubs(), rotulo_clube,
+            int(tournament.get("club_id") or 1), self.view.controller.club,
+        )
         self.class_option = pilha.select(t("tournament_settings.field.class"), [t("tournament_settings.option.no_class")])
         self.reload_classes(tournament.get("class_id"))
         self.refresh_scope_state()
 
     def reload_classes(self, selected: Any = None) -> None:
         turmas = self.view.controller.classes(self.clubs.id_for(self.club_option.get()))
-        self.class_option.configure(values=self.classes.load(turmas, id_name_label))
-        self.class_option.set(self.classes.label_for(selected))
+        self.classes.fill(self.class_option, turmas, id_name_label, selected, self.view.controller.class_info)
 
     def scope(self) -> str:
         return TOURNAMENT_SCOPE_VALUES[self.scope_option.get()]
