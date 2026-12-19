@@ -271,6 +271,7 @@ update_pairing_players
 update_pairing_result
 update_payment
 update_player
+update_player_entry
 update_player_official_data
 update_public_token_status
 update_referee

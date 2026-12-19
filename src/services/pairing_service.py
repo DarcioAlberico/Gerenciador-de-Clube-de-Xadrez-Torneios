@@ -212,6 +212,7 @@ from src.services.pairing.tiebreak_engine import (
     report_engine_ok as _report_engine_ok,
     strict_block_message as _strict_block_message,
 )
+from src.services.round_deletion import undo_round_effects as _undo_round_effects
 from src.services.team_match_results import (
     repair_corrected_matches as _repair_corrected_matches,
     resave_match_of_board as _resave_match_of_board,
@@ -2249,10 +2250,8 @@ class PairingService:
             return guardada
 
         ativos = [player for player in jogadores if int(player.get("active") or 0)]
-        escala = _assign_scheveningen_scale(
-            self._seeding(ativos, settings),
-            {int(player["id"]): player.get("scheveningen_group") for player in ativos},
-        )
+        grupos = {int(player["id"]): str(player.get("scheveningen_group") or "") for player in ativos}
+        escala = _assign_scheveningen_scale(self._seeding(ativos, settings), grupos)
         if persist:
             self.db.save_scheveningen_scale(tournament_id, escala)
             self.db.create_audit_event(
@@ -2260,6 +2259,8 @@ class PairingService:
                 tournament_id=int(tournament_id),
                 entity_type="tournament",
                 entity_id=int(tournament_id),
+                # O que o árbitro deu à mão: excluir a R1 desfaz só o sorteio.
+                before={"groups": {str(player_id): grupo for player_id, grupo in grupos.items() if grupo}},
                 after={
                     "scale": {
                         str(player_id): f"{grupo}{numero}"
@@ -3814,6 +3815,7 @@ class PairingService:
         self.db.backup_before("delete_generated_round", tournament_id=tournament_id, round_id=round_id)
         with self.db.transaction():
             self.db.delete_round(round_id)
+            _undo_round_effects(self.db, tournament_id, int(row["number"]))
             self.db.create_audit_event(
                 action="round_deleted",
                 tournament_id=tournament_id,
