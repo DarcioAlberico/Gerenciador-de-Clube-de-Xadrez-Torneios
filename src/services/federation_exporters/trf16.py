@@ -368,6 +368,7 @@ class TRF16Exporter:
             self._federation_warnings,
             self._fide_event_warnings,
             self._chief_arbiter_warnings,
+            self._initial_order_warnings,
             self._round_warnings,
             self._special_result_warnings,
             self._missing_round_date_warnings,
@@ -429,6 +430,15 @@ class TRF16Exporter:
         if self.export_service._trf_chief_arbiter(data.tournament_id, data.settings):
             return []
         return ["Torneio sem árbitro-chefe."]
+
+    @staticmethod
+    def _initial_order_warnings(data: _ValidationInput) -> list[str]:
+        if str(data.settings.get("initial_order") or "").strip() != "manual":
+            return []
+        return [
+            "Ordem inicial “Manual” não tem onde ser gravada: a numeração do TRF e o "
+            "emparceiramento seguem o rating principal."
+        ]
 
     def _round_warnings(self, data: _ValidationInput) -> list[str]:
         warnings: list[str] = []

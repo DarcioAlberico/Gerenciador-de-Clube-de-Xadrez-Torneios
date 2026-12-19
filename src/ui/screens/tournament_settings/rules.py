@@ -80,7 +80,8 @@ class RulesTab:
 
         pilha.section(t("tournament_settings.section.pairing"))
         self._menu(pilha, "initial_order", t("tournament_settings.field.initial_order"),
-                   INITIAL_ORDER_OPTIONS, s("initial_order", "rating"), "rating")
+                   INITIAL_ORDER_OPTIONS, s("initial_order", "rating"), "rating",
+                   help_text=t("tournament_settings.help.initial_order"))
         self._menu(pilha, "tournament_profile", t("tournament_settings.field.tournament_profile"),
                    TOURNAMENT_PROFILES, s("tournament_profile", "free"), "free")
         self._menu(pilha, "tournament_type", t("tournament_settings.field.tournament_type"),
