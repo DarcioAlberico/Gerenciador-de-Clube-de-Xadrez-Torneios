@@ -209,6 +209,7 @@ replace_tournament_categories
 replace_tournament_prizes
 replace_training_list_exercises
 restore_backup
+revoke_active_public_tokens
 revoke_certificate_issuance
 revoke_correction_unlocks
 rows_to_dicts
@@ -279,3 +280,4 @@ update_tournament_details
 update_tournament_status
 update_training_list
 update_training_session
+warn_if_backup_dir_unavailable
