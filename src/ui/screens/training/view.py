@@ -6,6 +6,7 @@ Antes: um método de 500 linhas em ``admin_training_finance.py``. Agora a regra
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import customtkinter as ctk
@@ -21,6 +22,7 @@ from ...support import (
     TRAINING_TYPE_VALUES,
 )
 from ..shared.options import OptionMenuState, club_label, id_name_label
+from ..shared.tables import select_row
 from .controller import TrainingController
 from .state import (
     DATE_FIELDS,
@@ -255,18 +257,9 @@ class TrainingView:
             linha = self.attendance_tree.insert("", "end", values=attendance_row(membro))
             self.state.attendance_members[linha] = int(membro["id"])
 
-    def _select_in_tree(self, session_id: int) -> None:
-        for item in self.sessions_tree.get_children():
-            valores = self.sessions_tree.item(item, "values")
-            if valores and int(valores[0]) == session_id:
-                self.sessions_tree.selection_set(item)
-                self.sessions_tree.see(item)
-                self._on_session_select()
-                return
-
-    def _refresh_after_save(self, session_id: int) -> None:
+    def _refresh_after_save(self, session_id: int, on_missing: Callable[[], None]) -> None:
         self.reload_sessions()
-        self._select_in_tree(session_id)
+        select_row(self.sessions_tree, session_id, self._on_session_select, on_missing)
 
     # ---- Seleção ---------------------------------------------------------- #
 
@@ -312,7 +305,7 @@ class TrainingView:
         except Exception as exc:
             self.host._show_error(exc)
             return
-        self._refresh_after_save(session_id)
+        self._refresh_after_save(session_id, self.clear_form)
 
     def _mark_selected(self) -> None:
         selecionado = self.attendance_tree.selection()
@@ -328,7 +321,8 @@ class TrainingView:
             self.host._show_error(exc)
             return
         self.attendance_notes_entry.delete(0, "end")
-        self._refresh_after_save(session_id)
+        # A chamada continua na sessão em curso, mesmo fora do filtro.
+        self._refresh_after_save(session_id, self.reload_attendance)
 
     def _mark_all(self) -> None:
         try:
@@ -338,4 +332,4 @@ class TrainingView:
         except Exception as exc:
             self.host._show_error(exc)
             return
-        self._refresh_after_save(session_id)
+        self._refresh_after_save(session_id, self.reload_attendance)

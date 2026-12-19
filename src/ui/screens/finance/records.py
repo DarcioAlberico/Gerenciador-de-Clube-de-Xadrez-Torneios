@@ -160,7 +160,7 @@ class RecordTab:
             self.host._show_error(exc)
             return
         self._changed()
-        select_row(self.tree, record_id, self._on_select)
+        select_row(self.tree, record_id, self._on_select, self.clear_form)
         self.host._show_toast(self.messages()["saved"], kind="success")
 
     def _delete(self) -> None:

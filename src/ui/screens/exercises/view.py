@@ -333,29 +333,32 @@ class ExercisesView:
         )
         if exercise_id:
             self.refresh_all()
-            select_row(self.exercises_tree, exercise_id, self._on_exercise_select)
+            select_row(self.exercises_tree, exercise_id, self._on_exercise_select, self.clear_exercise_form)
 
     def _toggle_exercise(self) -> None:
         exercise_id = self._attempt(lambda: self.controller.toggle_exercise(self.state.exercise_id))
         if not exercise_id:
             return
         self.reload_exercises()
-        select_row(self.exercises_tree, exercise_id, self._on_exercise_select)
         # Inativado some da tabela (filtro "Ativos") e o formulário ficava dizendo
-        # "Ativo": salvar de novo reativava calado. O formulário relê do banco.
-        exercicio = self.controller.exercise(exercise_id)
-        if exercicio:
-            self._show_exercise(exercicio)
+        # "Ativo": salvar de novo reativava calado. O formulário relê do banco, e
+        # fica no exercício para o mesmo botão desfazer um clique errado.
+        select_row(
+            self.exercises_tree, exercise_id, self._on_exercise_select,
+            lambda: self._show_exercise(self.controller.exercise(exercise_id)),
+        )
 
     def _save_list(self) -> None:
         list_id = self._attempt(lambda: self.controller.save_list(self.current_list_form(), self.state.list_id))
         if list_id:
             self.reload_lists()
-            select_row(self.lists_tree, list_id, self._on_list_select)
+            select_row(self.lists_tree, list_id, self._on_list_select, self.clear_list_form)
 
     def _after_items_change(self, list_id: int) -> None:
         self.refresh_all()
-        select_row(self.lists_tree, list_id, self._on_list_select)
+        # Aqui a busca costuma estar no nome do EXERCÍCIO a acrescentar: a lista
+        # sai da tabela, mas continua sendo a que se está montando.
+        select_row(self.lists_tree, list_id, self._on_list_select, self.reload_items)
 
     def _add_selected(self) -> None:
         list_id = self._attempt(

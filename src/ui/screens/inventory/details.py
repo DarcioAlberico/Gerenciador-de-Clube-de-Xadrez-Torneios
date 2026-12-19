@@ -209,10 +209,10 @@ class ItemDetails:
             return False
 
     def _save_loan(self) -> None:
-        def salvar() -> None:
-            self.state.loan_id = self.controller.save_loan(self.current_loan(), self.state.loan_id)
-
-        if self._attempt(salvar):
+        # O formulário solta o que salvou: preso a ele, o próximo empréstimo
+        # digitado trocava o membro deste em vez de abrir outro.
+        if self._attempt(lambda: self.controller.save_loan(self.current_loan(), self.state.loan_id)):
+            self.clear_loan()
             self.on_change()
 
     def _return_loan(self) -> None:
@@ -221,12 +221,10 @@ class ItemDetails:
             self.on_change()
 
     def _save_maintenance(self) -> None:
-        def salvar() -> None:
-            self.state.maintenance_id = self.controller.save_maintenance(
-                self.current_maintenance(), self.state.maintenance_id
-            )
-
-        if self._attempt(salvar):
+        if self._attempt(
+            lambda: self.controller.save_maintenance(self.current_maintenance(), self.state.maintenance_id)
+        ):
+            self.clear_maintenance()
             self.on_change()
 
     def _close_maintenance(self) -> None:

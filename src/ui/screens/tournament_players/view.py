@@ -14,7 +14,7 @@ import customtkinter as ctk
 
 from src.services.pairing.participation import status_description
 
-from ...components import FormStack, debounce, secondary_button
+from ...components import FormStack, debounce, secondary_button, while_alive
 from ...i18n import t
 from ...support import (
     FIDE_CATEGORIES,
@@ -95,10 +95,10 @@ class TournamentPlayersView:
             member_service=host.member_service,
             pairing_service=host.pairing_service,
         )
-        self.imports = PlayerImportActions(host, self.refresh)
+        self.imports = PlayerImportActions(host, lambda: while_alive(self.tree, self.refresh)())
         self.forms = RegistrationFormActions(host)
-        self.ratings = OfficialRatingActions(host, self.reload)
-        self.chess_results = ChessResultsActions(host, self.reload)
+        self.ratings = OfficialRatingActions(host, lambda: while_alive(self.tree, self.reload)())
+        self.chess_results = ChessResultsActions(host, lambda: while_alive(self.tree, self.reload)())
         self.entries: dict[str, Any] = {}
         self.member_map: dict[str, int] = {}
         self.selected_player_id: int | None = None
@@ -168,7 +168,8 @@ class TournamentPlayersView:
                     )
 
         pilha.section(t("players.section.list"))
-        self.search_entry = pilha.text(t("players.search"), placeholder=t("players.search.hint"))
+        # Fora do Enter da pilha: quem busca não está inscrevendo ninguém.
+        self.search_entry = pilha.text(t("players.search"), placeholder=t("players.search.hint"), submits=False)
         self.search_entry.bind("<KeyRelease>", debounce(self.search_entry, self.reload))
 
         self.member_option = pilha.select(
@@ -189,9 +190,7 @@ class TournamentPlayersView:
         self.status_option.set(PLAYER_STATUSES["active"])
         self._describe_status()
 
-        # Enter em qualquer campo do cadastro adiciona o jogador (F5.10): e o
-        # gesto de quem digita uma lista inteira de inscritos.
-        pilha.submit(self._add_player)
+        pilha.submit(self._save_player)
         self._build_scheveningen(form, pilha)
         self._build_buttons(form, pilha.row)
 
@@ -347,6 +346,18 @@ class TournamentPlayersView:
 
     # ---- Ações ------------------------------------------------------------ #
 
+    def _save_player(self) -> None:
+        """Enter num campo do cadastro: corrige quem está selecionado ou inscreve.
+
+        Sem seleção, inscrever é o gesto de quem digita uma lista inteira
+        (F5.10). Com seleção, o formulário é o de um inscrito, e inscrever de
+        novo criava um segundo jogador com o mesmo nome.
+        """
+        if self.selected_player_id:
+            self._update_player()
+        else:
+            self._add_player()
+
     def _add_player(self) -> None:
         try:
             refuse_invalid_dates(self.entries)
@@ -374,8 +385,13 @@ class TournamentPlayersView:
             if not self.selected_player_id:
                 raise self._app_error(t("players.error.select_player"))
             refuse_invalid_dates(self.entries)
-            self.controller.update(self.selected_player_id, self.current_form())
+            formulario = self.current_form()
+            self.controller.update(self.selected_player_id, formulario)
+            # Volta vazio, como depois de inscrever: preso ao corrigido, o
+            # próximo nome digitado + Enter o renomearia.
+            self.clear_form()
             self.reload()
+            self.host._show_toast(t("players.updated", nome=formulario.name.strip()), kind="success")
         except Exception as exc:
             self.host._show_error(exc)
 

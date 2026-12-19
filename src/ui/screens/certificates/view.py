@@ -31,7 +31,7 @@ import customtkinter as ctk
 
 from src.services.constants import CERTIFICATE_ORIENTATIONS, CERTIFICATE_TYPES
 
-from ...components import FormStack, primary_button, secondary_button
+from ...components import FormStack, primary_button, secondary_button, while_alive
 from ...i18n import t
 from ...support import BASE_DIR, CERTIFICATE_ORIENTATION_VALUES, CERTIFICATE_TYPE_VALUES, THEME_TEXT_SUB
 from .controller import CertificatesController
@@ -391,8 +391,7 @@ class CertificatesView:
     def reload_recipients(self) -> None:
         self.tree.delete(*self.tree.get_children())
         self.state.recipients = {}
-        for coluna, titulo in zip(RECIPIENT_COLUMNS, table_headings(self.context()), strict=True):
-            self.tree.heading(coluna, text=titulo)
+        self.tree.rename_headings(dict(zip(RECIPIENT_COLUMNS, table_headings(self.context()), strict=True)))
         try:
             linhas = self.controller.recipient_rows(self.context(), self.source_id())
         except Exception as exc:
@@ -542,7 +541,7 @@ class CertificatesView:
         caminho = _pdf_path(escolhido)
 
         def pronto(resultado: dict[str, Any]) -> None:
-            self.reload_history()
+            while_alive(self.history_tree, self.reload_history)()
             self.host._show_info(export_message(resultado))
 
         self.host._run_background(

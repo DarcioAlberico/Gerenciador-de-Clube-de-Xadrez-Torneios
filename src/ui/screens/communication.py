@@ -6,7 +6,9 @@ from ..support import (
     AppError,
     ctk,
 )
-from src.services.message_service import MessageService
+from ..i18n import t
+from ..mail_settings import mail_service, parse_port, saved_port
+from .shared.options import id_name_label
 
 class CommunicationPagesMixin:
     def show_communication(self) -> None:
@@ -18,12 +20,6 @@ class CommunicationPagesMixin:
         )
 
         settings = self.db.get_app_settings()
-        msg_service = MessageService(
-            smtp_server=settings.get("smtp_server", ""),
-            smtp_port=int(settings.get("smtp_port", 587)),
-            smtp_user=settings.get("smtp_user", ""),
-            smtp_password=settings.get("smtp_password", "")
-        )
 
         body = ctk.CTkFrame(self.content, fg_color="transparent")
         body.grid(row=1, column=0, padx=22, pady=(0, 22), sticky="nsew")
@@ -37,12 +33,12 @@ class CommunicationPagesMixin:
         tab_whatsapp = tabview.add("WhatsApp")
         tab_config = tabview.add("Config. SMTP")
 
-        self._build_email_tab(tab_email, msg_service)
-        self._build_bulk_tab(tab_bulk, msg_service)
-        self._build_whatsapp_tab(tab_whatsapp, msg_service)
+        self._build_email_tab(tab_email)
+        self._build_bulk_tab(tab_bulk)
+        self._build_whatsapp_tab(tab_whatsapp)
         self._build_smtp_config_tab(tab_config, settings)
 
-    def _build_email_tab(self, parent: ctk.CTkFrame, msg_service: MessageService) -> None:
+    def _build_email_tab(self, parent: ctk.CTkFrame) -> None:
         parent.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(parent, text="Destinatário (E-mail):").grid(row=0, column=0, padx=16, pady=(16, 4), sticky="w")
@@ -68,8 +64,9 @@ class CommunicationPagesMixin:
                 self._show_error("Preencha todos os campos do e-mail.")
                 return
 
+            servico = mail_service(self.db.get_app_settings())
             self._run_background(
-                lambda: msg_service.send_email(to_email, subject, body_text),
+                lambda: servico.send_email(to_email, subject, body_text),
                 on_success=lambda _result: self._show_toast("E-mail enviado com sucesso!", kind="success"),
                 busy_message="Enviando e-mail...",
                 busy_widget=btn,
@@ -78,14 +75,14 @@ class CommunicationPagesMixin:
         btn = ctk.CTkButton(parent, text="Enviar E-mail", command=do_send_email)
         btn.grid(row=6, column=0, padx=16, pady=(0, 16), sticky="w")
 
-    def _build_bulk_tab(self, parent: ctk.CTkFrame, msg_service: MessageService) -> None:
+    def _build_bulk_tab(self, parent: ctk.CTkFrame) -> None:
         parent.grid_columnconfigure(0, weight=1)
 
         # Publico-alvo: define como os destinatários são resolvidos.
         classes = self.db.list_classes(active_only=True)
-        class_by_label = {f"{c['name']}": int(c["id"]) for c in classes}
+        class_by_label = {id_name_label(c): int(c["id"]) for c in classes}
         # Ordem de exibição estável, restrita aos tipos válidos (sem drift).
-        member_types = [t for t in ["socio", "aluno", "convidado", "visitante"] if t in MEMBER_TYPES]
+        member_types = [tipo for tipo in ["socio", "aluno", "convidado", "visitante"] if tipo in MEMBER_TYPES]
 
         ctk.CTkLabel(parent, text="Público-alvo:").grid(row=0, column=0, padx=16, pady=(16, 4), sticky="w")
         audience_option = ctk.CTkOptionMenu(
@@ -209,9 +206,10 @@ class CommunicationPagesMixin:
             ):
                 return
 
+            servico = mail_service(self.db.get_app_settings())
             self._run_background(
                 lambda: self.communication_service.bulk_email_members(
-                    msg_service, subject, body_text, **kwargs
+                    servico, subject, body_text, **kwargs
                 ),
                 on_success=lambda summary: self._show_info(
                     "Disparo concluído.\n\n"
@@ -227,7 +225,7 @@ class CommunicationPagesMixin:
         bulk_button.grid(row=10, column=0, padx=16, pady=(0, 8), sticky="w")
         load_pending()
 
-    def _build_whatsapp_tab(self, parent: ctk.CTkFrame, msg_service: MessageService) -> None:
+    def _build_whatsapp_tab(self, parent: ctk.CTkFrame) -> None:
         parent.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(parent, text="Número do WhatsApp (com DDD):").grid(row=0, column=0, padx=16, pady=(16, 4), sticky="w")
@@ -246,7 +244,7 @@ class CommunicationPagesMixin:
             if not phone or not body_text:
                 self._show_error("Preencha o número e a mensagem.")
                 return
-            msg_service.open_whatsapp(phone, body_text)
+            mail_service(self.db.get_app_settings()).open_whatsapp(phone, body_text)
 
         btn = ctk.CTkButton(parent, text="Abrir no WhatsApp", command=do_open_whatsapp)
         btn.grid(row=4, column=0, padx=16, pady=(0, 16), sticky="w")
@@ -263,7 +261,7 @@ class CommunicationPagesMixin:
         ctk.CTkLabel(form, text="Porta SMTP").grid(row=2, column=0, padx=16, pady=(8, 4), sticky="w")
         port_entry = ctk.CTkEntry(form, width=100)
         port_entry.grid(row=3, column=0, padx=16, pady=(0, 12), sticky="w")
-        port_entry.insert(0, settings.get("smtp_port", "587"))
+        port_entry.insert(0, str(saved_port(settings)))
 
         ctk.CTkLabel(form, text="Usuário (E-mail)").grid(row=4, column=0, padx=16, pady=(8, 4), sticky="w")
         user_entry = ctk.CTkEntry(form, width=300)
@@ -277,9 +275,13 @@ class CommunicationPagesMixin:
 
         def save_smtp():
             self.require_permission("settings_write")
+            porta = parse_port(port_entry.get())
+            if porta is None:
+                self._show_error(t("communication.smtp.error.port"))
+                return
             self.db.save_app_settings({
                 "smtp_server": server_entry.get().strip(),
-                "smtp_port": port_entry.get().strip(),
+                "smtp_port": str(porta),
                 "smtp_user": user_entry.get().strip(),
                 "smtp_password": pass_entry.get().strip()
             })

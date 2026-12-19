@@ -21,20 +21,18 @@ __all__ = ["TimeControlMixin", "compose_time_control"]
 class TimeControlMixin:
     def _make_time_control_menu(self, parent: ctk.CTkFrame, width: int = 230) -> ctk.CTkOptionMenu:
         var = ctk.StringVar(value=DEFAULT_PRESET)
+        escolhido = [DEFAULT_PRESET]  # o último ritmo de verdade: é para ele que o cancelar volta
         menu = select_field(parent, values=menu_values(), variable=var)
 
         def mostrar(valor: str) -> None:
             menu.configure(values=with_value(list(menu.cget("values")), valor))
             var.set(valor)
+            escolhido[0] = valor
 
         def on_change(choice: str) -> None:
-            if choice != custom_option():
-                return
-            personalizado = self._open_time_control_builder()
-            if personalizado:
-                mostrar(personalizado)
-            else:
-                var.set(DEFAULT_PRESET)
+            if choice == custom_option():
+                choice = self._open_time_control_builder() or escolhido[0]
+            mostrar(choice)
 
         menu.configure(command=on_change)
 

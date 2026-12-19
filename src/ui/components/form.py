@@ -103,12 +103,18 @@ class FormStack:
         builder: Callable[[Any], Any],
         *,
         help_text: str = "",
+        submits: bool = True,
     ) -> Any:
-        """Rótulo + campo + linha de mensagem, como unidade (``labeled_field``)."""
+        """Rótulo + campo + linha de mensagem, como unidade (``labeled_field``).
+
+        ``submits=False`` para o campo que mora no formulário mas não é dele (a
+        busca da lista): nele o Enter não dispara a ação primária.
+        """
         box, campo = labeled_field(self.panel, label, builder, help_text=help_text)
         self.place(box, "field")
-        self._fields.append(campo)
-        self._bind_submit(campo)
+        if submits:
+            self._fields.append(campo)
+            self._bind_submit(campo)
         return campo
 
     # ---- Teclado (F5.10 / P3-13) ------------------------------------------
@@ -170,11 +176,14 @@ class FormStack:
 
     # ---- Atalhos de campo (a anatomia da F5.2 sem repetir o builder) ------- #
 
-    def text(self, label: str, *, placeholder: str = "", help_text: str = "", **kwargs: Any) -> Any:
+    def text(
+        self, label: str, *, placeholder: str = "", help_text: str = "", submits: bool = True, **kwargs: Any
+    ) -> Any:
         return self.field(
             label,
             lambda box: text_field(box, placeholder=placeholder or label, **kwargs),
             help_text=help_text,
+            submits=submits,
         )
 
     def select(
