@@ -18,9 +18,15 @@ if TYPE_CHECKING:
     from .operator import Operator
 
 
+# Quanto uma conexão espera pelo bloqueio de escrita de outra (RGS-08).
+BUSY_TIMEOUT_MS = 5000
+
+
 class _DatabaseInfra:
     # Atributos de instância definidos no __init__ da fachada Database:
     db_path: Path
+    backup_dir: Path
+    last_cloud_backup: dict[str, str] | None
 
     if TYPE_CHECKING:
         # connect() real e um @contextmanager sem anotação de retorno; o mypy o
@@ -57,12 +63,29 @@ class _DatabaseInfra:
         # Config/base que permanece na fachada Database e e usada por mixins:
         def get_app_settings(self) -> dict[str, Any]: ...
 
+        def initialize(self) -> None: ...
+
         def save_app_settings(self, settings: dict[str, Any]) -> None: ...
 
         def _get_connection(self) -> AbstractContextManager[Any]: ...
 
         # Métodos de outros mixins chamados cross-dominio (fornecidos pela fachada):
         def get_club(self, club_id: int = 1) -> dict[str, Any] | None: ...
+
+        def create_audit_event(
+            self,
+            action: str,
+            tournament_id: int | None = None,
+            round_id: int | None = None,
+            entity_type: str = "",
+            entity_id: int | None = None,
+            reason: str = "",
+            before: Mapping[str, Any] | list[Any] | None = None,
+            after: Mapping[str, Any] | list[Any] | None = None,
+            metadata: Mapping[str, Any] | None = None,
+            actor: str = "",
+            role: str = "",
+        ) -> int: ...
 
         def create_player(
             self,
