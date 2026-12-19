@@ -333,7 +333,10 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
             _new_frame_bg  = _frame_lbl_to_key.get(frame_bg_option.get(), "slate")
 
             export_dir.mkdir(parents=True, exist_ok=True)
-            backup_dir.mkdir(parents=True, exist_ok=True)
+            if backup_dir != self.db.backup_dir:
+                # Só a pasta nova é conferida: com a antiga fora do lugar, as
+                # outras configurações e o backup manual continuam funcionando.
+                backup_dir.mkdir(parents=True, exist_ok=True)
             self.db.save_app_settings(
                 {
                     "appearance_mode": appearance_values[appearance_option.get()],

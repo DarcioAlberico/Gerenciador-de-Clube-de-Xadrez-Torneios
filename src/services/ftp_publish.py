@@ -15,6 +15,7 @@ import html
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
 
@@ -30,11 +31,22 @@ def list_images(local_dir: str | Path) -> list[Path]:
     )
 
 
+# Assina a galeria: só um ``index.html`` nosso pode ser regravado na pasta do usuário.
+GALLERY_MARK = '<meta name="generator" content="Albericus: álbum de fotos">'
+# As galerias de antes da assinatura se reconhecem pela grade, que só elas têm.
+_OLD_GALLERY_MARK = ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;padding:16px}"
+
+
+def is_our_gallery(page: str) -> bool:
+    """A página foi gerada por ``build_gallery_html``, nesta ou em versão anterior."""
+    return GALLERY_MARK in page or _OLD_GALLERY_MARK in page
+
+
 def build_gallery_html(image_names: list[str], title: str) -> str:
     """HTML simples e responsivo de galeria (referencia as imagens por nome)."""
     safe_title = html.escape(title or "Álbum de fotos")
     cards = "\n".join(
-        f'      <figure><img src="{html.escape(name)}" alt="{html.escape(name)}" loading="lazy">'
+        f'      <figure><img src="{html.escape(quote(name))}" alt="{html.escape(name)}" loading="lazy">'
         f"<figcaption>{html.escape(name)}</figcaption></figure>"
         for name in image_names
     )
@@ -43,6 +55,7 @@ def build_gallery_html(image_names: list[str], title: str) -> str:
         '<html lang="pt-br">\n<head>\n'
         '  <meta charset="utf-8">\n'
         '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"  {GALLERY_MARK}\n"
         f"  <title>{safe_title}</title>\n"
         "  <style>\n"
         "    body{font-family:system-ui,Arial,sans-serif;margin:0;background:#0b0f19;color:#f1f5f9}\n"
