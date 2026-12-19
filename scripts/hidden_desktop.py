@@ -3,7 +3,8 @@
 Os testes ``gui`` e as capturas de tela abrem janelas de verdade. Rodados por
 aqui, elas nascem numa área de trabalho à parte (``CreateDesktop``): existem,
 são desenhadas e recebem eventos, mas nunca aparecem na tela nem roubam o foco
-de quem está usando o computador. Os processos filhos herdam a área.
+de quem está usando o computador. Os processos filhos herdam a área e a
+prioridade de CPU, que fica abaixo do normal.
 
 Uso:
     uv run --extra dev python scripts/hidden_desktop.py python -m pytest -m gui
@@ -79,7 +80,9 @@ def rodar(comando: list[str], timeout: float | None = None) -> int:
             None,
             None,
             True,
-            win32con.CREATE_SUSPENDED | win32con.CREATE_NO_WINDOW,
+            win32con.CREATE_SUSPENDED
+            | win32con.CREATE_NO_WINDOW
+            | win32process.BELOW_NORMAL_PRIORITY_CLASS,
             None,
             None,
             inicio,
