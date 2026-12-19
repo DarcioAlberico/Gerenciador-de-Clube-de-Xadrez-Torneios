@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
 
 from src.domain.dates import Data, is_iso_date, parse_date
+from src.domain.reference_period import normalize_reference_period
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.numeric_fields import money_field
@@ -333,13 +334,13 @@ class FinanceService:
     def _has_open_payment_for_reference(self, member_id: int, plan_id: int, reference_period: str) -> bool:
         return any(
             int(payment.get("plan_id") or 0) == plan_id
-            and str(payment.get("reference_period") or "").strip() == reference_period
+            and normalize_reference_period(str(payment.get("reference_period") or "")) == reference_period
             for payment in self.db.list_payments(member_id=member_id, include_canceled=False)
         )
 
     @staticmethod
     def _validated_reference_period(value: str) -> str:
-        reference = value.strip()
+        reference = normalize_reference_period(value)
         parts = reference.split("-")
         if len(parts) != 2 or len(parts[0]) != 4 or len(parts[1]) != 2:
             raise AppError("Informe a referência no formato AAAA-MM.")
@@ -414,7 +415,7 @@ class FinanceService:
             "member_id": member_id,
             "plan_id": plan_id or None,
             "description": description,
-            "reference_period": str(data.get("reference_period", "")),
+            "reference_period": normalize_reference_period(str(data.get("reference_period", ""))),
             "due_date": due_date,
             "payment_date": payment_date,
             "amount": amount,

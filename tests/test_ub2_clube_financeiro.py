@@ -77,3 +77,35 @@ class InadimplentesDoPainelTest(_Financeiro):
         self.assertEqual(1, atrasados)
         (aviso,) = [p for p in build_pendencies(HomeSnapshot(defaulters=atrasados)) if p.key == "financeiro"]
         self.assertEqual("1 membro com mensalidade em atraso", aviso.title)
+
+
+class CobrancaUnicaTest(_Financeiro):
+    def setUp(self) -> None:
+        super().setUp()
+        self.plano = self.finance_service.save_plan({"name": "Mensal", "amount": "100"})
+
+    def _gerar(self) -> tuple[int, int]:
+        feito = self.finance_service.generate_recurring_payments(self.plano, "2026-01", "2026-01-10")
+        return feito["created"], feito["skipped"]
+
+    def _referencia(self, digitado: str) -> str:
+        lancamento = self._lancar(plano=self.plano, amount="100", reference_period=digitado, status="pending")
+        return self.db.get_payment(lancamento)["reference_period"]
+
+    def test_mes_lancado_a_mao_nao_e_cobrado_de_novo(self) -> None:
+        self.assertEqual("2026-01", self._referencia("01/2026"))
+        self.assertEqual((0, 1), self._gerar())
+
+    def test_referencia_gravada_antes_da_regra_tambem_conta(self) -> None:
+        self.db.create_payment(self.membro, self.plano, reference_period="1/2026", amount=100)
+        self.assertEqual((0, 1), self._gerar())
+
+    def test_formas_aceitas_e_texto_livre(self) -> None:
+        casos = {
+            "1/2026": "2026-01", "12-2026": "2026-12", " 2026-01 ": "2026-01",
+            "13/2026": "13/2026", "0/2026": "0/2026", "10/01/2026": "10/01/2026", "01/26": "01/26",
+            "Janeiro/2026": "Janeiro/2026", "Curso de férias": "Curso de férias", "": "",
+        }
+        for digitado, esperado in casos.items():
+            with self.subTest(digitado):
+                self.assertEqual(esperado, self._referencia(digitado))
