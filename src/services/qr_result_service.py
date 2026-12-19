@@ -210,6 +210,35 @@ class QRResultService:
             after={"status": "rejected", "reviewer": reviewer},
         )
 
+    @requires("tournament_write")
+    @atomic
+    def invalidate_pairings(self, tournament_id: int, round_id: int, pairing_ids: list[int], reason: str) -> None:
+        """A mesa mudou de cores ou de jogador: o QR impresso e o envio não valem mais.
+
+        O envio diz "1-0" sem dizer de quem: aprovado depois da troca, dava a
+        vitória ao adversário. A súmula nova traz um QR novo.
+        """
+        motivo = f"A mesa mudou depois do envio: {reason}"
+        for submission in self.db.list_result_submissions(tournament_id, status="submitted", limit=5000):
+            if int(submission["pairing_id"]) in pairing_ids:
+                self.reject_submission(int(submission["id"]), reason=motivo)
+        revogadas = []
+        for pairing_id in pairing_ids:
+            token = self.db.get_active_public_token_for_pairing(pairing_id)
+            if token:
+                self.db.update_public_token_status(int(token["id"]), "revoked")
+                revogadas.append(int(pairing_id))
+        if revogadas:
+            self.db.create_audit_event(
+                action="public_result_tokens_revoked",
+                tournament_id=tournament_id,
+                round_id=round_id,
+                entity_type="round",
+                entity_id=round_id,
+                reason=reason,
+                after={"pairing_ids": revogadas},
+            )
+
     def _pending_submission(self, submission_id: int) -> dict[str, Any]:
         submission = self.db.get_result_submission(submission_id)
         if not submission:

@@ -212,6 +212,7 @@ from src.services.pairing.tiebreak_engine import (
     report_engine_ok as _report_engine_ok,
     strict_block_message as _strict_block_message,
 )
+from src.services.qr_result_service import QRResultService
 from src.services.round_deletion import undo_round_effects as _undo_round_effects
 from src.services.team_match_results import (
     repair_corrected_matches as _repair_corrected_matches,
@@ -4009,7 +4010,11 @@ class PairingService:
             int(source_player_id),
             int(replacement_player_id),
         )
-        self.db.update_pairing_players(pairing_updates)
+        with self.db.transaction():
+            self.db.update_pairing_players(pairing_updates)
+            QRResultService(self.db).invalidate_pairings(
+                tournament_id, round_id, [update[0] for update in pairing_updates], motivo
+            )
         logger.info(
             "Ajuste manual na rodada %s: mesa %s, cor %s, jogador %s",
             round_id,
@@ -4064,6 +4069,7 @@ class PairingService:
             metadata={"round_number": round_number, "checker": check.as_dict()},
         )
 
+    @requires("tournament_write")
     def swap_pairing_colors(
         self, tournament_id: int, round_id: int, pairing_id: int, *, reason: str = ""
     ) -> None:
@@ -4094,7 +4100,9 @@ class PairingService:
             raise AppError("Limpe o resultado da mesa antes de trocar cores.")
 
         before_pairings = self.db.get_pairings_for_round(round_id)
-        self.db.swap_pairing_colors(pairing_id)
+        with self.db.transaction():
+            self.db.swap_pairing_colors(pairing_id)
+            QRResultService(self.db).invalidate_pairings(tournament_id, round_id, [int(pairing_id)], motivo)
         logger.info("Cores trocadas na mesa %s", pairing_id)
         self._record_manual_adjustment(
             tournament_id,
