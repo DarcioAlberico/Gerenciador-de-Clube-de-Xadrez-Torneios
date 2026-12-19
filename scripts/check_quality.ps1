@@ -7,9 +7,15 @@
     padrão, também a suíte de janela — que só roda aqui, no Windows, onde o app
     é entregue. Cada passo é nomeado: falhou, você sabe qual.
 
+    As janelas da suíte abrem numa área de trabalho oculta
+    (scripts/hidden_desktop.py): dá para usar o computador enquanto ela roda.
+
 .PARAMETER Fast
     Só os passos estáticos (compilação, lint, tipos). Segundos, não minutos —
     serve para rodar antes de cada commit.
+
+.PARAMETER Visivel
+    Abre as janelas da suíte na tela, para ver o que um teste está fazendo.
 
 .PARAMETER NoGui
     Pula a suíte marcada como 'gui'. É o que o CI faz, por não ter display.
@@ -21,7 +27,8 @@
 [CmdletBinding()]
 param(
     [switch]$Fast,
-    [switch]$NoGui
+    [switch]$NoGui,
+    [switch]$Visivel
 )
 
 $ErrorActionPreference = "Stop"
@@ -61,8 +68,13 @@ if (-not $Fast) {
     if ($NoGui) {
         Invoke-Step "Testes sem janela" { uv run --extra dev pytest -m "not gui" }
     }
+    elseif ($Visivel) {
+        Invoke-Step "Testes (suíte completa, janelas na tela)" { uv run --extra dev pytest }
+    }
     else {
-        Invoke-Step "Testes (suíte completa)" { uv run --extra dev pytest }
+        Invoke-Step "Testes (suíte completa, área oculta)" {
+            uv run --extra dev python scripts/hidden_desktop.py python -m pytest
+        }
     }
 }
 

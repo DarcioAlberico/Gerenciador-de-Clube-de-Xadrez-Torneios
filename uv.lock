@@ -47,6 +47,7 @@ dev = [
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-timeout" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "radon" },
     { name = "ruff" },
 ]
@@ -69,6 +70,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
     { name = "pytest-timeout", marker = "extra == 'dev'", specifier = ">=2.3" },
     { name = "python-chess", specifier = ">=1.999" },
+    { name = "pywin32", marker = "sys_platform == 'win32' and extra == 'dev'", specifier = ">=306" },
     { name = "qrcode", extras = ["pil"], specifier = ">=7.4.2" },
     { name = "radon", marker = "extra == 'dev'", specifier = ">=6.0" },
     { name = "reportlab", specifier = ">=4.2.0" },

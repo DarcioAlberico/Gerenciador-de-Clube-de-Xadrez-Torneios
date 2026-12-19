@@ -454,7 +454,13 @@ uv sync --extra dev
 .\scripts\check_quality.ps1
 ```
 
-O script compila os módulos, roda `ruff`, `mypy` e a suite de testes.
+O script compila os módulos, roda `ruff`, `mypy` e a suite de testes. As janelas
+da suíte abrem numa área de trabalho oculta: dá para usar o computador enquanto
+ela roda. Para ver as janelas, use `-Visivel`. Para rodar só um arquivo assim:
+
+```bash
+uv run --extra dev python scripts/hidden_desktop.py python -m pytest tests/test_x.py
+```
 
 Ferramentas de qualidade do código (ub-mode):
 
