@@ -14,17 +14,22 @@ from pathlib import Path
 from typing import Any
 
 from ._database_base import _DatabaseInfra
-from .backup_files import copy_database
+from .backup_files import check_restorable, copy_database, is_complete_file, write_backup
 
 logger = logging.getLogger(__name__)
 
+BEFORE_RESTORE = "before_restore"
+BEFORE_SCHEMA_MIGRATION = "before_schema_migration"
 # Retratos de segurança (RG2-01): ficam fora da cota comum da retenção, com uma
 # cota própria. São o caminho de volta de uma migração, de uma restauração e
 # da normalização de datas — os únicos que ninguém recria depois.
 SAFETY_BACKUP_REASONS = frozenset(
-    {"before_schema_migration", "before_restore", "before_normalizar_datas"}
+    {BEFORE_SCHEMA_MIGRATION, BEFORE_RESTORE, "before_normalizar_datas"}
 )
 SAFETY_BACKUP_KEEP = 3
+# Retratos do banco como ele está, sem conferir: um defeito nele não pode
+# impedir a restauração de um backup bom, nem o programa de abrir.
+AS_IS_BACKUP_REASONS = frozenset({BEFORE_SCHEMA_MIGRATION, BEFORE_RESTORE})
 
 
 class BackupMixin(_DatabaseInfra):
@@ -39,26 +44,15 @@ class BackupMixin(_DatabaseInfra):
         safe_reason = safe_reason or "manual"
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.backup_dir.mkdir(parents=True, exist_ok=True)
-        backup_path = self._unique_backup_path(f"{self.db_path.stem}_{safe_reason}_{timestamp}")
-        copy_database(self.db_path, backup_path)
+        backup_path = write_backup(
+            self.db_path,
+            self.backup_dir,
+            f"{self.db_path.stem}_{safe_reason}_{timestamp}",
+            verify=safe_reason not in AS_IS_BACKUP_REASONS,
+        )
 
         self.last_cloud_backup = self.copy_backup_to_cloud(backup_path)
         return backup_path
-
-    def _unique_backup_path(self, stem: str) -> Path:
-        """Nome livre na pasta de backups (RGS-11).
-
-        O carimbo tem resolução de segundos: dois backups no mesmo segundo
-        gravavam no MESMO arquivo, e o segundo apagava o primeiro.
-        """
-        suffix = self.db_path.suffix
-        candidate = self.backup_dir / f"{stem}{suffix}"
-        counter = 2
-        while candidate.exists():
-            candidate = self.backup_dir / f"{stem}_{counter}{suffix}"
-            counter += 1
-        return candidate
 
     def copy_backup_to_cloud(self, backup_path: Path | str) -> dict[str, str]:
         """Copia um backup para a pasta de nuvem configurada (`cloud_sync_dir`),
@@ -119,7 +113,7 @@ class BackupMixin(_DatabaseInfra):
     def list_backups(self) -> list[dict[str, Any]]:
         """Os backups do Albericus nesta pasta, do mais novo ao mais antigo (RG2-01).
 
-        Só o nome que ``backup`` escreve, e nunca o banco vivo: com a pasta de
+        Só o nome que ``backup`` escreve, com o arquivo inteiro, e nunca o banco vivo: com a pasta de
         backups apontada para a pasta do banco, qualquer ``.db`` dali entrava
         na lista — e a retenção apagava o banco de trabalho. A ordem é por
         ``st_mtime_ns`` (a de texto tinha resolução de segundo) e, no empate,
@@ -131,7 +125,7 @@ class BackupMixin(_DatabaseInfra):
         backups = []
         for path in self.backup_dir.glob(f"*{self.db_path.suffix}"):
             achado = padrao.match(path.name)
-            if achado is None or not path.is_file() or path.resolve() == vivo:
+            if achado is None or not path.is_file() or path.resolve() == vivo or not is_complete_file(path):
                 continue
             stat = path.stat()
             backups.append(
@@ -184,7 +178,8 @@ class BackupMixin(_DatabaseInfra):
         if source_path != backup_root and backup_root not in source_path.parents:
             raise ValueError("Por segurança, restaure apenas arquivos da pasta de backups configurada.")
 
-        safety_backup = self.backup("before_restore")
+        check_restorable(source_path, self.SCHEMA_VERSION)
+        safety_backup = self.backup(BEFORE_RESTORE)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         try:
             copy_database(source_path, self.db_path)

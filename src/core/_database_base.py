@@ -24,6 +24,7 @@ BUSY_TIMEOUT_MS = 5000
 
 class _DatabaseInfra:
     # Atributos de instância definidos no __init__ da fachada Database:
+    SCHEMA_VERSION: int
     db_path: Path
     backup_dir: Path
     last_cloud_backup: dict[str, str] | None

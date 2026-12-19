@@ -16,6 +16,7 @@ from time import monotonic
 from typing import Any, Mapping, TYPE_CHECKING
 
 from src.domain.dates import is_iso_date
+from src.core.backup_files import InvalidBackupError
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.core.operator import SYSTEM_ACTOR, Operator
 from src.config.permissions import ROLE_PERMISSIONS
@@ -381,7 +382,10 @@ class SecurityService:
     def restore_backup(self, backup_path: Path | str) -> Path:
         self.require_permission("settings_write")
         source = Path(backup_path)
-        safety_backup = self.db.restore_backup(source)
+        try:
+            safety_backup = self.db.restore_backup(source)
+        except InvalidBackupError as exc:
+            raise AppError(str(exc)) from exc
         self.audit(
             "backup_restored",
             entity_type="backup",
