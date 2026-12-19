@@ -15,7 +15,7 @@ from typing import Any, Mapping, Sequence
 
 from src.domain.dates import DataInvalida, ResultadoData, parse_trf_date, parse_trf_round_date, storage_text
 from src.services.categories.matching import normalized_sex
-from src.services.results_registry import code_from_trf_letter
+from src.services.results_registry import RESULT_CODES, code_from_trf_letter, code_from_trf_letters
 from src.services.trf_layout import (
     BIRTH as _BIRTH,
     CELL_COLOR as _CELL_COLOR,
@@ -154,14 +154,18 @@ def _consistency_warnings(players: Sequence[Mapping[str, Any]]) -> list[str]:
                     "que não está no arquivo — o jogo não entra."
                 )
                 continue
-            volta = adversario["rounds"][indice - 1] if len(adversario["rounds"]) >= indice else {}
-            if str(volta.get("opponent_rank") or "").lstrip("0") != str(player["start_rank"]):
+            volta = _return_cell(adversario, int(player["start_rank"]), indice)
+            if not volta:
                 avisos.append(
                     f"{quem}, rodada {indice}: joga com o rank {adversario_rank}, mas a linha "
                     f"{adversario['line']} ({adversario['name']}) não aponta de volta — confira o jogo."
                 )
-            if letra and not _decode_game(str(cell.get("color") or ""), letra):
+            if letra and not code_from_trf_letter(_letter(cell), is_white=not _is_black(cell)):
                 avisos.append(f"{quem}, rodada {indice}: resultado \"{letra}\" desconhecido — a mesa entra sem resultado.")
+            if volta and int(player["start_rank"]) < adversario_rank:  # uma vez por mesa
+                contradicao = _pair_warning(*_game_letters(cell, volta))
+                if contradicao:
+                    avisos.append(f"{quem}, rodada {indice}: {contradicao}")
     return avisos
 
 
@@ -302,17 +306,41 @@ def parse_trf(content: str) -> dict[str, Any]:
 _ALIASES = {"½": "="}
 
 
-def _decode_game(color: str, code: str) -> str:
-    """Resultado Albericus (perspectiva das brancas) a partir da célula do jogador.
+def _letter(cell: Mapping[str, Any]) -> str:
+    """Letra do resultado na célula. O que ela vale é do registro (ARB-02), o mesmo do exportador."""
+    letra = str(cell.get("result") or "").strip()
+    return _ALIASES.get(letra, letra)
 
-    As letras vêm do registro de resultados (ARB-02), que é o mesmo que o
-    exportador usa: um código novo passa a ser lido e escrito de uma vez. Era um
-    par de dicionários escritos à mão, e o `W`/`D`/`L` — que o TRF já trazia —
-    voltava como "sem resultado".
-    """
-    letra = str(code or "").strip()
-    letra = _ALIASES.get(letra, letra)
-    return code_from_trf_letter(letra, is_white=color.lower() != "b")
+
+def _is_black(cell: Mapping[str, Any]) -> bool:
+    return str(cell.get("color") or "").lower() == "b"
+
+
+def _return_cell(opponent: Mapping[str, Any], rank: int, round_index: int) -> Mapping[str, Any]:
+    """Célula do adversário na rodada, se ela apontar de volta para ``rank``; senão, vazia."""
+    if len(opponent["rounds"]) < round_index:
+        return {}
+    cell = opponent["rounds"][round_index - 1]
+    bruto = str(cell.get("opponent_rank") or "")
+    return cell if bruto.isdigit() and int(bruto) == rank else {}
+
+
+def _game_letters(cell: Mapping[str, Any], back: Mapping[str, Any]) -> tuple[str, str]:
+    """Letras (brancas, pretas) da mesa, pelas células dos dois jogadores."""
+    return (_letter(back), _letter(cell)) if _is_black(cell) else (_letter(cell), _letter(back))
+
+
+def _pair_warning(brancas: str, pretas: str) -> str:
+    """Aviso da mesa cujas duas letras existem e se contradizem; vazio se combinam."""
+    if not code_from_trf_letter(brancas, is_white=True) or not code_from_trf_letter(pretas, is_white=False):
+        return ""  # letra que falta ou desconhecida já tem o seu aviso
+    codigo = code_from_trf_letters(brancas, pretas)
+    if not codigo:
+        return f"os resultados \"{brancas}\" e \"{pretas}\" se contradizem — a mesa entra sem resultado."
+    item = RESULT_CODES[codigo]
+    if (item.trf_white, item.trf_black) == (brancas, pretas):
+        return ""
+    return f"os resultados \"{brancas}\" e \"{pretas}\" não formam um par do TRF — a mesa entra como {codigo}."
 
 
 # Letra do TRF para a rodada sem adversário -> resultado gravado no Albericus.
@@ -396,9 +424,9 @@ def build_trf_rounds(
                 processed.add(rank)
                 continue
 
-            color = str(cell.get("color") or "").lower()
-            result = _decode_game(color, str(cell.get("result") or ""))
-            if color == "b":
+            back = _return_cell(by_rank[opponent_rank], rank, round_index)
+            result = code_from_trf_letters(*_game_letters(cell, back))
+            if _is_black(cell):
                 white_id, black_id = opponent_id, player_id
             else:
                 white_id, black_id = player_id, opponent_id
