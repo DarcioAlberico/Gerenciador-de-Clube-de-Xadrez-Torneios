@@ -1249,6 +1249,7 @@
   "players.subtitle": "Torneio: {torneio} - {escopo}",
   "players.summary": "Total: {total} | Visíveis: {visiveis} | Presentes: {presentes} | Ausentes: {ausentes} | Membros: {membros} | Convidados: {convidados}",
   "players.title": "Jogadores",
+  "players.updated": "Cadastro de {nome} atualizado.",
   "projector.column.black": "Pretas",
   "projector.column.board": "Mesa",
   "projector.column.white": "Brancas",
