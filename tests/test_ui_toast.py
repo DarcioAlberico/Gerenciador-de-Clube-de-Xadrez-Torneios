@@ -113,13 +113,13 @@ class ToastStackTest(unittest.TestCase):
     def test_timer_apos_o_clique_nao_quebra(self) -> None:
         """Corrida real: a pessoa clica em Desfazer e o timer vence depois."""
         toast = self.stack.show(
-            "Removido.", duration_ms=120, action=("Desfazer", lambda: None)
+            "Removido.", duration_ms=1500, action=("Desfazer", lambda: None)
         )
         self.root.update()
         _find_button(toast, "Desfazer").invoke()
         self.assertEqual([], self.stack.active)
 
-        self._bombear(0.5)  # o after chega para um toast já destruído
+        self._bombear(1.8)  # o after chega para um toast já destruído
         self.assertEqual([], self.stack.active)
 
     def test_clear_remove_todos(self) -> None:
