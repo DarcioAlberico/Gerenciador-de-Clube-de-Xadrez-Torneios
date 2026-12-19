@@ -114,7 +114,7 @@ A branch parte da pilha de PRs abertos, porque eles reescrevem as mesmas telas:
 ## 6. O que muda para quem usa (conferir)
 
 1. **Financeiro:** os totais de meses passados mudam, por contarem o dia do pagamento.
-2. **Recibo e vírgula:** vários árbitros são separados por ";" ou linha, e não mais
+2. **Árbitros:** vários árbitros são separados por ";" ou linha, e não mais
    por vírgula. Torneio já gravado com vírgula sai numa linha só até ser editado.
 3. **Jogadores:** depois de "Atualizar", o formulário volta vazio.
 4. **Backup:** banco em uso danificado agora faz o backup falhar com explicação, e

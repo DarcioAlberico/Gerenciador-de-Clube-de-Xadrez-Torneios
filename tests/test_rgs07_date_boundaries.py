@@ -186,6 +186,10 @@ EXCECOES: dict[str, tuple[int, str]] = {
         "data E hora de agendamento de mensagem: a hora é obrigatória, e o "
         "`parse_date` a descarta por definição",
     ),
+    "src/ui/shell.py": (
+        1,
+        "carimbo `modified_at` do último backup, formatado pelo próprio programa",
+    ),
 }
 
 _LEITURA_DE_DATA = re.compile(r"\bstrptime\(|\b(?:date|datetime)\.fromisoformat\(")
