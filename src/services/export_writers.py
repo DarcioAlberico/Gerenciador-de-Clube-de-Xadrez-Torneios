@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.access_export import access_driver_available, write_accdb, write_csv_bundle
 from src.services.pdf_fonts import install_pdf_fonts
+from src.services.pdf_tables import MARGIN as PDF_MARGIN, Section, report_table, without_qr_links
 from src.services.spreadsheet_safety import csv_row, looks_like_formula
 from src.services.constants import *
 from src.services.fide_norms import build_norm_report
@@ -210,68 +211,28 @@ class ReportWritersMixin:
 
     @staticmethod
     def _write_pdf(path: Path, title: str, headers: list[str], rows: list[list[Any]]) -> None:
-        try:
-            from reportlab.lib import colors
-            from reportlab.lib.pagesizes import A4, landscape
-            from reportlab.lib.styles import getSampleStyleSheet
-            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-        except ImportError as exc:
-            raise AppError("Instale reportlab para exportar PDF.") from exc
-
-        install_pdf_fonts()
-        document = SimpleDocTemplate(str(path), pagesize=landscape(A4))
-        styles = getSampleStyleSheet()
-        data = [headers] + [[str(value) for value in row] for row in rows]
-        table = Table(data, repeatRows=1)
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.black),
-                    ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#9CA3AF")),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 8),
-                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ]
-            )
-        )
-        document.build([Paragraph(title, styles["Title"]), Spacer(1, 12), table])
+        ReportWritersMixin._write_multi_pdf(path, [(title, headers, rows)])
 
     @staticmethod
-    def _write_multi_pdf(
-        path: Path,
-        sections: list[tuple[str, list[str], list[list[Any]]]],
-    ) -> None:
+    def _write_multi_pdf(path: Path, sections: list[Section]) -> None:
         try:
-            from reportlab.lib import colors
             from reportlab.lib.pagesizes import A4, landscape
             from reportlab.lib.styles import getSampleStyleSheet
-            from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+            from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer
         except ImportError as exc:
             raise AppError("Instale reportlab para exportar PDF.") from exc
 
         install_pdf_fonts()
-        document = SimpleDocTemplate(str(path), pagesize=landscape(A4))
+        document = SimpleDocTemplate(
+            str(path), pagesize=landscape(A4), leftMargin=PDF_MARGIN, rightMargin=PDF_MARGIN
+        )
         styles = getSampleStyleSheet()
-        story = []
-        for index, (title, headers, rows) in enumerate(sections):
+        story: list[Any] = []
+        for index, section in enumerate(sections):
+            title, headers, rows = without_qr_links(section)
             if index:
                 story.append(PageBreak())
-            story.append(Paragraph(title, styles["Title"]))
+            story.append(Paragraph(html.escape(title, quote=False), styles["Title"]))
             story.append(Spacer(1, 12))
-            data = [headers] + [[str(value) for value in row] for row in rows]
-            table = Table(data, repeatRows=1)
-            table.setStyle(
-                TableStyle(
-                    [
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E5E7EB")),
-                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.black),
-                        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#9CA3AF")),
-                        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                        ("FONTSIZE", (0, 0), (-1, -1), 8),
-                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ]
-                )
-            )
-            story.append(table)
+            story.append(report_table(headers, rows, document.width))
         document.build(story)

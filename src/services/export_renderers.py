@@ -28,6 +28,7 @@ from src.services.pairing.team_tiebreaks import (
     team_standing_value as _team_standing_value,
 )
 from src.services.pdf_fonts import fit_text, install_pdf_fonts
+from src.services.pdf_tables import QR_LINK_HEADER
 from src.services.prizes import PRIZE_KINDS, PRIZE_POLICIES, allocate_prizes
 from src.services.trf_import import build_trf_rounds, parse_trf
 
@@ -77,7 +78,7 @@ class ReportRenderersMixin:
             )
         return (
             f"Rodada {round_data['number']}",
-            ["Mesa", "Brancas", "Rating", "Resultado", "Pretas", "Rating", "Link resultado QR"],
+            ["Mesa", "Brancas", "Rating", "Resultado", "Pretas", "Rating", QR_LINK_HEADER],
             rows,
         )
 
