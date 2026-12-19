@@ -15,6 +15,7 @@ from typing import Any, Mapping, TYPE_CHECKING
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from urllib.request import Request, urlopen
 
+from src.domain.arbiters import split_arbiters
 from src.domain.dates import Data, parse_date, parse_trf_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.access_export import access_driver_available, write_accdb, write_csv_bundle
@@ -23,6 +24,7 @@ from src.services.federation_exporters.trf16_records import (
     arbiter_text as _trf16_arbiter_text,
     tournament_type_text as _trf16_tournament_type_text,
 )
+from src.services.export_renderers import PAIRING_HEADERS, TEAM_PAIRING_HEADERS
 from src.services.fide_norms import build_norm_report
 from src.domain.fide_player import effective_federation, fide_ascii, fide_rating, seed_rating, trf_sex
 from src.services.fide_rating import build_fide_report_rows
@@ -273,12 +275,11 @@ class FederationReportsMixin:
             [list(row) for row in standings_rows],
         )
 
-        pairing_headers: list[str] | None = None
         pairing_rows: list[list[Any]] = []
         warnings: list[str] = []
         for round_data in sorted(self.db.list_rounds(tournament_id), key=lambda item: item["number"]):
             try:
-                _, headers, rows = self._pairings_section(round_data["id"])
+                _, _headers, rows = self._pairings_section(round_data["id"])
             except AppError as exc:
                 # A rodada fica fora do pacote, mas quem exporta fica sabendo.
                 logger.warning(
@@ -289,12 +290,12 @@ class FederationReportsMixin:
                 )
                 warnings.append(f"Rodada {round_data['number']} ficou fora do pacote: {exc}")
                 continue
-            if pairing_headers is None:
-                pairing_headers = ["Rodada", *headers]
             for row in rows:
                 pairing_rows.append([round_data["number"], *list(row)])
-        if pairing_headers is not None:
-            tables["Emparceiramentos"] = (headers_to_ascii(pairing_headers), pairing_rows)
+        # A tabela sai mesmo sem rodadas: na mesma pasta, o arquivo do torneio
+        # exportado antes ficava lá, como se fosse deste.
+        pairing_headers = TEAM_PAIRING_HEADERS if tournament.get("competition_type") == "team" else PAIRING_HEADERS
+        tables["Emparceiramentos"] = (headers_to_ascii(["Rodada", *pairing_headers]), pairing_rows)
 
         bundle = write_csv_bundle(tables, directory)
 
@@ -796,13 +797,7 @@ class FederationReportsMixin:
         """
         tournament_id = int(tournament["id"])
         if tournament.get("competition_type") != "team":
-            standings = (
-                self.pairing_service.standings(tournament_id)
-                if up_to_round is None
-                else self.pairing_service._standings(
-                    tournament_id, honor_strict=True, up_to_round=int(up_to_round)
-                )
-            )
+            standings = self._standings_for_tournament(tournament_id, tournament, up_to_round)
             return {int(item["player_id"]): item for item in standings}
 
         stats = {
@@ -852,11 +847,7 @@ class FederationReportsMixin:
         return str(settings.get("director") or settings.get("organizer") or "").strip()
 
     def _trf_deputy_arbiters(self, tournament_id: int, settings: Mapping[str, Any]) -> list[str]:
-        deputies = [
-            item.strip()
-            for item in str(settings.get("arbiters") or "").replace(";", "\n").splitlines()
-            if item.strip()
-        ]
+        deputies = split_arbiters(settings.get("arbiters"))
         chief = self._trf_chief_arbiter(tournament_id, settings).casefold()
         for referee in self.db.list_tournament_referees(tournament_id):
             name = str(referee.get("name") or "").strip()

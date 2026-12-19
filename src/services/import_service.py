@@ -7,7 +7,6 @@ import re
 import secrets
 import shutil
 import sqlite3
-import unicodedata
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
@@ -18,6 +17,7 @@ from src.services.access_export import access_driver_available, write_accdb, wri
 from src.services.constants import *
 from src.services.spreadsheet_safety import unguard_csv_cell
 from src.services.text_files import csv_records, download_text, read_text_file
+from src.services.import_headers import normalize_key, normalize_text, suggest_mapping
 from src.services.numeric_fields import rating_cell
 from src.services.fide_norms import build_norm_report
 from src.services.fide_rating import build_fide_report_rows
@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 # Campos canônicos de inscrição usados pelo assistente de importação com
 # mapeamento de colunas (REG-02) e pelo gerador de formulário padronizado
-# (REG-01). Os sinônimos espelham os aceitos por ``_online_registration_payload``;
+# (REG-01). Os sinônimos são os que ``_online_registration_payload`` aceita;
 # a primeira chave de cada campo coincide com a chave canônica usada no payload,
 # de modo que mapear uma coluna para ``key`` a torna reconhecível por ``_pick``.
 REGISTRATION_IMPORT_FIELDS: list[dict[str, Any]] = [
@@ -88,6 +88,12 @@ REGISTRATION_IMPORT_FIELDS: list[dict[str, Any]] = [
     {"key": "title", "label": "Título FIDE", "required": False, "type": "text",
      "synonyms": ["title", "titulo", "titulo fide"]},
 ]
+
+# Cabeçalhos aceitos por campo, e os campos copiados como texto.
+FIELD_SYNONYMS: dict[str, list[str]] = {field["key"]: field["synonyms"] for field in REGISTRATION_IMPORT_FIELDS}
+TEXT_FIELDS = (
+    "club", "category", "federation_id", "fide_id", "cbx_id", "lbx_id", "surname", "given_name", "title", "sex",
+)
 
 # Perguntas do formulário de inscrição padronizado (REG-01). Os títulos são
 # escolhidos para que o CSV de respostas seja reconhecido por
@@ -192,29 +198,7 @@ class ImportService:
         }
 
     def _suggest_mapping(self, headers: list[str]) -> dict[str, str]:
-        normalized_headers = [(header, self._normalize_key(header)) for header in headers]
-        used: set[str] = set()
-        mapping: dict[str, str] = {}
-        for field in REGISTRATION_IMPORT_FIELDS:
-            synonyms = [self._normalize_key(value) for value in field["synonyms"] if value]
-            chosen = ""
-            for header, normalized in normalized_headers:
-                if header in used:
-                    continue
-                if normalized in synonyms:
-                    chosen = header
-                    break
-            if not chosen:
-                for header, normalized in normalized_headers:
-                    if header in used or not normalized:
-                        continue
-                    if any(len(synonym) >= 3 and synonym in normalized for synonym in synonyms):
-                        chosen = header
-                        break
-            mapping[field["key"]] = chosen
-            if chosen:
-                used.add(chosen)
-        return mapping
+        return suggest_mapping(headers, REGISTRATION_IMPORT_FIELDS)
 
     def _apply_mapping(self, row: dict[str, Any], mapping: Mapping[str, str]) -> dict[str, Any]:
         mapped: dict[str, Any] = {}
@@ -781,54 +765,11 @@ class ImportService:
         errors: list[str] = []
 
         for line_number, row in rows:
-            name = self._pick(
-                row, "name", "nome", "jogador", "nome completo", "nome do jogador",
-                "nome do atleta", "atleta", "participante", "full name",
-            )
-            if not name:
-                errors.append(f"Linha {line_number}: nome vazio.")
+            parsed = self._online_registration_payload(row)
+            if parsed["errors"]:
+                errors.extend(f"Linha {line_number}: {error}." for error in parsed["errors"])
                 continue
-            birth_date, birth_error = self._pick_date(
-                row, "birth_date", "nascimento", "data_nascimento", label="data de nascimento"
-            )
-            if birth_error:
-                errors.append(f"Linha {line_number}: {birth_error}.")
-                continue
-
-            erros_da_linha: list[str] = []
-            national_rating = self._rating(
-                row, erros_da_linha, "rating nacional",
-                "national_rating", "rating_nacional", "elo_nacional", "cbx_rating",
-            )
-            international_rating = self._rating(
-                row, erros_da_linha, "rating internacional",
-                "international_rating", "rating_internacional", "elo_fide", "fide_rating",
-            )
-            rating = self._rating(row, erros_da_linha, "rating", "rating", "elo", "rtg")
-            if erros_da_linha:
-                errors.extend(f"Linha {line_number}: {erro}." for erro in erros_da_linha)
-                continue
-            if not self._pick(row, "rating", "elo", "rtg"):
-                rating = max(national_rating, international_rating)
-
-            self.db.create_player(
-                tournament_id=tournament_id,
-                name=name,
-                club=self._pick(row, "club", "clube", "cidade"),
-                rating=rating,
-                category=self._pick(row, "category", "categoria"),
-                federation_id=self._pick(row, "federation_id", "id_federacao"),
-                fide_id=self._pick(row, "fide_id", "fide", "id_fide"),
-                cbx_id=self._pick(row, "cbx_id", "cbx", "id_cbx"),
-                lbx_id=self._pick(row, "lbx_id", "lbx", "id_lbx"),
-                birth_date=birth_date,
-                surname=self._pick(row, "surname", "sobrenome"),
-                given_name=self._pick(row, "given_name", "nome_proprio"),
-                title=self._pick(row, "title", "titulo"),
-                sex=self._pick(row, "sex", "sexo"),
-                national_rating=national_rating,
-                international_rating=international_rating,
-            )
+            self.db.create_player(tournament_id=tournament_id, **parsed["payload"])
             imported += 1
 
         return {"imported": imported, "errors": errors}
@@ -994,55 +935,34 @@ class ImportService:
         return urlunparse((parsed.scheme, parsed.netloc, f"/spreadsheets/d/{sheet_id}/export", "", export_query, ""))
 
     def _online_registration_payload(self, row: dict[str, Any]) -> dict[str, Any]:
-        errors = []
-        name = self._pick(
-            row,
-            "name",
-            "nome",
-            "jogador",
-            "nome completo",
-            "nome completo do jogador",
-            "nome do jogador",
-        )
+        """Jogador de uma linha, com os cabeçalhos de ``REGISTRATION_IMPORT_FIELDS``.
+
+        Um leitor para as três importações (simples, online e mapeada): a simples
+        conhecia menos cabeçalhos e descartava a coluna sem avisar.
+        """
+        errors: list[str] = []
+        name = self._pick(row, *FIELD_SYNONYMS["name"])
         if not name:
             return {"name": "", "payload": {}, "errors": ["nome vazio"]}
 
-        national_rating = self._rating(
-            row, errors, "rating nacional",
-            "national_rating", "rating nacional", "rating_nacional", "elo nacional", "elo_nacional", "cbx_rating",
-        )
+        national_rating = self._rating(row, errors, "rating nacional", *FIELD_SYNONYMS["national_rating"])
         international_rating = self._rating(
-            row, errors, "rating internacional",
-            "international_rating", "rating internacional", "rating_internacional", "elo fide", "elo_fide",
-            "fide_rating",
+            row, errors, "rating internacional", *FIELD_SYNONYMS["international_rating"]
         )
-        rating_keys = ("rating", "rating principal", "elo", "rtg")
-        rating = self._rating(row, errors, "rating", *rating_keys)
-        if not self._pick(row, *rating_keys):
+        rating = self._rating(row, errors, "rating", *FIELD_SYNONYMS["rating"])
+        if not self._pick(row, *FIELD_SYNONYMS["rating"]):
             rating = max(national_rating, international_rating)
 
-        birth_date, birth_error = self._pick_date(
-            row, "birth_date", "nascimento", "data nascimento", "data de nascimento", label="data de nascimento"
-        )
+        birth_date, birth_error = self._pick_date(row, *FIELD_SYNONYMS["birth_date"], label="data de nascimento")
         if birth_error:
             errors.append(birth_error)
-        sex = self._pick(row, "sex", "sexo", "genero", "genero do jogador", "gênero")
         payload = {
             "name": name,
-            "club": self._pick(row, "club", "clube", "cidade", "clube cidade", "clube / cidade"),
             "rating": rating,
-            "category": self._pick(row, "category", "categoria", "categoria pretendida"),
-            "federation_id": self._pick(row, "federation_id", "id federacao", "id_federacao"),
-            "fide_id": self._pick(row, "fide_id", "fide", "id fide", "id_fide", "fide id"),
-            "cbx_id": self._pick(row, "cbx_id", "cbx", "id cbx", "id_cbx", "cbx id"),
-            "lbx_id": self._pick(row, "lbx_id", "lbx", "id lbx", "id_lbx", "lbx id"),
             "birth_date": birth_date,
-            "surname": self._pick(row, "surname", "sobrenome"),
-            "given_name": self._pick(row, "given_name", "nome proprio", "nome_proprio"),
-            "title": self._pick(row, "title", "titulo", "titulo fide"),
-            "sex": sex,
             "national_rating": national_rating,
             "international_rating": international_rating,
+            **{field: self._pick(row, *FIELD_SYNONYMS[field]) for field in TEXT_FIELDS},
         }
         return {"name": name, "payload": payload, "errors": errors}
 
@@ -1107,15 +1027,8 @@ class ImportService:
             return storage_text(resultado), ""
         return "", ""
 
-    @staticmethod
-    def _normalize_key(value: str) -> str:
-        text = ImportService._normalize_text(value)
-        return "".join(character for character in text if character.isalnum())
-
-    @staticmethod
-    def _normalize_text(value: str) -> str:
-        decomposed = unicodedata.normalize("NFKD", value.strip().casefold())
-        return "".join(character for character in decomposed if not unicodedata.combining(character))
+    _normalize_key = staticmethod(normalize_key)
+    _normalize_text = staticmethod(normalize_text)
 
     def _rating(self, row: dict[str, Any], errors: list[str], rotulo: str, *keys: str) -> int:
         """Rating da célula (RG2-14): vazio é 0; inválido vai para ``errors``, nunca vira 0 calado."""

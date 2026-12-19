@@ -239,6 +239,7 @@ class FinanceMixin(_DatabaseInfra):
                 SELECT
                     py.*,
                     m.name AS member_name,
+                    m.surname AS member_surname,
                     m.status AS member_status,
                     m.member_type,
                     m.category AS member_category,
@@ -292,6 +293,7 @@ class FinanceMixin(_DatabaseInfra):
                 SELECT
                     py.*,
                     m.name AS member_name,
+                    m.surname AS member_surname,
                     m.status AS member_status,
                     m.member_type,
                     m.category AS member_category,

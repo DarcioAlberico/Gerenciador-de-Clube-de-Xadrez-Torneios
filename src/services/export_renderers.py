@@ -28,6 +28,7 @@ from src.services.pairing.team_tiebreaks import (
     team_standing_value as _team_standing_value,
 )
 from src.services.pdf_fonts import fit_text, install_pdf_fonts
+from src.services.pdf_tables import QR_LINK_HEADER
 from src.services.prizes import PRIZE_KINDS, PRIZE_POLICIES, allocate_prizes
 from src.services.trf_import import build_trf_rounds, parse_trf
 
@@ -48,6 +49,11 @@ if TYPE_CHECKING:
     from src.services.dashboard_service import DashboardService, CommunicationService
 
 logger = logging.getLogger(__name__)
+
+PAIRING_HEADERS = ["Mesa", "Brancas", "Rating", "Resultado", "Pretas", "Rating", QR_LINK_HEADER]
+TEAM_PAIRING_HEADERS = [
+    "Confronto", "Equipe A", "MP A", "Placar", "MP B", "Equipe B", "Tabuleiro", "Brancas", "Resultado", "Pretas",
+]
 
 
 class ReportRenderersMixin:
@@ -77,7 +83,7 @@ class ReportRenderersMixin:
             )
         return (
             f"Rodada {round_data['number']}",
-            ["Mesa", "Brancas", "Rating", "Resultado", "Pretas", "Rating", "Link resultado QR"],
+            PAIRING_HEADERS,
             rows,
         )
 
@@ -578,26 +584,18 @@ class ReportRenderersMixin:
                 )
         return (
             f"Rodada {round_data['number']}",
-            [
-                "Confronto",
-                "Equipe A",
-                "MP A",
-                "Placar",
-                "MP B",
-                "Equipe B",
-                "Tabuleiro",
-                "Brancas",
-                "Resultado",
-                "Pretas",
-            ],
+            TEAM_PAIRING_HEADERS,
             rows,
         )
 
-    def _standings_section(self, tournament_id: int) -> tuple[str, list[str], list[list[Any]]]:
+    def _standings_section(
+        self, tournament_id: int, up_to_round: int | None = None
+    ) -> tuple[str, list[str], list[list[Any]]]:
+        """Classificação de hoje ou, com `up_to_round`, a que valia depois daquela rodada."""
         tournament = self.db.get_tournament(tournament_id)
         if tournament and tournament.get("competition_type") == "team":
-            return self._team_standings_section(tournament_id)
-        standings = self.pairing_service.standings(tournament_id)
+            return self._team_standings_section(tournament_id, up_to_round)
+        standings = self._standings_for_tournament(tournament_id, tournament, up_to_round)
         columns = resolve_columns(
             self.db.get_report_layout_columns(tournament_id, "standings"), "standings"
         )
@@ -709,8 +707,10 @@ class ReportRenderersMixin:
             )
         return json.dumps(component, ensure_ascii=False, sort_keys=True)
 
-    def _team_standings_section(self, tournament_id: int) -> tuple[str, list[str], list[list[Any]]]:
-        standings = self.pairing_service.team_standings(tournament_id)
+    def _team_standings_section(
+        self, tournament_id: int, up_to_round: int | None = None
+    ) -> tuple[str, list[str], list[list[Any]]]:
+        standings = self._standings_for_tournament(tournament_id, up_to_round=up_to_round)
         # Critérios da sequência configurada que não têm coluna fixa (TBK-05):
         # entram antes do status, na ordem em que desempatam. Sem isso, um
         # campeonato decidido pelo Sonneborn-Berger olímpico publicaria uma
@@ -830,12 +830,17 @@ class ReportRenderersMixin:
     def _standings_for_tournament(
         self,
         tournament_id: int,
-        tournament: dict[str, Any] | None = None,
+        tournament: Mapping[str, Any] | None = None,
+        up_to_round: int | None = None,
     ) -> list[dict[str, Any]]:
+        """Classificação publicada, de jogadores ou de equipes (hoje ou até `up_to_round`)."""
         tournament = tournament or self.db.get_tournament(tournament_id)
-        if tournament and tournament.get("competition_type") == "team":
-            return self.pairing_service.team_standings(tournament_id)
-        return self.pairing_service.standings(tournament_id)
+        is_team = bool(tournament and tournament.get("competition_type") == "team")
+        service = self.pairing_service
+        if up_to_round is None:
+            return service.team_standings(tournament_id) if is_team else service.standings(tournament_id)
+        calcular = service._team_standings if is_team else service._standings
+        return calcular(tournament_id, honor_strict=True, up_to_round=int(up_to_round))
 
     @staticmethod
     def _team_assignment_player_name(assignment: Mapping[str, Any]) -> str:
