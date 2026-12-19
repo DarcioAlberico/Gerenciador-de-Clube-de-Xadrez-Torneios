@@ -21,7 +21,7 @@ from src.services.constants import AppError
 from src.services.ftp_publish import build_gallery_html
 from src.services.photo_album_service import PhotoAlbumService
 from src.services.qr_result_service import QRResultService
-from src.services.result_server import LocalResultServer
+from src.services.result_server import LocalResultServer, _reserve_port
 
 
 class _Base(unittest.TestCase):
@@ -61,6 +61,12 @@ class PortaDoServidorTest(_Base):
         with self.assertRaises(AppError):
             servidor.publish_tournament(1, export_service=object())
         self.assertFalse(servidor.is_published(1))
+
+    def test_porta_reservada_ja_aceita_conexao_antes_do_servidor_subir(self) -> None:
+        reserva = _reserve_port("127.0.0.1", 0)
+        self.addCleanup(reserva.close)
+        with socket.create_connection(reserva.getsockname(), timeout=5):
+            pass
 
     def test_endereco_devolvido_ja_responde_e_a_porta_liberada_serve(self) -> None:
         livre = socket.socket()

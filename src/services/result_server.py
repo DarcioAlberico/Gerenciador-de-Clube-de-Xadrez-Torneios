@@ -59,6 +59,7 @@ def _reserve_port(host: str, port: int) -> socket.socket:
         if exclusivo is not None:
             reserva.setsockopt(socket.SOL_SOCKET, exclusivo, 1)
         reserva.bind((host, port))
+        reserva.listen()  # quem chegar antes de o uvicorn subir espera na fila, em vez de ser recusado
     except OSError as exc:
         reserva.close()
         if exc.errno == errno.EADDRINUSE:
