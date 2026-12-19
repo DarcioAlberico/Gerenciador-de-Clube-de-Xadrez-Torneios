@@ -248,6 +248,49 @@ def _distribute(
             )
 
 
+def _allocation_row(item: Mapping[str, Any], result: _Distribution, tax: float) -> dict[str, Any]:
+    """O que um jogador levou: geral, categoria, bruto e líquido."""
+    player_id = int(item["player_id"])
+    shares = result.shares.get(player_id, {})
+    overall = round(shares.get("overall", 0.0), 2)
+    category = round(shares.get("category", 0.0), 2)
+    gross = round(overall + category, 2)
+    return {
+        "player_id": player_id,
+        "name": item.get("name", ""),
+        "position": int(item.get("position") or 0),
+        "points": _points(item),
+        "category": item.get("category", ""),
+        "categories": "; ".join(categories_of(item)),
+        "overall": overall,
+        "category_prize": category,
+        "gross": gross,
+        "net": _net(gross, tax),
+        "awards": result.awards.get(player_id, []),
+    }
+
+
+def _net(gross: float, tax: float) -> float:
+    return round(gross * (1.0 - tax / 100.0), 2)
+
+
+def _manual_row(prize: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        **{campo: str(prize.get(campo) or "") for campo in ("kind", "label", "category", "currency")},
+        "amount": round(float(prize.get("amount") or 0.0), 2),
+    }
+
+
+def _undistributed_row(unit: _Unit) -> dict[str, Any]:
+    return {
+        "kind": unit.kind,
+        "category": unit.category,
+        "label": unit.label,
+        "position": unit.position,
+        "amount": round(unit.amount, 2),
+    }
+
+
 def allocate_prizes(
     standings: Sequence[Mapping[str, Any]],
     prizes: Sequence[Mapping[str, Any]],
@@ -265,82 +308,33 @@ def allocate_prizes(
     tie_split = tie_split if tie_split in PRIZE_TIE_SPLITS else "equal"
     tax = max(0.0, min(100.0, float(tax_percent or 0.0)))
 
-    ordered = sorted(standings, key=lambda item: int(item.get("position") or 0))
-    excluded = 0
-    if exclude_withdrawn:
-        antes = len(ordered)
-        ordered = [item for item in ordered if not is_withdrawn(item)]
-        excluded = antes - len(ordered)
+    ranked = sorted(standings, key=lambda item: int(item.get("position") or 0))
+    competing = [item for item in ranked if not (exclude_withdrawn and is_withdrawn(item))]
 
-    auto_prizes = [p for p in prizes if str(p.get("kind")) in AUTO_KINDS]
-    manual_prizes = [p for p in prizes if str(p.get("kind")) in MANUAL_KINDS]
-    locked = [p for p in auto_prizes if policy == "best_only" and not p.get("cumulative")]
-    free = [p for p in auto_prizes if not (policy == "best_only" and not p.get("cumulative"))]
-
+    # "Apenas o maior" trava um prêmio por jogador, menos no que o edital acumula.
+    by_lock: dict[bool, list[Mapping[str, Any]]] = {True: [], False: []}
+    for prize in prizes:
+        if str(prize.get("kind")) in AUTO_KINDS:
+            by_lock[policy == "best_only" and not prize.get("cumulative")].append(prize)
     distribution = _Distribution()
-    _distribute(_units(locked), ordered, tie_split, one_prize_each=True, result=distribution)
-    _distribute(_units(free), ordered, tie_split, one_prize_each=False, result=distribution)
+    for locked, group in by_lock.items():
+        _distribute(_units(group), competing, tie_split, one_prize_each=locked, result=distribution)
 
-    by_id = {int(item["player_id"]): item for item in ordered}
-    allocations: list[dict[str, Any]] = []
-    total_gross = 0.0
-    for pid, item in by_id.items():
-        shares = distribution.shares.get(pid, {})
-        overall = round(shares.get("overall", 0.0), 2)
-        category = round(shares.get("category", 0.0), 2)
-        gross = round(overall + category, 2)
-        if gross <= 0:
-            continue
-        net = round(gross * (1.0 - tax / 100.0), 2)
-        allocations.append(
-            {
-                "player_id": pid,
-                "name": item.get("name", ""),
-                "position": int(item.get("position") or 0),
-                "points": float(item.get("points") or 0.0),
-                "category": item.get("category", ""),
-                "categories": "; ".join(categories_of(item)),
-                "overall": overall,
-                "category_prize": category,
-                "gross": gross,
-                "net": net,
-                "awards": distribution.awards.get(pid, []),
-            }
-        )
-        total_gross += gross
-
-    allocations.sort(key=lambda row: (-row["net"], row["position"]))
-    total_gross = round(total_gross, 2)
-    total_net = round(total_gross * (1.0 - tax / 100.0), 2)
-
+    rows = [_allocation_row(item, distribution, tax) for item in competing]
+    allocations = sorted((row for row in rows if row["gross"] > 0), key=lambda row: (-row["net"], row["position"]))
+    total_gross = round(sum((row["gross"] for row in allocations), 0.0), 2)
+    total_net = _net(total_gross, tax)
+    undistributed = sorted(distribution.undistributed, key=lambda unit: (unit.order, unit.position))
     return {
         "policy": policy,
         "tie_split": tie_split,
         "tax_percent": tax,
-        "excluded_withdrawn": excluded,
+        "excluded_withdrawn": len(ranked) - len(competing),
         "allocations": allocations,
-        "manual_prizes": [
-            {
-                "kind": str(prize.get("kind")),
-                "label": str(prize.get("label") or ""),
-                "category": str(prize.get("category") or ""),
-                "currency": str(prize.get("currency") or ""),
-                "amount": round(float(prize.get("amount") or 0.0), 2),
-            }
-            for prize in manual_prizes
-        ],
-        "undistributed": [
-            {
-                "kind": unit.kind,
-                "category": unit.category,
-                "label": unit.label,
-                "position": unit.position,
-                "amount": round(unit.amount, 2),
-            }
-            for unit in sorted(distribution.undistributed, key=lambda unit: (unit.order, unit.position))
-        ],
+        "manual_prizes": [_manual_row(prize) for prize in prizes if str(prize.get("kind")) in MANUAL_KINDS],
+        "undistributed": [_undistributed_row(unit) for unit in undistributed],
         "total_announced": round(distribution.announced, 2),
-        "total_undistributed": round(sum(unit.amount for unit in distribution.undistributed), 2),
+        "total_undistributed": round(sum(unit.amount for unit in undistributed), 2),
         "winners": len(allocations),
         "total_gross": total_gross,
         "total_tax": round(total_gross - total_net, 2),
