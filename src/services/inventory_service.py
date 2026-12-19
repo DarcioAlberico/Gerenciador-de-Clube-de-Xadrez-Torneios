@@ -17,6 +17,7 @@ from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.numeric_fields import money_field
 from src.services.permissions import requires
+from src.services.records import save_record, toggle_active
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -34,6 +35,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+def _refuse_open_loans(item: Mapping[str, Any]) -> None:
+    """Recusa inativar item que ainda tem empréstimo em aberto."""
+    if int(item["borrowed_quantity"]) > 0:
+        raise AppError("Não inative item com empréstimos em aberto.")
+
+
 class InventoryService:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -41,40 +49,28 @@ class InventoryService:
     @requires("finance_write")
     def save_item(self, data: dict[str, Any], item_id: int | None = None) -> int:
         payload = self._validated_item_payload(data, item_id=item_id)
-        if item_id:
-            if not self.db.get_inventory_item(item_id):
-                raise AppError("Item de inventário não encontrado.")
-            self.db.update_inventory_item(item_id, **payload)
-            logger.info("Item de inventario atualizado: %s", item_id)
-            return item_id
-        saved_id = self.db.create_inventory_item(**payload)
-        logger.info("Item de inventario criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, item_id,
+            get=self.db.get_inventory_item, create=self.db.create_inventory_item, update=self.db.update_inventory_item,
+            not_found="Item de inventário não encontrado.", label="item",
+        )
 
     @requires("finance_write")
     def toggle_item_active(self, item_id: int) -> int:
-        item = self.db.get_inventory_item(item_id)
-        if not item:
-            raise AppError("Item de inventário não encontrado.")
-        next_active = 0 if item.get("active") else 1
-        if not next_active and int(item.get("borrowed_quantity") or 0) > 0:
-            raise AppError("Não inative item com empréstimos em aberto.")
-        self.db.set_inventory_item_active(item_id, next_active)
-        logger.info("Item de inventario %s alterado para active=%s", item_id, next_active)
-        return next_active
+        return toggle_active(
+            item_id, get=self.db.get_inventory_item, set_active=self.db.set_inventory_item_active,
+            not_found="Item de inventário não encontrado.", label="item",
+            before_deactivate=_refuse_open_loans,
+        )
 
     @requires("finance_write")
     def save_loan(self, data: dict[str, Any], loan_id: int | None = None) -> int:
         payload = self._validated_loan_payload(data, loan_id=loan_id)
-        if loan_id:
-            if not self.db.get_inventory_loan(loan_id):
-                raise AppError("Empréstimo não encontrado.")
-            self.db.update_inventory_loan(loan_id, **payload)
-            logger.info("Emprestimo atualizado: %s", loan_id)
-            return loan_id
-        saved_id = self.db.create_inventory_loan(**payload)
-        logger.info("Emprestimo criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, loan_id,
+            get=self.db.get_inventory_loan, create=self.db.create_inventory_loan, update=self.db.update_inventory_loan,
+            not_found="Empréstimo não encontrado.", label="loan",
+        )
 
     def return_loan(self, loan_id: int, return_date: str = "") -> None:
         loan = self.db.get_inventory_loan(loan_id)
@@ -90,15 +86,11 @@ class InventoryService:
     @requires("finance_write")
     def save_maintenance(self, data: dict[str, Any], maintenance_id: int | None = None) -> int:
         payload = self._validated_maintenance_payload(data)
-        if maintenance_id:
-            if not self.db.get_inventory_maintenance(maintenance_id):
-                raise AppError("Manutenção não encontrada.")
-            self.db.update_inventory_maintenance(maintenance_id, **payload)
-            logger.info("Manutencao atualizada: %s", maintenance_id)
-            return maintenance_id
-        saved_id = self.db.create_inventory_maintenance(**payload)
-        logger.info("Manutencao criada: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, maintenance_id,
+            get=self.db.get_inventory_maintenance, create=self.db.create_inventory_maintenance, update=self.db.update_inventory_maintenance,
+            not_found="Manutenção não encontrada.", label="maintenance",
+        )
 
     def close_maintenance(self, maintenance_id: int, resolved_date: str = "") -> None:
         maintenance = self.db.get_inventory_maintenance(maintenance_id)

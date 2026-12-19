@@ -69,16 +69,7 @@ class FinanceMixin(_DatabaseInfra):
             )
 
     def get_membership_plan(self, plan_id: int) -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT *
-                FROM membership_plans
-                WHERE id = ?
-                """,
-                (plan_id,),
-            ).fetchone()
-            return dict(row) if row else None
+        return self._get_by_id("membership_plans", plan_id)
 
     def list_membership_plans(self, active_only: bool = False) -> list[dict[str, Any]]:
         where = "WHERE p.active = 1" if active_only else ""
@@ -96,15 +87,7 @@ class FinanceMixin(_DatabaseInfra):
             return self.rows_to_dicts(rows)
 
     def set_membership_plan_active(self, plan_id: int, active: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                UPDATE membership_plans
-                SET active = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (int(active), self.now(), plan_id),
-            )
+        self._set_active("membership_plans", plan_id, active)
 
     def create_payment(
         self,

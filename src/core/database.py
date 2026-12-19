@@ -1502,5 +1502,13 @@ class Database(
         with self.connect() as conn:
             conn.execute(f"DELETE FROM {table} WHERE id = ?", (row_id,))
 
+    def _get_by_id(self, table: str, row_id: int) -> dict[str, Any] | None:
+        """A linha inteira pelo id, ou None. ``table`` é constante do chamador."""
+        return self._fetch_one(f"SELECT * FROM {table} WHERE id = ?", (row_id,))
+
+    def _set_active(self, table: str, row_id: int, active: int) -> None:
+        """Ativa (1) ou inativa (0) um cadastro e carimba ``updated_at``."""
+        self._update(table, row_id, {"active": int(active), "updated_at": self.now()})
+
     def _get_connection(self):
         return self.connect()

@@ -9,7 +9,7 @@ import sqlite3
 import unicodedata
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, Mapping, TYPE_CHECKING
+from typing import Any, Callable, Mapping, TYPE_CHECKING
 
 from src.domain.dates import is_iso_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
@@ -18,6 +18,7 @@ from src.services.numeric_fields import decimal_field
 from src.services.pdf_fonts import install_pdf_fonts
 from src.services.transactions import atomic
 from src.services.permissions import requires
+from src.services.records import save_record, toggle_active
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -35,6 +36,77 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+# --- Leitura dos campos de formulário da educação -------------------------
+# Aula, lista e tentativa leem os mesmos tipos de campo; a regra de cada tipo
+# fica aqui, uma vez só, e cada validador diz só o campo e a frase da recusa.
+
+_SESSION_TEXT_FIELDS = (
+    "start_time", "end_time", "instructor", "location",
+    "objective", "content", "homework", "notes",
+)
+
+
+def _required_text(data: Mapping[str, Any], key: str, missing: str) -> str:
+    """Texto obrigatório, sem espaços nas pontas."""
+    value = str(data.get(key, "")).strip()
+    if not value:
+        raise AppError(missing)
+    return value
+
+
+def _form_int(data: Mapping[str, Any], key: str, invalid: str, *, default: int = 0) -> int:
+    """Inteiro do formulário: vazio vale ``default``; texto que não é número é recusado."""
+    try:
+        return int(data.get(key) or default)
+    except ValueError as exc:
+        raise AppError(invalid) from exc
+
+
+def _reference_id(
+    data: Mapping[str, Any],
+    key: str,
+    exists: Callable[[int], object],
+    invalid: str,
+    missing: str,
+    *,
+    default: int = 0,
+    required: bool = False,
+) -> int:
+    """Id que aponta para outro cadastro: precisa existir quando informado (sempre, se ``required``)."""
+    value = _form_int(data, key, invalid, default=default)
+    if (required or value) and not exists(value):
+        raise AppError(missing)
+    return value
+
+
+def _choice(data: Mapping[str, Any], key: str, default: str, allowed: Mapping[str, str], invalid: str) -> str:
+    """Opção de lista fechada: vazio vale ``default``; fora da lista é recusado."""
+    value = str(data.get(key, default)).strip() or default
+    if value not in allowed:
+        raise AppError(invalid)
+    return value
+
+
+def _class_in_club(db: Database, class_id: int, club_id: int) -> bool:
+    found = db.get_class(class_id)
+    return bool(found) and int(found["club_id"]) == club_id
+
+
+# Pontuação que a tentativa ganha quando o instrutor não digita nenhuma.
+_RESULT_SCORES = {"correct": 1.0, "partial": 0.5}
+
+
+def _attempt_score(value: object, result: str) -> float:
+    """Pontuação da tentativa: a digitada vale (de 0 a 1); em branco, sai do resultado."""
+    if value in (None, ""):
+        return _RESULT_SCORES.get(result, 0.0)
+    score = decimal_field(value, "Pontuação da tentativa inválida.", vazio=0.0)
+    if not 0 <= score <= 1:
+        raise AppError("Pontuação da tentativa deve ficar entre 0 e 1.")
+    return score
+
+
 class TrainingService:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -42,15 +114,11 @@ class TrainingService:
     @requires("education_write")
     def save_session(self, data: dict[str, Any], session_id: int | None = None) -> int:
         payload = self._validated_session_payload(data)
-        if session_id:
-            if not self.db.get_training_session(session_id):
-                raise AppError("Aula/treino não encontrado.")
-            self.db.update_training_session(session_id, **payload)
-            logger.info("Aula/treino atualizado: %s", session_id)
-            return session_id
-        saved_id = self.db.create_training_session(**payload)
-        logger.info("Aula/treino criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, session_id,
+            get=self.db.get_training_session, create=self.db.create_training_session, update=self.db.update_training_session,
+            not_found="Aula/treino não encontrado.", label="session",
+        )
 
     @requires("education_write")
     @atomic
@@ -114,55 +182,26 @@ class TrainingService:
         )
 
     def _validated_session_payload(self, data: dict[str, Any]) -> dict[str, Any]:
-        title = str(data.get("title", "")).strip()
-        if not title:
-            raise AppError("Informe o título da aula/treino.")
-
-        try:
-            club_id = int(data.get("club_id") or 1)
-        except ValueError as exc:
-            raise AppError("Clube/escola da aula inválido.") from exc
-        if not self.db.get_club(club_id):
-            raise AppError("Clube/escola da aula não encontrado.")
-
-        try:
-            class_id = int(data.get("class_id") or 0)
-        except ValueError as exc:
-            raise AppError("Turma da aula inválida.") from exc
-        if class_id:
-            class_data = self.db.get_class(class_id)
-            if not class_data or int(class_data["club_id"]) != club_id:
-                raise AppError("Turma não pertence ao clube/escola selecionado.")
-
-        try:
-            learning_level_id = int(data.get("learning_level_id") or 0)
-        except ValueError as exc:
-            raise AppError("Nível pedagógico da aula inválido.") from exc
-        if learning_level_id and not self.db.get_learning_level(learning_level_id):
-            raise AppError("Nível pedagógico da aula não encontrado.")
-
-        try:
-            training_list_id = int(data.get("training_list_id") or 0)
-        except ValueError as exc:
-            raise AppError("Lista de treino da aula inválida.") from exc
+        # A ordem das checagens é a ordem da recusa: o instrutor vê o primeiro erro.
+        title = _required_text(data, "title", "Informe o título da aula/treino.")
+        club_id = _reference_id(
+            data, "club_id", self.db.get_club,
+            "Clube/escola da aula inválido.", "Clube/escola da aula não encontrado.",
+            default=1, required=True,
+        )
+        class_id = _reference_id(
+            data, "class_id", lambda value: _class_in_club(self.db, value, club_id),
+            "Turma da aula inválida.", "Turma não pertence ao clube/escola selecionado.",
+        )
+        learning_level_id = _reference_id(
+            data, "learning_level_id", self.db.get_learning_level,
+            "Nível pedagógico da aula inválido.", "Nível pedagógico da aula não encontrado.",
+        )
+        training_list_id = _form_int(data, "training_list_id", "Lista de treino da aula inválida.")
         if training_list_id:
-            training_list = self.db.get_training_list(training_list_id)
-            if not training_list:
-                raise AppError("Lista de treino da aula não encontrada.")
-            if int(training_list.get("club_id") or 1) != club_id:
-                raise AppError("Lista de treino não pertence ao clube/escola selecionado.")
-            list_class_id = int(training_list.get("class_id") or 0)
-            if list_class_id and list_class_id != class_id:
-                raise AppError("Lista de treino não pertence a turma selecionada.")
-
-        session_type = str(data.get("session_type", "aula")).strip() or "aula"
-        if session_type not in TRAINING_SESSION_TYPES:
-            raise AppError("Tipo de aula/treino inválido.")
-
-        status = str(data.get("status", "planned")).strip() or "planned"
-        if status not in TRAINING_SESSION_STATUSES:
-            raise AppError("Status de aula/treino inválido.")
-
+            self._check_list_fits_session(training_list_id, club_id, class_id)
+        session_type = _choice(data, "session_type", "aula", TRAINING_SESSION_TYPES, "Tipo de aula/treino inválido.")
+        status = _choice(data, "status", "planned", TRAINING_SESSION_STATUSES, "Status de aula/treino inválido.")
         session_date = str(data.get("session_date", "")).strip()
         self._validate_optional_date(session_date, "Data da aula inválida.")
 
@@ -170,20 +209,25 @@ class TrainingService:
             "club_id": club_id,
             "class_id": class_id or None,
             "training_list_id": training_list_id or None,
+            "learning_level_id": learning_level_id or None,
             "title": title,
             "session_type": session_type,
-            "session_date": session_date,
-            "start_time": str(data.get("start_time", "")),
-            "end_time": str(data.get("end_time", "")),
-            "instructor": str(data.get("instructor", "")),
-            "location": str(data.get("location", "")),
-            "learning_level_id": learning_level_id or None,
-            "objective": str(data.get("objective", "")),
-            "content": str(data.get("content", "")),
-            "homework": str(data.get("homework", "")),
             "status": status,
-            "notes": str(data.get("notes", "")),
+            "session_date": session_date,
+            **{key: str(data.get(key, "")) for key in _SESSION_TEXT_FIELDS},
         }
+
+    def _check_list_fits_session(self, training_list_id: int, club_id: int, class_id: int) -> None:
+        """A lista da aula é da mesma escola e, se tem turma, da mesma turma da aula."""
+        training_list = self.db.get_training_list(training_list_id)
+        if not training_list:
+            raise AppError("Lista de treino da aula não encontrada.")
+        # club_id da lista vira NULL quando a escola é apagada (ON DELETE SET NULL).
+        if int(training_list.get("club_id") or 1) != club_id:
+            raise AppError("Lista de treino não pertence ao clube/escola selecionado.")
+        list_class_id = int(training_list.get("class_id") or 0)
+        if list_class_id and list_class_id != class_id:
+            raise AppError("Lista de treino não pertence a turma selecionada.")
 
     @staticmethod
     def _validate_optional_date(value: str, message: str) -> None:
@@ -202,38 +246,27 @@ class ExerciseService:
     @requires("education_write")
     def save_exercise(self, data: dict[str, Any], exercise_id: int | None = None) -> int:
         payload = self._validated_exercise_payload(data)
-        if exercise_id:
-            if not self.db.get_exercise(exercise_id):
-                raise AppError("Exercício não encontrado.")
-            self.db.update_exercise(exercise_id, **payload)
-            logger.info("Exercicio atualizado: %s", exercise_id)
-            return exercise_id
-        saved_id = self.db.create_exercise(**payload)
-        logger.info("Exercicio criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, exercise_id,
+            get=self.db.get_exercise, create=self.db.create_exercise, update=self.db.update_exercise,
+            not_found="Exercício não encontrado.", label="exercise",
+        )
 
     @requires("education_write")
     def toggle_exercise_active(self, exercise_id: int) -> int:
-        exercise = self.db.get_exercise(exercise_id)
-        if not exercise:
-            raise AppError("Exercício não encontrado.")
-        next_active = 0 if exercise.get("active") else 1
-        self.db.set_exercise_active(exercise_id, next_active)
-        logger.info("Exercicio %s alterado para active=%s", exercise_id, next_active)
-        return next_active
+        return toggle_active(
+            exercise_id, get=self.db.get_exercise, set_active=self.db.set_exercise_active,
+            not_found="Exercício não encontrado.", label="exercise",
+        )
 
     @requires("education_write")
     def save_training_list(self, data: dict[str, Any], list_id: int | None = None) -> int:
         payload = self._validated_training_list_payload(data)
-        if list_id:
-            if not self.db.get_training_list(list_id):
-                raise AppError("Lista de treino não encontrada.")
-            self.db.update_training_list(list_id, **payload)
-            logger.info("Lista de treino atualizada: %s", list_id)
-            return list_id
-        saved_id = self.db.create_training_list(**payload)
-        logger.info("Lista de treino criada: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, list_id,
+            get=self.db.get_training_list, create=self.db.create_training_list, update=self.db.update_training_list,
+            not_found="Lista de treino não encontrada.", label="training_list",
+        )
 
     @requires("education_write")
     def set_training_list_exercises(self, list_id: int, exercise_ids: list[int]) -> None:
@@ -365,53 +398,28 @@ class ExerciseService:
         }
 
     def _validated_attempt_payload(self, data: dict[str, Any]) -> dict[str, Any]:
-        try:
-            exercise_id = int(data.get("exercise_id") or 0)
-        except ValueError as exc:
-            raise AppError("Exercício da tentativa inválido.") from exc
-        if not self.db.get_exercise(exercise_id):
-            raise AppError("Exercício da tentativa não encontrado.")
-
-        try:
-            member_id = int(data.get("member_id") or 0)
-        except ValueError as exc:
-            raise AppError("Aluno da tentativa inválido.") from exc
-        if not self.db.get_member(member_id):
-            raise AppError("Aluno da tentativa não encontrado.")
-
-        try:
-            list_id = int(data.get("list_id") or 0)
-        except ValueError as exc:
-            raise AppError("Lista da tentativa inválida.") from exc
-        if list_id and not self.db.get_training_list(list_id):
-            raise AppError("Lista da tentativa não encontrada.")
-
-        try:
-            session_id = int(data.get("session_id") or 0)
-        except ValueError as exc:
-            raise AppError("Aula da tentativa inválida.") from exc
-        if session_id and not self.db.get_training_session(session_id):
-            raise AppError("Aula da tentativa não encontrada.")
-
+        # A ordem das checagens é a ordem da recusa.
+        exercise_id = _reference_id(
+            data, "exercise_id", self.db.get_exercise,
+            "Exercício da tentativa inválido.", "Exercício da tentativa não encontrado.", required=True,
+        )
+        member_id = _reference_id(
+            data, "member_id", self.db.get_member,
+            "Aluno da tentativa inválido.", "Aluno da tentativa não encontrado.", required=True,
+        )
+        list_id = _reference_id(
+            data, "list_id", self.db.get_training_list,
+            "Lista da tentativa inválida.", "Lista da tentativa não encontrada.",
+        )
+        session_id = _reference_id(
+            data, "session_id", self.db.get_training_session,
+            "Aula da tentativa inválida.", "Aula da tentativa não encontrada.",
+        )
         attempt_date = str(data.get("attempt_date", "")).strip() or date.today().isoformat()
         TrainingService._validate_optional_date(attempt_date, "Data da tentativa inválida.")
-
-        result = str(data.get("result", "incorrect")).strip() or "incorrect"
-        if result not in EXERCISE_ATTEMPT_RESULTS:
-            raise AppError("Resultado da tentativa inválido.")
-
-        score_value = data.get("score")
-        if score_value in (None, ""):
-            score = {"correct": 1.0, "partial": 0.5}.get(result, 0.0)
-        else:
-            score = decimal_field(score_value, "Pontuação da tentativa inválida.", vazio=0.0)
-        if score < 0 or score > 1:
-            raise AppError("Pontuação da tentativa deve ficar entre 0 e 1.")
-
-        try:
-            time_seconds = int(data.get("time_seconds") or 0)
-        except ValueError as exc:
-            raise AppError("Tempo da tentativa inválido.") from exc
+        result = _choice(data, "result", "incorrect", EXERCISE_ATTEMPT_RESULTS, "Resultado da tentativa inválido.")
+        score = _attempt_score(data.get("score"), result)
+        time_seconds = _form_int(data, "time_seconds", "Tempo da tentativa inválido.")
         if time_seconds < 0:
             raise AppError("Tempo da tentativa não pode ser negativo.")
 
@@ -454,13 +462,10 @@ class LearningLevelService:
 
     @requires("education_write")
     def toggle_level_active(self, learning_level_id: int) -> int:
-        level = self.db.get_learning_level(learning_level_id)
-        if not level:
-            raise AppError("Nível de aprendizagem não encontrado.")
-        next_active = 0 if level.get("active") else 1
-        self.db.set_learning_level_active(learning_level_id, next_active)
-        logger.info("Nivel de aprendizagem %s ativo=%s", learning_level_id, next_active)
-        return next_active
+        return toggle_active(
+            learning_level_id, get=self.db.get_learning_level, set_active=self.db.set_learning_level_active,
+            not_found="Nível de aprendizagem não encontrado.", label="level",
+        )
 
     @staticmethod
     def _validated_payload(data: dict[str, Any]) -> dict[str, Any]:

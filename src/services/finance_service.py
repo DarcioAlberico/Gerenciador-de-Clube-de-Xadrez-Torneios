@@ -16,8 +16,8 @@ from src.domain.dates import Data, is_iso_date, parse_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.numeric_fields import money_field
-from src.services.pdf_fonts import install_pdf_fonts
 from src.services.permissions import requires
+from src.services.records import save_record, toggle_active
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -42,38 +42,27 @@ class FinanceService:
     @requires("finance_write")
     def save_plan(self, data: dict[str, Any], plan_id: int | None = None) -> int:
         payload = self._validated_plan_payload(data)
-        if plan_id:
-            if not self.db.get_membership_plan(plan_id):
-                raise AppError("Plano não encontrado.")
-            self.db.update_membership_plan(plan_id, **payload)
-            logger.info("Plano financeiro atualizado: %s", plan_id)
-            return plan_id
-        saved_id = self.db.create_membership_plan(**payload)
-        logger.info("Plano financeiro criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, plan_id,
+            get=self.db.get_membership_plan, create=self.db.create_membership_plan, update=self.db.update_membership_plan,
+            not_found="Plano não encontrado.", label="plan",
+        )
 
     @requires("finance_write")
     def toggle_plan_active(self, plan_id: int) -> int:
-        plan = self.db.get_membership_plan(plan_id)
-        if not plan:
-            raise AppError("Plano não encontrado.")
-        next_active = 0 if plan.get("active") else 1
-        self.db.set_membership_plan_active(plan_id, next_active)
-        logger.info("Plano financeiro %s alterado para active=%s", plan_id, next_active)
-        return next_active
+        return toggle_active(
+            plan_id, get=self.db.get_membership_plan, set_active=self.db.set_membership_plan_active,
+            not_found="Plano não encontrado.", label="plan",
+        )
 
     @requires("finance_write")
     def save_payment(self, data: dict[str, Any], payment_id: int | None = None) -> int:
         payload = self._validated_payment_payload(data)
-        if payment_id:
-            if not self.db.get_payment(payment_id):
-                raise AppError("Pagamento não encontrado.")
-            self.db.update_payment(payment_id, **payload)
-            logger.info("Pagamento atualizado: %s", payment_id)
-            return payment_id
-        saved_id = self.db.create_payment(**payload)
-        logger.info("Pagamento criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, payment_id,
+            get=self.db.get_payment, create=self.db.create_payment, update=self.db.update_payment,
+            not_found="Pagamento não encontrado.", label="payment",
+        )
 
     def mark_payment_paid(
         self,
@@ -288,47 +277,6 @@ class FinanceService:
     def delete_transaction(self, transaction_id: int) -> None:
         self.db.delete_financial_transaction(transaction_id)
         logger.info("Transacao financeira removida: %s", transaction_id)
-
-    def generate_receipt(self, payment_id: int, output_path: Path) -> None:
-        payment = self.db.get_payment(payment_id)
-        if not payment:
-            raise AppError("Pagamento não encontrado.")
-        if payment.get("status") not in ("paid", "exempt"):
-            raise AppError("Não é possível emitir recibo para pagamentos pendentes/atrasados.")
-            
-        try:
-            from reportlab.pdfgen import canvas
-            from reportlab.lib.pagesizes import A5
-        except ImportError as exc:
-            raise AppError("Instale reportlab para gerar recibos (pip install reportlab).") from exc
-
-        try:
-            if output_path.suffix.lower() != ".pdf":
-                output_path = output_path.with_suffix(".pdf")
-                
-            install_pdf_fonts()
-            c = canvas.Canvas(str(output_path), pagesize=A5)
-            c.setFont("Helvetica-Bold", 16)
-            c.drawString(50, 550, "RECIBO DE PAGAMENTO")
-            
-            c.setFont("Helvetica", 12)
-            c.drawString(50, 500, f"Recibo: {payment['id']}")
-            member_name = self.db.get_member(int(payment["member_id"])).get("name", "Membro")
-            c.drawString(50, 480, f"Recebemos de: {member_name}")
-            c.drawString(50, 460, f"A quantia de: R$ {payment.get('amount', 0):.2f}")
-            c.drawString(50, 440, f"Referente a: {payment.get('description', '')} / Ref: {payment.get('reference_period', '')}")
-            c.drawString(50, 420, f"Plano: {payment.get('plan_name') or 'N/A'}")
-            c.drawString(50, 400, f"Data do Pagamento: {payment.get('payment_date', '')}")
-            c.drawString(50, 380, f"Método: {payment.get('method', '')}")
-            
-            c.line(50, 350, 350, 350)
-            c.drawString(50, 330, "Albericus - Gerenciador de Clube de Xadrez")
-            
-            c.save()
-            logger.info("Recibo gerado: %s", output_path)
-        except Exception as exc:
-            logger.exception("Falha ao gerar recibo")
-            raise AppError("Ocorreu um erro ao gerar o recibo em PDF.") from exc
 
     # generate_dre_report movido para report_engine.py
     @requires("finance_write")

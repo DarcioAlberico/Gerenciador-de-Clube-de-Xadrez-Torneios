@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ftplib
 import html
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
@@ -58,6 +59,40 @@ def build_gallery_html(image_names: list[str], title: str) -> str:
     )
 
 
+@dataclass(frozen=True)
+class FtpSettings:
+    """A conexão FTP já decidida: o que ``make_ftp_client`` vai usar, sem rede."""
+
+    host: str
+    port: int
+    user: str
+    password: str = field(repr=False)
+    use_tls: bool
+    passive: bool
+
+
+def ftp_settings(config: dict[str, Any]) -> FtpSettings:
+    """Lê a config salva: host obrigatório, porta ilegível ou ausente é a 21, passivo por padrão."""
+    host = str(config.get("host") or "").strip()
+    if not host:
+        raise ValueError("Informe o host FTP.")
+    return FtpSettings(
+        host=host,
+        port=_ftp_port(config.get("port")),
+        user=str(config.get("user") or ""),
+        password=str(config.get("password") or ""),
+        use_tls=bool(config.get("use_tls")),
+        passive=bool(config.get("passive", True)),
+    )
+
+
+def _ftp_port(value: Any) -> int:
+    try:
+        return int(value or 21)
+    except (TypeError, ValueError):
+        return 21
+
+
 def make_ftp_client(
     config: dict[str, Any],
     client_factory: Callable[[dict[str, Any]], Any] | None = None,
@@ -65,25 +100,17 @@ def make_ftp_client(
     """Cria e autentica um cliente FTP a partir da config (ou usa a fábrica injetada)."""
     if client_factory is not None:
         return client_factory(config)
+    return _open_session(ftp_settings(config))
 
-    host = str(config.get("host") or "").strip()
-    if not host:
-        raise ValueError("Informe o host FTP.")
-    try:
-        port = int(config.get("port") or 21)
-    except (TypeError, ValueError):
-        port = 21
-    user = str(config.get("user") or "")
-    password = str(config.get("password") or "")
-    use_tls = bool(config.get("use_tls"))
-    passive = bool(config.get("passive", True))
 
-    client: Any = ftplib.FTP_TLS() if use_tls else ftplib.FTP()
-    client.connect(host, port, timeout=30)
-    client.login(user, password)
-    if use_tls:
+def _open_session(settings: FtpSettings) -> Any:
+    """Conecta e entra; com TLS, o canal de dados é protegido (``prot_p``) depois do login."""
+    client: Any = ftplib.FTP_TLS() if settings.use_tls else ftplib.FTP()
+    client.connect(settings.host, settings.port, timeout=30)
+    client.login(settings.user, settings.password)
+    if settings.use_tls:
         client.prot_p()
-    client.set_pasv(passive)
+    client.set_pasv(settings.passive)
     return client
 
 
