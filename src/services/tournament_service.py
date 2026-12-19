@@ -870,6 +870,7 @@ class TournamentService:
         # Mesma ordem inicial do TRF e do pareamento (RGS-13): rating, título, nome.
         ordered = seeding_order(players, source_settings)
         source_schedule = self.db.list_round_schedule(tournament_id)
+        source_categories = self.db.list_tournament_categories(tournament_id)
         source_prizes = self.db.list_tournament_prizes(tournament_id)
         source_standings_layout = self.db.get_report_layout_columns(tournament_id, "standings")
         base_size, remainder = divmod(len(ordered), groups)
@@ -898,6 +899,8 @@ class TournamentService:
                 self.db.set_tournament_parent(child_id, tournament_id)
                 self.db.save_tournament_settings(child_id, source_settings)
                 self.db.save_round_schedule(child_id, source_schedule)
+                # O edital antes dos jogadores: a categoria deles sai dele.
+                self.db.replace_tournament_categories(child_id, source_categories)
                 if source_prizes:
                     self.db.replace_tournament_prizes(child_id, source_prizes)
                 if source_standings_layout:
@@ -1461,9 +1464,24 @@ class TeamService:
             raise AppError("Tabuleiro já ocupado nesta equipe.") from exc
         logger.info("Escalacao da equipe atualizada: %s", team_player_id)
 
+    @requires("tournament_write")
     def remove_player(self, team_player_id: int) -> None:
-        if not self.db.get_team_player(team_player_id):
+        """Tira do elenco quem ainda não apareceu em rodada.
+
+        O ponto do tabuleiro vai para a equipe do elenco do jogador: sem ele no
+        elenco, o ponto não somava para ninguém e o confronto mudava de dono.
+        """
+        assignment = self.db.get_team_player(team_player_id)
+        if not assignment:
             raise AppError("Jogador da equipe não encontrado.")
+        if self.db.count_player_participation(int(assignment["player_id"])):
+            raise AppError(
+                "Este jogador já foi escalado em rodada: tirá-lo do elenco apagaria os pontos dele do confronto.",
+                suggestion=(
+                    "Para ele não jogar mais, use “Retirar do torneio…” na lista de jogadores; para "
+                    "liberar o tabuleiro, mude a função dele para reserva."
+                ),
+            )
         self.db.remove_player_from_team(team_player_id)
         logger.info("Jogador removido da equipe: %s", team_player_id)
 

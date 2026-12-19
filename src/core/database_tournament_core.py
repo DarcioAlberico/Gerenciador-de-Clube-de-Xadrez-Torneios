@@ -1892,6 +1892,14 @@ class TournamentCoreMixin(_DatabaseInfra):
                 (status, 1 if status == "active" else 0, player_id),
             )
 
+    def update_player_entry(self, player_id: int, entry_round: int, starting_points: float) -> None:
+        """Rodada de entrada e pontos de entrada, juntos: um depende do outro (RGS-24)."""
+        with self.connect() as connection:
+            connection.execute(
+                "UPDATE players SET entry_round = ?, starting_points = ? WHERE id = ?",
+                (int(entry_round), float(starting_points), int(player_id)),
+            )
+
     def count_player_participation(self, player_id: int) -> int:
         """Em quantos lugares o jogador já aparece numa rodada (RG2-09).
 

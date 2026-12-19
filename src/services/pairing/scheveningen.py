@@ -82,6 +82,31 @@ def assign_scale(
     return escala
 
 
+def groups_before_draw(
+    current: Mapping[int, str],
+    *,
+    drawn: Mapping[str, str],
+    before: Mapping[str, str] | None,
+) -> dict[int, str]:
+    """O grupo de cada jogador ao desfazer o sorteio.
+
+    ``drawn`` (``{"7": "A1"}``) e ``before`` (``{"7": "A"}``, só os dados à mão)
+    vêm do evento do sorteio. Grupo diferente do sorteado foi trocado pelo
+    árbitro depois, e fica. Evento antigo, sem ``before``: não dá para saber o
+    que era manual, e tudo fica.
+    """
+    if before is None:
+        return dict(current)
+    return {
+        player_id: (
+            str(before.get(str(player_id)) or "")
+            if grupo == str(drawn.get(str(player_id)) or "")[:1]
+            else grupo
+        )
+        for player_id, grupo in current.items()
+    }
+
+
 def group_size(scale: Mapping[int, tuple[str, int]]) -> int:
     return sum(1 for grupo, _numero in scale.values() if grupo == GROUP_A)
 
