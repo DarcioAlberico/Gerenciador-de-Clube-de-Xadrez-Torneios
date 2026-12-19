@@ -222,7 +222,7 @@ class ReportSectionsMixin:
             ]
             player_rows.append(
                 [
-                    player["name"],
+                    player_full_name(player),
                     player.get("fide_id", ""),
                     player.get("international_rating", 0),
                     player.get("cbx_id", ""),
