@@ -100,6 +100,7 @@ def test_sem_pontuacao_o_resultado_decide_os_pontos(
 ):
     assert _registrada(escola, {**base, "result": resultado, "score": ""})["score"] == pontos
     assert _registrada(escola, {**base, "result": resultado, "score": None})["score"] == pontos
+    assert _registrada(escola, {**base, "result": resultado, "score": "  "})["score"] == pontos
 
 
 @pytest.mark.parametrize(("digitado", "pontos"), [("0", 0.0), ("1", 1.0), (0.25, 0.25)])
@@ -167,9 +168,3 @@ def test_resultado_fora_da_lista(escola: Escola, base: dict[str, Any]):
 
 def test_data_fora_do_formato_iso(escola: Escola, base: dict[str, Any]):
     _recusa(escola, "Data da tentativa inválida.", {**base, "attempt_date": "22/05/2026"})
-
-
-def test_pontuacao_so_com_espacos_vale_zero_mesmo_se_correta(escola: Escola, base: dict[str, Any]):
-    # Comportamento atual, fixado e relatado como duvidoso: só "" e None caem na
-    # pontuação do resultado; espaços passam pela leitura de número, que lê vazio = 0.
-    assert _registrada(escola, {**base, "result": "correct", "score": "  "})["score"] == 0.0

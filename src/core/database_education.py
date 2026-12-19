@@ -16,10 +16,15 @@ def _where(*filters: tuple[object, str, list[Any]]) -> tuple[str, list[Any]]:
     """Cláusula WHERE e parâmetros dos filtros ligados, unidos por AND.
 
     Cada filtro é ``(ligado, condição SQL, parâmetros)``; filtro desligado
-    (valor vazio, zero, ``None`` ou ``False``) fica de fora.
+    (valor vazio, só espaços, zero, ``None`` ou ``False``) fica de fora.
     """
-    conditions = [condition for enabled, condition, _ in filters if enabled]
-    params = [value for enabled, _, values in filters if enabled for value in values]
+    active = [
+        (condition, values)
+        for enabled, condition, values in filters
+        if (enabled.strip() if isinstance(enabled, str) else enabled)
+    ]
+    conditions = [condition for condition, _ in active]
+    params = [value for _, values in active for value in values]
     return (f"WHERE {' AND '.join(conditions)}" if conditions else ""), params
 
 
@@ -829,6 +834,10 @@ class EducationMixin(_DatabaseInfra):
             return self.rows_to_dicts(rows)
 
     def list_session_members_for_attendance(self, session_id: int) -> list[dict[str, Any]]:
+        """A chamada da aula: os ativos da turma (ou do clube) e todo mundo já marcado.
+
+        Quem saiu depois da aula continua nela, com a presença que teve.
+        """
         session = self.get_training_session(session_id)
         if not session:
             return []
@@ -856,8 +865,8 @@ class EducationMixin(_DatabaseInfra):
                 LEFT JOIN classes cl ON cl.id = ac.class_id
                 LEFT JOIN attendance a
                     ON a.member_id = m.id AND a.session_id = ?
-                WHERE m.status = 'active'
-                {class_filter}
+                WHERE a.id IS NOT NULL
+                   OR (m.status = 'active' {class_filter})
                 ORDER BY
                     COALESCE(NULLIF(TRIM(m.surname), ''), m.name) COLLATE NOCASE ASC,
                     m.name COLLATE NOCASE ASC
