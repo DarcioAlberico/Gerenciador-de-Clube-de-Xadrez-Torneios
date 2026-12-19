@@ -189,6 +189,20 @@ def normalize_date(texto: object, *, permite_ano: bool = False) -> str:
     return storage_text(parse_date(texto, permite_ano=permite_ano))
 
 
+def keep_precise_date(gravada: object, nova: object) -> str:
+    """A data nova, salvo quando ela é só o ano da que já está gravada completa.
+
+    A lista FIDE publica só o ano de nascimento: aceitá-lo por cima de
+    "2013-11-20" perdia o dia e o mês sem trazer informação nenhuma.
+    """
+    antiga, oficial = parse_date(gravada), parse_date(nova, permite_ano=True)
+    if isinstance(oficial, DataVazia):
+        return str(gravada or "")
+    if isinstance(antiga, Data) and isinstance(oficial, Ano) and antiga.valor.year == oficial.valor:
+        return str(gravada)
+    return str(nova)
+
+
 def is_iso_date(texto: object) -> bool:
     """Data completa já na forma canônica `aaaa-mm-dd`.
 

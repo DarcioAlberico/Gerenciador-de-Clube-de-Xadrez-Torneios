@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
 
-from src.domain.dates import is_iso_date
+from src.domain.dates import is_iso_date, keep_precise_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.export_service import ImportService
@@ -637,7 +637,7 @@ class OfficialRatingService:
             "fide_id": official.get("fide_id") or player.get("fide_id", ""),
             "cbx_id": official.get("cbx_id") or player.get("cbx_id", ""),
             "lbx_id": official.get("lbx_id") or player.get("lbx_id", ""),
-            "birth_date": official.get("birth_date") or player.get("birth_date", ""),
+            "birth_date": keep_precise_date(player.get("birth_date"), official.get("birth_date")),
             "national_rating": national_rating,
             "international_rating": international_rating,
             # Ratings por ritmo (FED-07): o snapshot da lista oficial já
@@ -655,6 +655,7 @@ class OfficialRatingService:
             "name": str(player.get("name") or ""),
             "club": str(player.get("club") or ""),
             "title": str(player.get("title") or ""),
+            "birth_date": str(player.get("birth_date") or ""),
             "rating": int(player.get("rating") or 0),
             "national_rating": int(player.get("national_rating") or 0),
             "international_rating": int(player.get("international_rating") or 0),
@@ -666,6 +667,7 @@ class OfficialRatingService:
             "name": "nome",
             "club": "clube",
             "title": "titulo",
+            "birth_date": "nascimento",
             "rating": "rating",
             "national_rating": "rating nacional",
             "international_rating": "rating internacional",
