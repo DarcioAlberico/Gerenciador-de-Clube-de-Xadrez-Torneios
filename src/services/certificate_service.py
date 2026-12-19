@@ -220,31 +220,6 @@ class CertificateService:
             "signature_right": fill_template(str(template.get("signature_right") or ""), recipient),
         }
 
-    def preview_template_data(
-        self,
-        tournament_id: int,
-        template_data: dict[str, Any],
-        category: str = "",
-        top_n: Any = 0,
-        player_ids: list[int] | None = None,
-        by_category: bool = False,
-    ) -> dict[str, str]:
-        template = self._template_for_export(None, "participation", template_data=template_data)
-        recipients = self.tournament_recipients(
-            tournament_id,
-            certificate_type=str(template["certificate_type"]),
-            category=category,
-            top_n=top_n,
-            player_ids=player_ids,
-            by_category=by_category,
-        )
-        recipient = recipients[0]
-        return {
-            "title": fill_plain(str(template.get("title_template") or ""), recipient),
-            "body": fill_plain(str(template.get("body_template") or ""), recipient),
-            "footer": fill_plain(str(template.get("footer_template") or ""), recipient),
-        }
-
     def preview_template_recipient(
         self,
         template_data: dict[str, Any],

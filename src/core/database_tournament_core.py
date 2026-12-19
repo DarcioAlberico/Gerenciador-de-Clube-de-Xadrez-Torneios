@@ -722,38 +722,6 @@ class TournamentCoreMixin(_DatabaseInfra):
                 ],
             )
 
-    def create_official_rating_snapshot(
-        self,
-        source: str,
-        list_date: str = "",
-        file_name: str = "",
-    ) -> int:
-        with self.connect() as connection:
-            cursor = connection.execute(
-                """
-                INSERT INTO official_rating_snapshots (
-                    source, list_date, file_name, imported_count, imported_at
-                ) VALUES (?, ?, ?, 0, ?)
-                """,
-                (source.strip().upper(), list_date.strip(), file_name.strip(), self.now()),
-            )
-            return int(cursor.lastrowid)
-
-    def update_official_rating_snapshot_count(
-        self,
-        snapshot_id: int,
-        imported_count: int,
-    ) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                UPDATE official_rating_snapshots
-                SET imported_count = ?
-                WHERE id = ?
-                """,
-                (int(imported_count), snapshot_id),
-            )
-
     def create_official_rating_snapshot_with_players(
         self,
         source: str,
@@ -822,51 +790,6 @@ class TournamentCoreMixin(_DatabaseInfra):
             conexao.execute("VACUUM")
         finally:
             conexao.close()
-
-    def insert_official_player(
-        self,
-        snapshot_id: int,
-        source: str,
-        external_id: str,
-        name: str,
-        surname: str = "",
-        given_name: str = "",
-        title: str = "",
-        sex: str = "",
-        fide_id: str = "",
-        cbx_id: str = "",
-        federation: str = "",
-        club: str = "",
-        birth_date: str = "",
-        national_rating: int = 0,
-        international_rating: int = 0,
-        standard_rating: int = 0,
-        rapid_rating: int = 0,
-        blitz_rating: int = 0,
-    ) -> int:
-        with self.connect() as connection:
-            return self._insert_official_player(
-                connection,
-                snapshot_id=snapshot_id,
-                source=source,
-                external_id=external_id,
-                name=name,
-                surname=surname,
-                given_name=given_name,
-                title=title,
-                sex=sex,
-                fide_id=fide_id,
-                cbx_id=cbx_id,
-                federation=federation,
-                club=club,
-                birth_date=birth_date,
-                national_rating=national_rating,
-                international_rating=international_rating,
-                standard_rating=standard_rating,
-                rapid_rating=rapid_rating,
-                blitz_rating=blitz_rating,
-                updated_at=self.now(),
-            )
 
     @staticmethod
     def _insert_official_player(
@@ -1821,10 +1744,6 @@ class TournamentCoreMixin(_DatabaseInfra):
             ).fetchall()
             return self.rows_to_dicts(rows)
 
-    def delete_incident(self, incident_id: int) -> None:
-        with self.connect() as connection:
-            connection.execute("DELETE FROM incidents WHERE id = ?", (int(incident_id),))
-
     def add_player_status_event(
         self,
         tournament_id: int,
@@ -2362,39 +2281,6 @@ class TournamentCoreMixin(_DatabaseInfra):
                 (int(lineup_id),),
             ).fetchall()
             return self.rows_to_dicts(rows)
-
-    def replace_team_lineup_board_player(
-        self,
-        round_id: int,
-        team_match_id: int,
-        team_id: int,
-        board_number: int,
-        player_id: int,
-        color: str,
-    ) -> None:
-        with self.connect() as connection:
-            lineup = connection.execute(
-                """
-                SELECT id
-                FROM team_lineups
-                WHERE round_id = ? AND team_match_id = ? AND team_id = ?
-                """,
-                (int(round_id), int(team_match_id), int(team_id)),
-            ).fetchone()
-            if not lineup:
-                return
-            connection.execute(
-                """
-                INSERT INTO team_lineup_boards (
-                    lineup_id, board_number, player_id, color, role, created_at
-                ) VALUES (?, ?, ?, ?, 'reserve', ?)
-                ON CONFLICT(lineup_id, board_number) DO UPDATE SET
-                    player_id = excluded.player_id,
-                    color = excluded.color,
-                    role = excluded.role
-                """,
-                (int(lineup["id"]), int(board_number), int(player_id), color, self.now()),
-            )
 
     def create_team_substitution_event(
         self,

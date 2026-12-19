@@ -175,9 +175,6 @@ class CalendarService:
     def delete_event(self, event_id: int) -> None:
         self.db._delete("calendar_events", event_id)
 
-    def list_events(self) -> list[dict[str, Any]]:
-        return self.db._fetch_all("SELECT * FROM calendar_events ORDER BY date_start ASC")
-
     def _validated_event_payload(self, data: dict[str, Any]) -> dict[str, Any]:
         title = str(data.get("title", "")).strip()
         date_start = str(data.get("date_start", "")).strip()
@@ -225,15 +222,3 @@ class CalendarService:
                     "updated_at": self.db.now()
                 }
             )
-
-    def list_rsvps_for_event(self, event_id: int) -> list[dict[str, Any]]:
-        return self.db._fetch_all(
-            """
-            SELECT r.*, m.name as member_name 
-            FROM event_rsvps r
-            JOIN members m ON r.member_id = m.id
-            WHERE r.event_id = ?
-            ORDER BY m.name ASC
-            """,
-            (event_id,)
-        )

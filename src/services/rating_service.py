@@ -433,32 +433,6 @@ class OfficialRatingService:
         logger.info("%s jogadores importados da lista %s (%s)", len(payloads), fed, path.name)
         return {"snapshot_id": snapshot_id, "source": fed, "imported": len(payloads), "errors": errors}
 
-    @requires("tournament_write")
-    def import_foreign_list_from_url(
-        self,
-        federation: str,
-        mapping: dict[str, str] | None = None,
-    ) -> dict[str, Any]:
-        """Baixa e importa a lista da federação quando há URL (CSV/texto) no registro."""
-        fed = normalize_federation_code(federation)
-        if not fed:
-            raise AppError("Selecione uma federação estrangeira válida.")
-        info = self.list_foreign_federations().get(fed) or {}
-        url = str(info.get("url") or "").strip()
-        if not url:
-            raise AppError(f"A federação {fed} não tem URL de lista cadastrada. Importe por arquivo.")
-        content = download_text(url, timeout=30, label=f"a lista {fed}", user_agent=self.USER_AGENT)
-        _headers, records = csv_records(content, f"Lista {fed}")
-        rows = [dict(row) for _line, row in records]
-        payloads, errors = self._map_foreign_rows(rows, fed, mapping)
-        snapshot_id = None
-        if payloads:
-            snapshot_id = self.db.create_official_rating_snapshot_with_players(
-                source=fed, list_date=date.today().isoformat(), file_name=url, players=payloads
-            )
-        logger.info("%s jogadores importados da URL da federacao %s", len(payloads), fed)
-        return {"snapshot_id": snapshot_id, "source": fed, "imported": len(payloads), "errors": errors}
-
     @staticmethod
     def _map_foreign_rows(
         rows: list[dict[str, Any]],

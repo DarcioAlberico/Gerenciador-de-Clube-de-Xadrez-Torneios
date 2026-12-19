@@ -265,15 +265,6 @@ class RefereeService:
             raise AppError("Nome do árbitro é obrigatório.")
         self.db.update_referee(referee_id, data)
 
-    @requires("tournament_write")
-    def toggle_referee_active(self, referee_id: int) -> None:
-        referee = self.db.get_referee(referee_id)
-        if not referee:
-            raise AppError("Árbitro não encontrado.")
-        data = dict(referee)
-        data["active"] = 0 if referee["active"] else 1
-        self.db.update_referee(referee_id, data)
-
     def list_tournament_referees(self, tournament_id: int) -> list[dict[str, Any]]:
         return self.db.list_tournament_referees(tournament_id)
 

@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from . import text as ctext
 from .palettes import Palette, palette_from_colors, resolve_palette
 from .renderer import CertificateContent, RenderOptions
 from .styles import StylePreset, resolve_preset
+from .variables import fill_plain
+
 
 def resolve_palette_for(template: Mapping[str, Any], preset: StylePreset) -> Palette:
     """Paleta nomeada do modelo; se vazia, deriva das cores escolhidas pelo usuário."""
@@ -45,7 +46,6 @@ def build_inputs(
 ) -> tuple[StylePreset, Palette, CertificateContent, RenderOptions]:
     preset = resolve_preset(str(template.get("style_preset") or ""))
     palette = resolve_palette_for(template, preset)
-    variables = ctext.build_variables(recipient)
     cert_type = str(template.get("certificate_type") or "participation")
     position = _position(recipient, cert_type)
     seal_label = (
@@ -55,13 +55,13 @@ def build_inputs(
     )
 
     content = CertificateContent(
-        title=ctext.render_plain(str(template.get("title_template") or ""), variables),
+        title=fill_plain(str(template.get("title_template") or ""), recipient),
         intro="Certificamos que",
         name=str(recipient.get("name") or ""),
-        body=ctext.render_plain(str(template.get("body_template") or ""), variables),
-        footer=ctext.render_plain(str(template.get("footer_template") or ""), variables),
-        signature_left=ctext.render_plain(str(template.get("signature_left") or ""), variables),
-        signature_right=ctext.render_plain(str(template.get("signature_right") or ""), variables),
+        body=fill_plain(str(template.get("body_template") or ""), recipient),
+        footer=fill_plain(str(template.get("footer_template") or ""), recipient),
+        signature_left=fill_plain(str(template.get("signature_left") or ""), recipient),
+        signature_right=fill_plain(str(template.get("signature_right") or ""), recipient),
         source_title=str(recipient.get("tournament") or ""),
         verification_code=str(recipient.get("verification_code") or ""),
         position=position if position in (1, 2, 3) else 0,

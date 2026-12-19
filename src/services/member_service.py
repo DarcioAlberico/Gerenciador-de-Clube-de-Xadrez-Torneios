@@ -96,13 +96,6 @@ class GuardianService:
         self.db.unlink_guardian_from_member(member_id, guardian_id)
         logger.info("Responsavel %s removido do membro %s", guardian_id, member_id)
 
-    def minor_members(self, active_only: bool = True) -> list[dict[str, Any]]:
-        return [
-            member
-            for member in self.db.list_members(active_only=active_only)
-            if self._is_minor(str(member.get("birth_date") or ""))
-        ]
-
     def minor_members_without_guardians(self, active_only: bool = True) -> list[dict[str, Any]]:
         return [
             member

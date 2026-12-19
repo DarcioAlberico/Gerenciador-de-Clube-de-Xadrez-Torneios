@@ -25,9 +25,6 @@ from src.services.ftp_publish import (
 
 logger = logging.getLogger(__name__)
 
-# Chaves usadas em app_settings; ftp_password é protegida (ver database.py).
-CONFIG_KEYS = ("ftp_host", "ftp_port", "ftp_user", "ftp_password", "ftp_remote_dir", "ftp_use_tls", "ftp_passive")
-
 
 class PhotoAlbumService:
     def __init__(self, db: Database) -> None:

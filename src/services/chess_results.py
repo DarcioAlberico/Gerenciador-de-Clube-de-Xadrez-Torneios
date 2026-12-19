@@ -20,8 +20,6 @@ import csv
 import io
 from typing import Any
 
-# Páginas públicas do Chess-Results usadas pela ponte (abrir no navegador).
-CHESS_RESULTS_HOME = "https://chess-results.com/"
 # Formulário público de "registro de torneio" (organizador solicita a criação).
 CHESS_RESULTS_REGISTER_URL = "https://chess-results.com/anmeldung.aspx?lan=1"
 

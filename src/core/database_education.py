@@ -239,45 +239,6 @@ class EducationMixin(_DatabaseInfra):
                 ),
             )
 
-    def get_member_active_class(self, member_id: int) -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT
-                    e.*,
-                    cl.name AS class_name,
-                    cl.club_id,
-                    c.name AS club_name
-                FROM member_class_enrollments e
-                JOIN classes cl ON cl.id = e.class_id
-                JOIN clubs c ON c.id = cl.club_id
-                WHERE e.member_id = ? AND e.status = 'active'
-                ORDER BY e.updated_at DESC, e.id DESC
-                LIMIT 1
-                """,
-                (member_id,),
-            ).fetchone()
-            return dict(row) if row else None
-
-    def list_member_classes(self, member_id: int) -> list[dict[str, Any]]:
-        with self.connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT
-                    e.*,
-                    cl.name AS class_name,
-                    cl.club_id,
-                    c.name AS club_name
-                FROM member_class_enrollments e
-                JOIN classes cl ON cl.id = e.class_id
-                JOIN clubs c ON c.id = cl.club_id
-                WHERE e.member_id = ?
-                ORDER BY e.status = 'active' DESC, e.updated_at DESC, e.id DESC
-                """,
-                (member_id,),
-            ).fetchall()
-            return self.rows_to_dicts(rows)
-
     def create_exercise(self, **data: Any) -> int:
         now = self.now()
         with self.connect() as connection:

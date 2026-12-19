@@ -98,8 +98,6 @@ UNRATED_RESULTS: set[str] = {item.code for item in _CODES if item.played and not
 
 RATED_RESULTS: set[str] = {item.code for item in _CODES if item.rated}
 
-PLAYED_RESULTS: set[str] = {item.code for item in _CODES if item.played}
-
 RESULT_LABELS: dict[str, str] = {item.code: item.label for item in _CODES}
 
 

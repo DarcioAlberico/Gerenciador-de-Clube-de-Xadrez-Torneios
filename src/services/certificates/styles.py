@@ -151,7 +151,3 @@ DEFAULT_STYLE_PRESET = "classic"
 def resolve_preset(preset_key: str | None) -> StylePreset:
     """Devolve o preset pedido; se vazio/inválido, o Clássico."""
     return STYLE_PRESETS.get((preset_key or "").strip(), CLASSIC)
-
-
-def is_valid_preset(preset_key: str | None) -> bool:
-    return (preset_key or "").strip() in STYLE_PRESETS

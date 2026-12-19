@@ -37,11 +37,6 @@ class AdjustmentTotal:
     game_points: float
     entries: tuple[AdjustmentEntry, ...]
 
-    def moves_standings(self) -> bool:
-        """Há delta de pontos? Lançamento só de tipo (W/D/L…) não move nada."""
-        return bool(self.match_points) or bool(self.game_points)
-
-
 def aggregate_player_adjustments(
     rows: Iterable[Mapping[str, Any]],
 ) -> dict[int, AdjustmentTotal]:

@@ -63,13 +63,6 @@ def chess_corners(surface: DrawingSurface, x: float, y: float, w: float, h: floa
         surface.rect(cx, cy - square, square, square, fill=color_a)
 
 
-def board_strip(surface: DrawingSurface, cx: float, y: float, cells: int, square: float,
-                color_a: str, color_b: str) -> None:
-    start = cx - (cells * square) / 2.0
-    for i in range(cells):
-        surface.rect(start + i * square, y, square, square, fill=color_a if i % 2 == 0 else color_b)
-
-
 def board_watermark(surface: DrawingSurface, cx: float, cy: float, size: float,
                     color: str, alpha: float = 0.06, square: float | None = None) -> None:
     sq = square or size / 8.0

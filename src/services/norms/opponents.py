@@ -14,9 +14,6 @@ from src.domain.fide_player import effective_federation
 
 from src.services.norms.handbook import UNRATED_RATING, NormRequirement, normalized_title
 
-# 1.4.2 — só conta partida jogada no tabuleiro. W.O., bye e resultado atribuído
-# ficam de fora (é a mesma regra do relatório de rating).
-PLAYED_RESULTS = ("1-0", "0-1", "1/2-1/2")
 _RESULT_POINTS: dict[str, tuple[float, float]] = {
     "1-0": (1.0, 0.0),
     "0-1": (0.0, 1.0),
@@ -45,10 +42,6 @@ class NormOpponent:
     def rating_for_norm(self) -> int:
         """1.4.6.4 — sem rating conta como 1400 (antes do piso da norma)."""
         return self.rating if self.rating > 0 else UNRATED_RATING
-
-
-def _color_of(pairing: Mapping[str, Any], player_id: int) -> str:
-    return "b" if int(pairing.get("white_player_id") or 0) != player_id else "w"
 
 
 def played_games(
