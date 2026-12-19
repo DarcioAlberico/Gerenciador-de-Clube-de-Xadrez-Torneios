@@ -1480,6 +1480,7 @@
   "tournament_settings.help.category_reference": "Vazio = ano do torneio.\nA idade é a que o jogador COMPLETA no ano.",
   "tournament_settings.help.columns": "Escolha, ordene e ajuste a largura das colunas da classificação (largura vazia = automática; vazio = padrão).",
   "tournament_settings.help.initial_color": "Sorteada na criação do torneio. Pode ser trocada até gerar a rodada 1.",
+  "tournament_settings.help.initial_order": "“Manual” ainda não guarda uma ordem própria:\nvale o rating principal.",
   "tournament_settings.help.prizes": "Política e imposto são salvos junto com 'Salvar'.\nGeral/Categoria são distribuídos automaticamente; Especial/Tabuleiro entram como manuais.",
   "tournament_settings.help.requested_byes": "Limites do regulamento para o bye que o jogador PEDE (0 = sem limite).\nNão confunda com “Desativar bye alocado (PAB)”, que é o bye\ndado a quem sobra num número ímpar.",
   "tournament_settings.help.team_tiebreaks": "Ordem dos critérios para a classificação por equipes (vazio = match points, game points, Buchholz, vitórias).",
