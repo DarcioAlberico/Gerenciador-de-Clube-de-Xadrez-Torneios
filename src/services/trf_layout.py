@@ -33,6 +33,15 @@ CELL_OPPONENT: Bounds = (0, 4)
 CELL_COLOR = 5
 CELL_RESULT = 7
 
+# Registros de equipe: o nome e os números iniciais dos jogadores (4 colunas, de
+# 5 em 5). O 310 (TRF25) tem apelido, força, pontos e posição entre os dois.
+TEAM_RANK_WIDTH = 4
+TEAM_RANK_STEP = 5
+TEAM_013_NAME: Bounds = (4, 36)
+TEAM_013_RANKS_START = 36
+TEAM_310_NAME: Bounds = (8, 40)
+TEAM_310_RANKS_START = 73
+
 
 def field(line: str, bounds: Bounds) -> str:
     """Campo da linha 001, já sem espaços nas pontas."""

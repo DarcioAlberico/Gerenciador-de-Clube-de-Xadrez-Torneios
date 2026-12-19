@@ -50,6 +50,33 @@ class DryTest(unittest.TestCase):
         b = dry.normalizar("    return {k: v for k, v in dados.items() if v}\n")
         self.assertLess(dry.semelhanca(a, b), 0.8)
 
+    LISTA = 'with self.connect() as c:\n    rows = c.execute("""{sql}""", (int(tid),)).fetchall()\n    return self.rows_to_dicts(rows)\n'
+    SIMPLES = "SELECT t.* FROM teams t WHERE t.tournament_id = ? ORDER BY t.id"
+    COM_JUNCAO = (
+        "SELECT p.*, a.name AS white_name, b.name AS black_name, r.number AS round_number "
+        "FROM pairings p JOIN rounds r ON r.id = p.round_id "
+        "LEFT JOIN players a ON a.id = p.white_id LEFT JOIN players b ON b.id = p.black_id "
+        "WHERE r.tournament_id = ? ORDER BY r.number, p.board_number"
+    )
+
+    def test_sem_sql_toda_consulta_tem_a_mesma_forma(self) -> None:
+        a = dry.normalizar(self.LISTA.format(sql=self.SIMPLES))
+        b = dry.normalizar(self.LISTA.format(sql=self.COM_JUNCAO))
+        self.assertEqual(1.0, dry.semelhanca(a, b))
+
+    def test_com_sql_consulta_de_forma_diferente_nao_e_duplicata(self) -> None:
+        a = dry.normalizar(self.LISTA.format(sql=self.SIMPLES), sql=True)
+        b = dry.normalizar(self.LISTA.format(sql=self.COM_JUNCAO), sql=True)
+        self.assertLess(dry.semelhanca(a, b), 0.8)
+
+    def test_com_sql_a_mesma_consulta_em_outra_tabela_continua_duplicata(self) -> None:
+        a = dry.normalizar(self.LISTA.format(sql=self.SIMPLES), sql=True)
+        b = dry.normalizar(self.LISTA.format(sql=self.SIMPLES.replace("teams", "players")), sql=True)
+        self.assertEqual(1.0, dry.semelhanca(a, b))
+
+    def test_texto_que_nao_e_sql_continua_um_token(self) -> None:
+        self.assertEqual(dry.normalizar('x = "Olá, mundo"\n'), dry.normalizar('x = "Olá, mundo"\n', sql=True))
+
 
 class MutateTest(unittest.TestCase):
     FONTE = 'def f(x):\n    """Doc 1."""\n    if x > 0 and not x == 5:\n        return 1\n    return "texto"\n'

@@ -173,6 +173,35 @@ STARTING_RANK_METHOD_BY_ORDER: dict[str, str] = {
 }
 
 
+def prohibited_pairing_records_260(
+    prohibitions: Iterable[Mapping[str, Any]],
+    number_by_entity: Mapping[int, int],
+    entity: str,
+    round_count: int,
+) -> list[str]:
+    """Registro 260 — proibição de pareamento arbitral (§5.2), jogador ou equipe.
+
+    ``entity`` é ``"player"`` (start-rank) ou ``"team"`` (TPN): diz quais colunas
+    (``player_a_id``/``team_a_id``…) trazem o par. Uma linha por par proibido,
+    com o intervalo de rodadas; ``last_round=0`` na base vira a última rodada do
+    torneio. Par cujo competidor não consta do export, ou com número repetido,
+    é omitido — nunca se emite uma proibição que o árbitro não conseguiria
+    conferir. Os ids do par são NOT NULL no esquema, por isso não há padrão
+    para ausente. O motor honra a mesma proibição via played_pairs (ver
+    pairing/prohibitions).
+    """
+    lines: list[str] = []
+    for prohibition in prohibitions:
+        number_a = number_by_entity.get(int(prohibition[f"{entity}_a_id"]))
+        number_b = number_by_entity.get(int(prohibition[f"{entity}_b_id"]))
+        if not number_a or not number_b or number_a == number_b:
+            continue
+        first_round = int(prohibition.get("first_round") or 1)
+        last_round = int(prohibition.get("last_round") or 0) or round_count
+        lines.append(record_260(first_round, last_round, sorted((number_a, number_b))))
+    return lines
+
+
 def requested_bye_records_240(
     rounds: Iterable[tuple[int, Iterable[Mapping[str, Any]]]],
     number_by_entity: Mapping[int, int],
@@ -302,10 +331,11 @@ class TRF25Exporter(TRF16Exporter):
                 linhas.append(line)
             for line in self._team_records_802(tournament_id, prepared, tpn_by_team, round_count):
                 linhas.append(line)
-            for line in self._prohibited_team_pairing_records_260(
-                tournament_id, tpn_by_team, round_count
-            ):
-                linhas.append(line)
+            linhas.extend(
+                prohibited_pairing_records_260(
+                    self.db.list_prohibited_team_pairings(tournament_id), tpn_by_team, "team", round_count
+                )
+            )
             for line in self._requested_team_bye_records_240(rounds, tpn_by_team):
                 linhas.append(line)
             for line in self._team_acceleration_records_250(
@@ -319,10 +349,11 @@ class TRF25Exporter(TRF16Exporter):
             )
             if acceleration_line:
                 linhas.append(acceleration_line)
-            for line in self._prohibited_pairing_records_260(
-                tournament_id, start_rank_by_player, round_count
-            ):
-                linhas.append(line)
+            linhas.extend(
+                prohibited_pairing_records_260(
+                    self.db.list_prohibited_pairings(tournament_id), start_rank_by_player, "player", round_count
+                )
+            )
             for line in self._requested_bye_records_240(
                 pairings_by_round, start_rank_by_player
             ):
@@ -342,33 +373,6 @@ class TRF25Exporter(TRF16Exporter):
     # O registro 250 (aceleração) subiu para o TRF16 (FED-03): e o registro
     # que a implementação de referência LÊ, então vale para os dois formatos.
     # Este exportador o herda, Baku inclusive.
-
-    def _prohibited_pairing_records_260(
-        self,
-        tournament_id: int,
-        start_rank_by_player: dict[int, int],
-        round_count: int,
-    ) -> list[str]:
-        """Registro 260 — proibições de pareamento arbitrais (§5.2), individual.
-
-        Uma linha por par proibido (start-ranks), com o intervalo de rodadas;
-        `last_round=0` na base de dados vira a última rodada do torneio. Pares
-        cujos jogadores não constam do export, ou com rank repetido, são omitidos
-        — nunca se emite uma proibição que o árbitro não conseguiria conferir. O
-        motor honra a mesma proibição via played_pairs (ver pairing/prohibitions)."""
-        prohibitions = self.db.list_prohibited_pairings(tournament_id)
-        if not prohibitions:
-            return []
-        lines: list[str] = []
-        for prohibition in prohibitions:
-            rank_a = start_rank_by_player.get(int(prohibition.get("player_a_id") or 0))
-            rank_b = start_rank_by_player.get(int(prohibition.get("player_b_id") or 0))
-            if not rank_a or not rank_b or rank_a == rank_b:
-                continue
-            first_round = int(prohibition.get("first_round") or 1)
-            last_round = int(prohibition.get("last_round") or 0) or round_count
-            lines.append(record_260(first_round, last_round, sorted((rank_a, rank_b))))
-        return lines
 
     def _requested_bye_records_240(
         self,
@@ -401,33 +405,6 @@ class TRF25Exporter(TRF16Exporter):
             for round_data in sorted(rounds, key=lambda r: int(r["number"]))
         )
         return requested_bye_records_240(matches, tpn_by_team, "white_team_id")
-
-    def _prohibited_team_pairing_records_260(
-        self,
-        tournament_id: int,
-        tpn_by_team: dict[int, int],
-        round_count: int,
-    ) -> list[str]:
-        """Registro 260 — proibições arbitrais entre equipes (§5.2), por TPN.
-
-        Espelha a versão individual usando o Team Pairing Number no lugar do
-        start-rank. Proibições cujas equipes não constam do export, ou com TPN
-        repetido, são omitidas — nunca se emite uma proibição que o árbitro não
-        conseguiria conferir. O motor honra a mesma proibição via played_pairs
-        por equipes (ver pairing/prohibitions)."""
-        prohibitions = self.db.list_prohibited_team_pairings(tournament_id)
-        if not prohibitions:
-            return []
-        lines: list[str] = []
-        for prohibition in prohibitions:
-            tpn_a = tpn_by_team.get(int(prohibition.get("team_a_id") or 0))
-            tpn_b = tpn_by_team.get(int(prohibition.get("team_b_id") or 0))
-            if not tpn_a or not tpn_b or tpn_a == tpn_b:
-                continue
-            first_round = int(prohibition.get("first_round") or 1)
-            last_round = int(prohibition.get("last_round") or 0) or round_count
-            lines.append(record_260(first_round, last_round, sorted((tpn_a, tpn_b))))
-        return lines
 
     def _point_adjustment_records_299(
         self,

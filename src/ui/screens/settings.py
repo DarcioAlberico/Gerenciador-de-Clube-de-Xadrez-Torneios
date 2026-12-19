@@ -1,7 +1,33 @@
 from __future__ import annotations
 
-from ..support import *
-from ..components import clear_field_error, form_of, secondary_button, set_field_error
+from ..support import (
+    ACCENT_PRESET_LABELS,
+    BG_COLOR_PRESET_LABELS,
+    CURATED_THEMES,
+    FRAME_BG_PRESET_LABELS,
+    OPERATOR_ROLES,
+    SIZE_BODY,
+    SIZE_SUBSECTION,
+    THEME_ACCENT,
+    THEME_PANEL_BG,
+    THEME_SUCCESS,
+    THEME_SUCCESS_HOVER,
+    THEME_TEXT_MAIN,
+    THEME_TEXT_SUB,
+    Any,
+    AppError,
+    Callable,
+    ctk,
+    curated_theme_swatches,
+    default_backup_dir,
+    default_export_dir,
+    filedialog,
+    font_section,
+    font_subsection,
+    match_curated_theme,
+    Path,
+)
+from ..components import clear_field_error, form_of, secondary_button, set_field_error, while_alive
 
 from .settings_certificates_ui import SettingsCertificatesMixin
 from .settings_reports_ui import SettingsReportsMixin
@@ -307,7 +333,10 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
             _new_frame_bg  = _frame_lbl_to_key.get(frame_bg_option.get(), "slate")
 
             export_dir.mkdir(parents=True, exist_ok=True)
-            backup_dir.mkdir(parents=True, exist_ok=True)
+            if backup_dir != self.db.backup_dir:
+                # Só a pasta nova é conferida: com a antiga fora do lugar, as
+                # outras configurações e o backup manual continuam funcionando.
+                backup_dir.mkdir(parents=True, exist_ok=True)
             self.db.save_app_settings(
                 {
                     "appearance_mode": appearance_values[appearance_option.get()],
@@ -359,8 +388,8 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                 self._run_background(
                     lambda: self.security_service.create_backup("manual"),
                     lambda result: (
-                        load_backups(),
-                        load_audit_logs(),
+                        while_alive(backup_tree, load_backups)(),
+                        while_alive(audit_tree, load_audit_logs)(),
                         # O caminho e a entrega: quem faz backup precisa poder
                         # copiar para onde ele foi (F5.7).
                         self._show_report(
@@ -370,6 +399,7 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                         ),
                     ),
                     "Criando backup...",
+                    busy_widget=btn_backup,
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -391,8 +421,9 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                     return
                 def show_restore_result(safety_backup: Path) -> None:
                     self._apply_app_settings()
-                    load_backups()
-                    load_audit_logs()
+                    # O id aberto é do banco que saiu: no restaurado ele não
+                    # existe ou é de outro torneio.
+                    self._clear_current_tournament()
                     self._show_report(
                         "Backup restaurado",
                         f"Cópia de segurança criada em:\n{safety_backup}",
@@ -403,6 +434,7 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                     lambda: self.security_service.restore_backup(backup_path),
                     show_restore_result,
                     "Restaurando backup...",
+                    busy_widget=btn_restore,
                 )
             except Exception as exc:
                 self._show_error(exc)

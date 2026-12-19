@@ -10,6 +10,12 @@ from typing import Any
 
 from ._database_base import _DatabaseInfra
 
+# Regime de caixa: o pago conta no dia em que o dinheiro entrou; o que ainda se
+# espera receber, no vencimento. Pago antigo sem data de pagamento: vencimento.
+_PAYMENT_PERIOD_DATE = (
+    "CASE WHEN py.status = 'paid' AND py.payment_date <> '' THEN py.payment_date ELSE py.due_date END"
+)
+
 
 class FinanceMixin(_DatabaseInfra):
     def create_membership_plan(
@@ -69,16 +75,7 @@ class FinanceMixin(_DatabaseInfra):
             )
 
     def get_membership_plan(self, plan_id: int) -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute(
-                """
-                SELECT *
-                FROM membership_plans
-                WHERE id = ?
-                """,
-                (plan_id,),
-            ).fetchone()
-            return dict(row) if row else None
+        return self._get_by_id("membership_plans", plan_id)
 
     def list_membership_plans(self, active_only: bool = False) -> list[dict[str, Any]]:
         where = "WHERE p.active = 1" if active_only else ""
@@ -96,15 +93,7 @@ class FinanceMixin(_DatabaseInfra):
             return self.rows_to_dicts(rows)
 
     def set_membership_plan_active(self, plan_id: int, active: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                UPDATE membership_plans
-                SET active = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (int(active), self.now(), plan_id),
-            )
+        self._set_active("membership_plans", plan_id, active)
 
     def create_payment(
         self,
@@ -250,6 +239,7 @@ class FinanceMixin(_DatabaseInfra):
                 SELECT
                     py.*,
                     m.name AS member_name,
+                    m.surname AS member_surname,
                     m.status AS member_status,
                     m.member_type,
                     m.category AS member_category,
@@ -283,10 +273,10 @@ class FinanceMixin(_DatabaseInfra):
         conditions = []
         params: list[Any] = []
         if start_date:
-            conditions.append("py.due_date >= ?")
+            conditions.append(f"{_PAYMENT_PERIOD_DATE} >= ?")
             params.append(start_date)
         if end_date:
-            conditions.append("py.due_date <= ?")
+            conditions.append(f"{_PAYMENT_PERIOD_DATE} <= ?")
             params.append(end_date)
         if member_id:
             conditions.append("py.member_id = ?")
@@ -303,6 +293,7 @@ class FinanceMixin(_DatabaseInfra):
                 SELECT
                     py.*,
                     m.name AS member_name,
+                    m.surname AS member_surname,
                     m.status AS member_status,
                     m.member_type,
                     m.category AS member_category,

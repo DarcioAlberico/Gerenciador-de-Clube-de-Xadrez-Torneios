@@ -1754,7 +1754,7 @@ class MembersAdminTest(CoreServiceTestCase):
         corrupted_backup.parent.mkdir(parents=True, exist_ok=True)
         corrupted_backup.write_text("nao e um sqlite valido", encoding="utf-8")
 
-        with self.assertRaises(sqlite3.DatabaseError):
+        with self.assertRaisesRegex(ValueError, "não foi restaurado"):
             self.db.restore_backup(corrupted_backup)
         after_member_id = self.member_service.create_member(
             {

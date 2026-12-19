@@ -11,6 +11,7 @@ import unittest
 
 from src.domain.numbers import (
     NumberError,
+    format_brl,
     parse_decimal,
     parse_decimal_br,
     parse_points,
@@ -145,6 +146,34 @@ class SettingNumberTest(unittest.TestCase):
     def test_valor_gravado_volta_como_float(self) -> None:
         self.assertEqual(0.5, setting_number({"x": "0.5"}, "x", 1.0))
         self.assertEqual(2.0, setting_number({"x": 2}, "x", 1.0))
+
+
+class FormatBrlTest(unittest.TestCase):
+    def test_milhar_com_ponto_e_centavos_com_virgula(self) -> None:
+        self.assertEqual("R$ 1.500,00", format_brl(1500))
+        self.assertEqual("R$ 1.000.000,00", format_brl(1_000_000.0))
+        self.assertEqual("R$ 12,50", format_brl(12.5))
+
+    def test_negativo_leva_o_sinal_antes_do_simbolo(self) -> None:
+        self.assertEqual("-R$ 1.234,50", format_brl(-1234.5))
+
+    def test_arredonda_meio_para_cima_no_centavo(self) -> None:
+        self.assertEqual("R$ 1.234,57", format_brl(1234.565))
+        self.assertEqual("R$ 0,01", format_brl(0.005))
+
+    def test_texto_brasileiro_e_lido_antes(self) -> None:
+        self.assertEqual("R$ 1.500,50", format_brl("1.500,50"))
+
+    def test_vazio_e_invalido_viram_zero(self) -> None:
+        for valor in (None, "", "abc", 0):
+            with self.subTest(valor=valor):
+                self.assertEqual("R$ 0,00", format_brl(valor))
+
+    def test_volta_pela_leitura_brasileira(self) -> None:
+        for valor in (0.0, 1.5, 1500.0, 98765.43):
+            with self.subTest(valor=valor):
+                texto = format_brl(valor).removeprefix("R$ ")
+                self.assertEqual(valor, parse_decimal_br(texto))
 
 
 if __name__ == "__main__":

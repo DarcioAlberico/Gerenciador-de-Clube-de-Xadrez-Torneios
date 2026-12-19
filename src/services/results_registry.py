@@ -98,8 +98,6 @@ UNRATED_RESULTS: set[str] = {item.code for item in _CODES if item.played and not
 
 RATED_RESULTS: set[str] = {item.code for item in _CODES if item.rated}
 
-PLAYED_RESULTS: set[str] = {item.code for item in _CODES if item.played}
-
 RESULT_LABELS: dict[str, str] = {item.code: item.label for item in _CODES}
 
 
@@ -144,3 +142,29 @@ def code_from_trf_letter(letter: str, *, is_white: bool) -> str:
         if (item.trf_white if is_white else item.trf_black) == alvo:
             return item.code
     return ""
+
+
+def code_from_trf_letters(white: str, black: str) -> str:
+    """Par de letras TRF (brancas, pretas) → código de mesa.
+
+    Uma letra só não basta: ``-`` está em ``1F-0F``, ``0F-1F`` e ``0F-0F``, e ler
+    um lado dava o ponto a um dos ausentes. Um lado só é lido quando o outro
+    falta. Par que o registro não tem (``1``/``-``, ``0``/``0``) vira o código
+    com os mesmos pontos, jogado e ratável só se as duas letras forem; par
+    impossível (dois vencedores) devolve ``""``.
+    """
+    brancas, pretas = str(white or "").strip(), str(black or "").strip()
+    if not brancas or not pretas:
+        return code_from_trf_letter(brancas or pretas, is_white=bool(brancas))
+    for item in _CODES:
+        if (item.trf_white, item.trf_black) == (brancas, pretas):
+            return item.code
+    lado_branco = RESULT_CODES.get(code_from_trf_letter(brancas, is_white=True))
+    lado_preto = RESULT_CODES.get(code_from_trf_letter(pretas, is_white=False))
+    if lado_branco is None or lado_preto is None:
+        return ""
+    pontos = (lado_branco.white_points, lado_preto.black_points)
+    natureza = (lado_branco.played and lado_preto.played, lado_branco.rated and lado_preto.rated)
+    equivalentes = [item for item in _CODES if (item.white_points, item.black_points) == pontos]
+    equivalentes.sort(key=lambda item: (item.played, item.rated) != natureza)
+    return equivalentes[0].code if equivalentes else ""

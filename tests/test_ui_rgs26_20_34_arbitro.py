@@ -35,6 +35,7 @@ from tests.support.ctk_cleanup import (
     release_dead_ctk_windows,
 )
 from tests.support.login import entrar_como_admin
+from tests.support.modal import when_modal_opens
 from tests.support.ui_input import type_into
 
 pytestmark = pytest.mark.gui
@@ -145,29 +146,11 @@ class _ArbitroBase(unittest.TestCase):
     def _eventos(self, acao: str) -> list[dict[str, Any]]:
         return self.db.list_audit_events(self.tournament_id, action=acao, limit=100)
 
-    def _modal(self) -> ctk.CTkToplevel:
-        abertos = [
-            w for w in self.app.winfo_children()
-            if isinstance(w, ctk.CTkToplevel) and w.winfo_exists()
-        ]
-        self.assertTrue(abertos, "nenhum diálogo aberto")
-        return abertos[-1]
-
     def _quando_abrir(self, acao: Callable[[ctk.CTkToplevel], None], delay: int = 300) -> None:
-        def executar() -> None:
-            dialogo = None
-            try:
-                dialogo = self._modal()
-                acao(dialogo)
-            except BaseException as exc:  # noqa: BLE001 - relançado no tearDown
-                self._falha = exc
-                if dialogo is not None:
-                    try:
-                        dialogo.destroy()
-                    except Exception:
-                        pass
+        when_modal_opens(self.app, acao, jobs=self._agendados, on_error=self._anotar_falha, delay=delay)
 
-        self._agendados.append(self.app.after(delay, executar))
+    def _anotar_falha(self, erro: BaseException) -> None:
+        self._falha = erro
 
     def _abrir_rodadas(self, numero: int) -> None:
         self.app.show_pairings()

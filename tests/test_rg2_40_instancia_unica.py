@@ -36,10 +36,15 @@ def _segurar_em_outro_processo(banco: Path) -> tuple[subprocess.Popen, int]:
         time.sleep(30)
         """
     )
-    processo = subprocess.Popen([sys.executable, "-c", codigo], stdout=subprocess.PIPE, text=True)
+    # O python.exe do venv é só um lançador: matá-lo deixa o interpretador vivo
+    # mais um instante, com o arquivo da trava aberto, e a pasta não apagava.
+    interpretador = getattr(sys, "_base_executable", sys.executable)
+    processo = subprocess.Popen([interpretador, "-c", codigo], stdout=subprocess.PIPE, text=True)
     assert processo.stdout is not None
-    # O python.exe do venv é um lançador: o PID do Popen não é o do interpretador.
-    return processo, int(processo.stdout.readline().strip())
+    with processo.stdout:
+        pid = int(processo.stdout.readline().strip())
+    assert pid == processo.pid, "o processo morto tem de ser o que segura a trava"
+    return processo, pid
 
 
 class InstanciaUnicaTest(unittest.TestCase):

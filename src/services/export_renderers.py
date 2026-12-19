@@ -12,7 +12,7 @@ import sqlite3
 import unicodedata
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, Mapping, TYPE_CHECKING
+from typing import Any, Callable, Mapping, TYPE_CHECKING
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from urllib.request import Request, urlopen
 
@@ -27,7 +27,8 @@ from src.services.pairing.team_tiebreaks import (
     extra_team_columns as _extra_team_columns,
     team_standing_value as _team_standing_value,
 )
-from src.services.pdf_fonts import install_pdf_fonts
+from src.services.pdf_fonts import fit_text, install_pdf_fonts
+from src.services.pdf_tables import QR_LINK_HEADER
 from src.services.prizes import PRIZE_KINDS, PRIZE_POLICIES, allocate_prizes
 from src.services.trf_import import build_trf_rounds, parse_trf
 
@@ -48,6 +49,11 @@ if TYPE_CHECKING:
     from src.services.dashboard_service import DashboardService, CommunicationService
 
 logger = logging.getLogger(__name__)
+
+PAIRING_HEADERS = ["Mesa", "Brancas", "Rating", "Resultado", "Pretas", "Rating", QR_LINK_HEADER]
+TEAM_PAIRING_HEADERS = [
+    "Confronto", "Equipe A", "MP A", "Placar", "MP B", "Equipe B", "Tabuleiro", "Brancas", "Resultado", "Pretas",
+]
 
 
 class ReportRenderersMixin:
@@ -77,7 +83,7 @@ class ReportRenderersMixin:
             )
         return (
             f"Rodada {round_data['number']}",
-            ["Mesa", "Brancas", "Rating", "Resultado", "Pretas", "Rating", "Link resultado QR"],
+            PAIRING_HEADERS,
             rows,
         )
 
@@ -94,11 +100,11 @@ class ReportRenderersMixin:
                     "white_name": pairing_player_name(pairing, "white"),
                     "white_rating": pairing.get("white_rating", ""),
                     "white_club": pairing.get("white_club", ""),
-                    "white_ids": self._official_ids_label(pairing, "white"),
+                    "white_ids": self._official_ids_label(pairing, "white_"),
                     "black_name": pairing_player_name(pairing, "black"),
                     "black_rating": pairing.get("black_rating", ""),
                     "black_club": pairing.get("black_club", ""),
-                    "black_ids": self._official_ids_label(pairing, "black"),
+                    "black_ids": self._official_ids_label(pairing, "black_"),
                 }
                 for pairing in self.db.get_pairings_for_round(int(round_data["id"]))
                 if not pairing.get("is_bye")
@@ -116,31 +122,20 @@ class ReportRenderersMixin:
                         "white_name": self._team_board_player_name(board, "white"),
                         "white_rating": board.get("white_player_rating", ""),
                         "white_club": board.get("white_player_club", ""),
-                        "white_ids": self._team_board_official_ids_label(board, "white"),
+                        "white_ids": self._official_ids_label(board, "white_player_"),
                         "black_name": self._team_board_player_name(board, "black"),
                         "black_rating": board.get("black_player_rating", ""),
                         "black_club": board.get("black_player_club", ""),
-                        "black_ids": self._team_board_official_ids_label(board, "black"),
+                        "black_ids": self._official_ids_label(board, "black_player_"),
                     }
                 )
         return scoresheets
 
     @staticmethod
-    def _official_ids_label(player: Mapping[str, Any], color: str) -> str:
-        values = [
-            ("FIDE", player.get(f"{color}_fide_id")),
-            ("CBX", player.get(f"{color}_cbx_id")),
-            ("LBX", player.get(f"{color}_lbx_id")),
-        ]
-        return " | ".join(f"{label}: {value}" for label, value in values if value)
-
-    @staticmethod
-    def _team_board_official_ids_label(board: Mapping[str, Any], color: str) -> str:
-        values = [
-            ("FIDE", board.get(f"{color}_player_fide_id")),
-            ("CBX", board.get(f"{color}_player_cbx_id")),
-            ("LBX", board.get(f"{color}_player_lbx_id")),
-        ]
+    def _official_ids_label(row: Mapping[str, Any], prefix: str) -> str:
+        """"FIDE: … | CBX: … | LBX: …" com os IDs presentes. ``prefix`` é o começo
+        da coluna: "white_" no pareamento, "white_player_" no tabuleiro de equipe."""
+        values = [(label, row.get(f"{prefix}{label.lower()}_id")) for label in ("FIDE", "CBX", "LBX")]
         return " | ".join(f"{label}: {value}" for label, value in values if value)
 
     @staticmethod
@@ -153,7 +148,6 @@ class ReportRenderersMixin:
         try:
             from reportlab.lib.pagesizes import A4
             from reportlab.lib.units import mm
-            from reportlab.pdfbase.pdfmetrics import stringWidth
             from reportlab.pdfgen import canvas
         except ImportError as exc:
             raise AppError("Instale reportlab para exportar PDF.") from exc
@@ -164,14 +158,6 @@ class ReportRenderersMixin:
         document = canvas.Canvas(str(path), pagesize=A4)
         document.setTitle(f"Súmulas - {tournament.get('name', '')} - Rodada {round_data.get('number', '')}")
 
-        def fitted_text(text: Any, max_width: float, font_name: str = "Helvetica", font_size: int = 9) -> str:
-            value = str(text or "")
-            if stringWidth(value, font_name, font_size) <= max_width:
-                return value
-            while value and stringWidth(f"{value}...", font_name, font_size) > max_width:
-                value = value[:-1]
-            return f"{value}..."
-
         margin = 14 * mm
         content_width = page_width - 2 * margin
         row_height = 6.2 * mm
@@ -180,7 +166,7 @@ class ReportRenderersMixin:
 
         for scoresheet in scoresheets:
             document.setFont("Helvetica-Bold", 14)
-            document.drawString(margin, page_height - 17 * mm, fitted_text(tournament.get("name", ""), content_width, "Helvetica-Bold", 14))
+            document.drawString(margin, page_height - 17 * mm, fit_text(tournament.get("name", ""), content_width, "Helvetica-Bold", 14))
             document.setFont("Helvetica", 9)
             document.drawString(margin, page_height - 23 * mm, f"Rodada: {round_data.get('number', '')}")
             document.drawRightString(page_width - margin, page_height - 23 * mm, f"Mesa: {scoresheet['board_label']}")
@@ -192,16 +178,16 @@ class ReportRenderersMixin:
                 or (f"Tolerância de atraso: {tolerancia} min" if tolerancia else "Tolerância: zero (perde a hora marcada)"),
             )
             if scoresheet.get("context"):
-                document.drawString(margin, page_height - 28 * mm, fitted_text(scoresheet["context"], content_width, font_size=9))
+                document.drawString(margin, page_height - 28 * mm, fit_text(scoresheet["context"], content_width, font_size=9))
 
             player_top = page_height - 37 * mm
             for color_label, prefix in (("Brancas", "white"), ("Pretas", "black")):
                 document.setFont("Helvetica-Bold", 10)
-                document.drawString(margin, player_top, f"{color_label}: {fitted_text(scoresheet[f'{prefix}_name'], 116 * mm, 'Helvetica-Bold', 10)}")
+                document.drawString(margin, player_top, f"{color_label}: {fit_text(scoresheet[f'{prefix}_name'], 116 * mm, 'Helvetica-Bold', 10)}")
                 document.setFont("Helvetica", 8)
                 details = f"Rating: {scoresheet[f'{prefix}_rating'] or '-'}   Clube: {scoresheet[f'{prefix}_club'] or '-'}"
-                document.drawString(margin + 18 * mm, player_top - 4 * mm, fitted_text(details, content_width - 18 * mm, font_size=8))
-                document.drawString(margin + 18 * mm, player_top - 8 * mm, fitted_text(scoresheet[f"{prefix}_ids"], content_width - 18 * mm, font_size=8))
+                document.drawString(margin + 18 * mm, player_top - 4 * mm, fit_text(details, content_width - 18 * mm, font_size=8))
+                document.drawString(margin + 18 * mm, player_top - 8 * mm, fit_text(scoresheet[f"{prefix}_ids"], content_width - 18 * mm, font_size=8))
                 player_top -= 14 * mm
 
             headers = ["N.", "Brancas", "Pretas", "N.", "Brancas", "Pretas"]
@@ -249,7 +235,6 @@ class ReportRenderersMixin:
         try:
             from reportlab.lib.pagesizes import A4
             from reportlab.lib.units import mm
-            from reportlab.pdfbase.pdfmetrics import stringWidth
             from reportlab.pdfgen import canvas
         except ImportError as exc:
             raise AppError("Instale reportlab para exportar PDF.") from exc
@@ -268,17 +253,9 @@ class ReportRenderersMixin:
         pdf_headers = [*headers[:-1], "Assinatura"]
         total_pages = max(1, math.ceil(len(rows) / rows_per_page))
 
-        def fitted_text(text: Any, max_width: float, font_name: str = "Helvetica", font_size: int = 7) -> str:
-            value = str(text or "")
-            if stringWidth(value, font_name, font_size) <= max_width:
-                return value
-            while value and stringWidth(f"{value}...", font_name, font_size) > max_width:
-                value = value[:-1]
-            return f"{value}..."
-
         for page_index in range(total_pages):
             document.setFont("Helvetica-Bold", 13)
-            document.drawString(margin, page_height - 15 * mm, fitted_text(title, content_width, "Helvetica-Bold", 13))
+            document.drawString(margin, page_height - 15 * mm, fit_text(title, content_width, "Helvetica-Bold", 13))
             document.setFont("Helvetica", 8)
             document.drawString(margin, page_height - 21 * mm, "Lista de chamada por ranking inicial")
             document.drawRightString(
@@ -311,7 +288,7 @@ class ReportRenderersMixin:
                 for column_index, value in enumerate(row[:-1]):
                     left = x_positions[column_index]
                     width = column_widths[column_index]
-                    text = fitted_text(value, width - 2 * mm)
+                    text = fit_text(value, width - 2 * mm, font_size=7)
                     if column_index in {0, 2}:
                         document.drawCentredString(left + width / 2, bottom + 2.1 * mm, text)
                     else:
@@ -336,7 +313,6 @@ class ReportRenderersMixin:
             from reportlab.lib.pagesizes import A4
             from reportlab.lib.units import mm
             from reportlab.lib.utils import ImageReader
-            from reportlab.pdfbase.pdfmetrics import stringWidth
             from reportlab.pdfgen import canvas
         except ImportError as exc:
             raise AppError("Instale reportlab e qrcode para exportar o mural em PDF.") from exc
@@ -365,20 +341,12 @@ class ReportRenderersMixin:
             ],
         )
 
-        def fitted_text(text: Any, max_width: float, font_name: str = "Helvetica", font_size: int = 9) -> str:
-            value = str(text or "")
-            if stringWidth(value, font_name, font_size) <= max_width:
-                return value
-            while value and stringWidth(f"{value}...", font_name, font_size) > max_width:
-                value = value[:-1]
-            return f"{value}..."
-
         for page_index in range(total_pages):
             document.setFont("Helvetica-Bold", 14)
             document.drawString(
                 margin,
                 page_height - 14 * mm,
-                fitted_text(tournament.get("name", ""), content_width - 42 * mm, "Helvetica-Bold", 14),
+                fit_text(tournament.get("name", ""), content_width - 42 * mm, "Helvetica-Bold", 14),
             )
             document.setFont("Helvetica-Bold", 12)
             document.drawRightString(page_width - margin, page_height - 14 * mm, f"Rodada {round_data.get('number', '')}")
@@ -418,20 +386,20 @@ class ReportRenderersMixin:
                 document.drawString(
                     x_positions[1] + 1.5 * mm,
                     middle - 1.5 * mm,
-                    fitted_text(pairing_player_name(pairing, "white"), column_widths[1] - 3 * mm, "Helvetica-Bold", 9),
+                    fit_text(pairing_player_name(pairing, "white"), column_widths[1] - 3 * mm, "Helvetica-Bold", 9),
                 )
                 black_name = "BYE" if pairing["is_bye"] else pairing_player_name(pairing, "black")
                 document.drawString(
                     x_positions[3] + 1.5 * mm,
                     middle - 1.5 * mm,
-                    fitted_text(black_name, column_widths[3] - 3 * mm, "Helvetica-Bold", 9),
+                    fit_text(black_name, column_widths[3] - 3 * mm, "Helvetica-Bold", 9),
                 )
                 document.setFont("Helvetica", 9)
                 document.drawCentredString(x_positions[2] + column_widths[2] / 2, middle - 1.5 * mm, str(pairing["white_rating"]))
                 black_rating = "" if pairing["is_bye"] else pairing["black_rating"]
                 document.drawCentredString(x_positions[4] + column_widths[4] / 2, middle - 1.5 * mm, str(black_rating))
-                if is_open and not pairing["is_bye"]:
-                    url = qr_urls[int(pairing["id"])]
+                url = qr_urls.get(int(pairing["id"]))
+                if url:
                     qr_code = qrcode.QRCode(
                         error_correction=qrcode.constants.ERROR_CORRECT_M,
                         box_size=2,
@@ -530,8 +498,8 @@ class ReportRenderersMixin:
                 document.drawCentredString(center_x, details_y, f"Rodada {round_data.get('number', '')}")
 
             pairing = pairings_by_board.get(board_number)
-            if include_qr and is_open and pairing and not pairing.get("is_bye"):
-                url = qr_urls[int(pairing["id"])]
+            url = qr_urls.get(int(pairing["id"])) if is_open and pairing else None
+            if url:
                 qr_code = qrcode.QRCode(
                     error_correction=qrcode.constants.ERROR_CORRECT_M,
                     box_size=3,
@@ -562,20 +530,32 @@ class ReportRenderersMixin:
         document.save()
 
     def _qr_result_url(self, tournament_id: int, pairing_id: int) -> str:
-        from src.services.qr_result_service import QRResultService
-
-        settings = self.db.get_app_settings()
-        base_url = str(settings.get("local_result_server_url") or "http://localhost:8765")
-        return str(QRResultService(self.db, self.pairing_service).result_url_for_pairing(tournament_id, pairing_id, base_url)["url"])
+        """O link da mesa, ou vazio quando o QR falha."""
+        payload = self._qr_or_nothing(
+            lambda service, base_url: service.result_url_for_pairing(tournament_id, pairing_id, base_url)
+        )
+        return str(payload.get("url") or "")
 
     def _qr_result_urls(self, tournament_id: int, pairings: list[dict[str, Any]]) -> dict[int, str]:
+        """Os links por mesa; a mesa sem QR fica fora do dicionário."""
         if not pairings:
             return {}
+        return self._qr_or_nothing(
+            lambda service, base_url: service.result_urls_for_pairings(tournament_id, pairings, base_url)
+        )
+
+    def _qr_or_nothing(self, generate: Callable[[Any, str], dict[Any, Any]]) -> dict[Any, Any]:
+        """O QR é um extra do documento: a falha dele vira aviso, e o documento sai."""
         from src.services.qr_result_service import QRResultService
 
-        settings = self.db.get_app_settings()
-        base_url = str(settings.get("local_result_server_url") or "http://localhost:8765")
-        return QRResultService(self.db, self.pairing_service).result_urls_for_pairings(tournament_id, pairings, base_url)
+        try:
+            settings = self.db.get_app_settings()
+            base_url = str(settings.get("local_result_server_url") or "http://localhost:8765")
+            return generate(QRResultService(self.db, self.pairing_service), base_url)
+        except Exception as exc:
+            logger.exception("QR de resultado não gerado; o documento sai sem ele")
+            self.db.notices.add(f"O documento saiu sem QR de resultado: {exc}")
+            return {}
 
     def _team_pairings_section(self, round_data: dict[str, Any]) -> tuple[str, list[str], list[list[Any]]]:
         rows = []
@@ -616,26 +596,18 @@ class ReportRenderersMixin:
                 )
         return (
             f"Rodada {round_data['number']}",
-            [
-                "Confronto",
-                "Equipe A",
-                "MP A",
-                "Placar",
-                "MP B",
-                "Equipe B",
-                "Tabuleiro",
-                "Brancas",
-                "Resultado",
-                "Pretas",
-            ],
+            TEAM_PAIRING_HEADERS,
             rows,
         )
 
-    def _standings_section(self, tournament_id: int) -> tuple[str, list[str], list[list[Any]]]:
+    def _standings_section(
+        self, tournament_id: int, up_to_round: int | None = None
+    ) -> tuple[str, list[str], list[list[Any]]]:
+        """Classificação de hoje ou, com `up_to_round`, a que valia depois daquela rodada."""
         tournament = self.db.get_tournament(tournament_id)
         if tournament and tournament.get("competition_type") == "team":
-            return self._team_standings_section(tournament_id)
-        standings = self.pairing_service.standings(tournament_id)
+            return self._team_standings_section(tournament_id, up_to_round)
+        standings = self._standings_for_tournament(tournament_id, tournament, up_to_round)
         columns = resolve_columns(
             self.db.get_report_layout_columns(tournament_id, "standings"), "standings"
         )
@@ -747,8 +719,10 @@ class ReportRenderersMixin:
             )
         return json.dumps(component, ensure_ascii=False, sort_keys=True)
 
-    def _team_standings_section(self, tournament_id: int) -> tuple[str, list[str], list[list[Any]]]:
-        standings = self.pairing_service.team_standings(tournament_id)
+    def _team_standings_section(
+        self, tournament_id: int, up_to_round: int | None = None
+    ) -> tuple[str, list[str], list[list[Any]]]:
+        standings = self._standings_for_tournament(tournament_id, up_to_round=up_to_round)
         # Critérios da sequência configurada que não têm coluna fixa (TBK-05):
         # entram antes do status, na ordem em que desempatam. Sem isso, um
         # campeonato decidido pelo Sonneborn-Berger olímpico publicaria uma
@@ -868,12 +842,17 @@ class ReportRenderersMixin:
     def _standings_for_tournament(
         self,
         tournament_id: int,
-        tournament: dict[str, Any] | None = None,
+        tournament: Mapping[str, Any] | None = None,
+        up_to_round: int | None = None,
     ) -> list[dict[str, Any]]:
+        """Classificação publicada, de jogadores ou de equipes (hoje ou até `up_to_round`)."""
         tournament = tournament or self.db.get_tournament(tournament_id)
-        if tournament and tournament.get("competition_type") == "team":
-            return self.pairing_service.team_standings(tournament_id)
-        return self.pairing_service.standings(tournament_id)
+        is_team = bool(tournament and tournament.get("competition_type") == "team")
+        service = self.pairing_service
+        if up_to_round is None:
+            return service.team_standings(tournament_id) if is_team else service.standings(tournament_id)
+        calcular = service._team_standings if is_team else service._standings
+        return calcular(tournament_id, honor_strict=True, up_to_round=int(up_to_round))
 
     @staticmethod
     def _team_assignment_player_name(assignment: Mapping[str, Any]) -> str:

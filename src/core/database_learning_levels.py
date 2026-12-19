@@ -101,12 +101,4 @@ class LearningLevelMixin(_DatabaseInfra):
             return self.rows_to_dicts(rows)
 
     def set_learning_level_active(self, learning_level_id: int, active: int) -> None:
-        with self.connect() as connection:
-            connection.execute(
-                """
-                UPDATE learning_levels
-                SET active = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (int(active), self.now(), learning_level_id),
-            )
+        self._set_active("learning_levels", learning_level_id, active)

@@ -133,14 +133,23 @@ def effective_round(latest_round: Mapping[str, Any] | None) -> int:
     return int(latest_round.get("number") or 0) + 1
 
 
+def _as_recorded(events: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Na ordem em que o árbitro decidiu: a mudança nova vale sobre as anteriores.
+
+    Pela rodada de vigência, a retirada "da R4" valia sobre a reentrada "da R3"
+    registrada depois, quando a R3 era excluída entre as duas.
+    """
+    return sorted(events, key=lambda item: int(item.get("id") or 0))
+
+
 def status_at_round(events: Sequence[Mapping[str, Any]], round_number: int) -> str:
     """Estado em vigor NA rodada pedida, pelo histórico.
 
-    O último evento cuja rodada de vigência é menor ou igual à pedida. Sem
-    evento, `active`: o jogador que nunca teve mudança sempre jogou.
+    O último evento REGISTRADO cuja rodada de vigência é menor ou igual à
+    pedida. Sem evento, `active`: o jogador que nunca teve mudança sempre jogou.
     """
     vigente = STATUS_ACTIVE
-    for evento in sorted(events, key=lambda item: (int(item.get("round_number") or 0), int(item.get("id") or 0))):
+    for evento in _as_recorded(events):
         if int(evento.get("round_number") or 0) <= int(round_number):
             vigente = str(evento.get("status") or STATUS_ACTIVE)
     return vigente
@@ -159,11 +168,9 @@ def absence_rounds(
 
 
 def history_lines(events: Sequence[Mapping[str, Any]]) -> list[str]:
-    """Uma linha por evento, na ordem: ``"R3 — Desistente: viagem"``."""
+    """Uma linha por evento, na ordem do registro: ``"R3 — Desistente: viagem"``."""
     linhas: list[str] = []
-    for evento in sorted(
-        events, key=lambda item: (int(item.get("round_number") or 0), int(item.get("id") or 0))
-    ):
+    for evento in _as_recorded(events):
         rotulo = PARTICIPATION_STATUSES.get(
             str(evento.get("status") or ""), str(evento.get("status") or "")
         )

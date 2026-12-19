@@ -2,7 +2,7 @@
 
 Fronteiras (ver ESPEC_DIPLOMAS.md):
 - ``styles`` / ``palettes`` — dados puros dos 3 presets e das cores.
-- ``text`` / ``layout`` — substituição de variáveis e geometria da página (puros).
+- ``variables`` / ``layout`` — substituição de variáveis e geometria da página (puros).
 - ``surface`` / ``shapes`` / ``renderer`` — desenho contra uma superfície
   abstrata (PDF via ReportLab, preview via Tk).
 - ``gallery`` / ``standard_size`` / ``overlay`` — galeria de modelos, tamanho
@@ -13,7 +13,7 @@ desenho é delegado a este pacote.
 """
 from __future__ import annotations
 
-from . import layout, palettes, styles, text
+from . import layout, palettes, styles, variables
 from .palettes import PALETTES, Palette, resolve_palette
 from .styles import DEFAULT_STYLE_PRESET, STYLE_PRESETS, StylePreset, resolve_preset
 
@@ -21,7 +21,7 @@ __all__ = [
     "layout",
     "palettes",
     "styles",
-    "text",
+    "variables",
     "PALETTES",
     "Palette",
     "resolve_palette",

@@ -10,22 +10,14 @@ from __future__ import annotations
 from .layout import CM, compute_zones
 from .surface import DrawingSurface
 
-STANDARD_DPI = 300
 # A4 em pixels a 300 DPI — o usuário exporta a arte exatamente neste tamanho.
 A4_LANDSCAPE_PX = (3508, 2480)
 A4_PORTRAIT_PX = (2480, 3508)
-# A4 em pontos PDF (o que o canvas usa).
-A4_LANDSCAPE_PT = (841.89, 595.28)
-A4_PORTRAIT_PT = (595.28, 841.89)
 
 
 def standard_pixels(orientation: str = "landscape") -> tuple[int, int]:
     """Dimensão recomendada da arte importada (px a 300 DPI)."""
     return A4_PORTRAIT_PX if orientation == "portrait" else A4_LANDSCAPE_PX
-
-
-def page_points(orientation: str = "landscape") -> tuple[float, float]:
-    return A4_PORTRAIT_PT if orientation == "portrait" else A4_LANDSCAPE_PT
 
 
 def render_guide(surface: DrawingSurface, orientation: str = "landscape") -> None:

@@ -13,6 +13,7 @@ from .action_group import (
     flatten_actions,
     visible_controls,
 )
+from .alive import while_alive
 from .busy import BusyIndicator
 from .buttons import danger_button, neutral_button, primary_button, secondary_button
 from .debounce import Debounced, debounce
@@ -100,6 +101,7 @@ __all__ = [
     "Debounced",
     "debounce",
     "BusyIndicator",
+    "while_alive",
     "ProgressOverlay",
     "overlay_of",
     "ThemedTreeview",

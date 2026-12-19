@@ -38,27 +38,9 @@ TELAS = UI / "screens"
 
 # --- Linha de base: telas que ainda usam `from ..support import *` -----------
 # Encolhe a cada tela migrada para imports explícitos (F1.6). Não cresce.
-WILDCARD_PERMITIDO = {
-    "app.py",
-    "screens/admin.py",
-    "screens/admin_calendar_ranking.py",
-    "screens/admin_exercises_inventory.py",
-    "screens/admin_training_finance.py",
-    "screens/club.py",
-    "screens/club_members_ui.py",
-    "screens/communication.py",
-    "screens/free_tournament.py",
-    "screens/integrations.py",
-    "screens/pairing_results/view.py",
-    "screens/pairings.py",
-    "screens/settings.py",
-    "screens/settings_certificates_ui.py",
-    "screens/settings_reports_ui.py",
-    "screens/settings_users_ui.py",
-    "screens/tournament_settings_ui.py",
-    "screens/tournament_widgets.py",
-    "screens/tournaments/pages.py",
-}
+# Zerada em 2026-12-02 (F1.6): nenhuma tela importa ``support`` com ``*``.
+# Import novo com ``*`` reprova; não há mais o que encolher.
+WILDCARD_PERMITIDO: set[str] = set()
 
 # `\.+` e não `\.{1,2}`: a B-6 moveu uma tela para subpacote e o `import *`
 # dela virou `from ...support import *` — com o limite antigo, mudar de
@@ -159,19 +141,10 @@ def checar_dialogos() -> list[str]:
 # construção: ele cobre o painel em ação. O `busy_widget` e a segunda camada —
 # o botão esmaecido diz "essa acao ja esta rodando" e continua dizendo depois
 # de o véu sair. Aqui a linha de base e um NÚMERO por arquivo, e ele só cai.
-BUSY_WIDGET_PENDENTE: dict[str, int] = {
-    "screens/admin_calendar_ranking.py": 3,
-    "screens/admin_training_finance.py": 2,
-    "screens/club_members_ui.py": 3,
-    "screens/integrations.py": 2,
-    "screens/pairing_arbitration/exports.py": 4,
-    "screens/pairing_results/exports.py": 5,
-    "screens/pairing_results/initial_call.py": 2,
-    "screens/settings.py": 2,
-    "screens/settings_certificates_ui.py": 2,
-    "screens/settings_reports_ui.py": 6,
-    "screens/tournament_players/actions.py": 1,
-}
+# Zerada em 2026-12-02: toda chamada passa ``busy_widget`` — o botão clicado
+# ou, para item de menu, o gatilho do menu (``_current_action_trigger``).
+# Chamada nova sem ``busy_widget`` reprova; não há mais o que encolher.
+BUSY_WIDGET_PENDENTE: dict[str, int] = {}
 
 
 def _sem_busy_widget() -> dict[str, int]:

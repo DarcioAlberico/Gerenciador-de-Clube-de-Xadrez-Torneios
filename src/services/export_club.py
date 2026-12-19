@@ -22,6 +22,7 @@ from src.services.constants import *
 from src.services.fide_norms import build_norm_report
 from src.services.fide_rating import build_fide_report_rows
 from src.services.list_layouts import STANDINGS_COLUMNS, resolve_column_specs, resolve_columns
+from src.services.payment_receipt import PaymentReceipt, build_receipt
 from src.services.pdf_fonts import install_pdf_fonts
 from src.services.prizes import PRIZE_KINDS, PRIZE_POLICIES, allocate_prizes
 from src.services.trf_import import build_trf_rounds, parse_trf
@@ -120,51 +121,46 @@ class ClubReportsMixin:
             raise AppError("Recibo disponível apenas para lançamentos pagos ou isentos.")
 
         path = Path(file_path)
+        receipt = build_receipt(payment)
         if path.suffix.lower() != ".pdf":
-            # Para CSV/Excel continua usando o padrão genérico
-            rows = [
-                ["Recibo", f"REC-{int(payment['id']):06d}"],
-                ["Membro", payment.get("member_name") or ""],
-                ["Plano", payment.get("plan_name") or ""],
-                ["Descrição", payment.get("description") or ""],
-                ["Referência", payment.get("reference_period") or ""],
-                ["Valor", self._format_report_number(payment.get("amount") or 0.0)],
-                ["Pagamento", payment.get("payment_date") or ""],
-            ]
-            self._write_report(path, "Recibo financeiro", ["Campo", "Valor"], rows)
-            return path
-            
+            self._write_report(path, receipt.document, ["Campo", "Valor"], [list(item) for item in receipt.fields])
+        else:
+            self._write_receipt_pdf(path, receipt)
+        return path
+
+    @staticmethod
+    def _write_receipt_pdf(path: Path, receipt: PaymentReceipt) -> None:
         try:
-            from reportlab.pdfgen import canvas
             from reportlab.lib.pagesizes import A4
-            
-            install_pdf_fonts()
-            c = canvas.Canvas(str(path), pagesize=A4)
-            c.setFont("Helvetica-Bold", 18)
-            c.drawString(50, 800, "RECIBO DE PAGAMENTO")
-            
-            c.setFont("Helvetica-Bold", 12)
-            c.drawString(400, 800, f"N. REC-{int(payment['id']):06d}")
-            
-            c.setFont("Helvetica", 12)
-            c.drawString(50, 750, f"Recebemos de: {payment.get('member_name') or 'N/A'}")
-            
-            amount = float(payment.get("amount") or 0.0)
-            c.drawString(50, 720, f"A quantia de: R$ {amount:,.2f}")
-            c.drawString(50, 690, f"Referente a: {payment.get('description') or ''} - Ref: {payment.get('reference_period') or ''}")
-            
-            c.drawString(50, 660, f"Data do Pagamento: {payment.get('payment_date') or ''}")
-            
-            c.drawString(50, 600, "Por ser verdade, firmamos o presente recibo.")
-            
-            c.line(50, 520, 300, 520)
-            c.drawString(50, 500, "Assinatura do Tesoureiro / Diretoria")
-            c.drawString(50, 480, "Clube de Xadrez Albericus")
-            
-            c.save()
-            return path
+            from reportlab.lib.utils import simpleSplit
+            from reportlab.pdfgen import canvas
         except ImportError as exc:
             raise AppError("Instale reportlab para gerar Recibos em PDF (pip install reportlab).") from exc
+
+        install_pdf_fonts()
+        c = canvas.Canvas(str(path), pagesize=A4)
+        largura = A4[0] - 100
+        c.setFont("Helvetica-Bold", 18)
+        c.drawString(50, 800, receipt.document.upper())
+        c.setFont("Helvetica-Bold", 12)
+        c.drawRightString(50 + largura, 800, f"N. {receipt.number}")
+
+        c.setFont("Helvetica", 12)
+        y = 750
+        for linha in receipt.lines:
+            for parte in simpleSplit(linha, "Helvetica", 12, largura):
+                c.drawString(50, y, parte)
+                y -= 16
+            y -= 14
+        y -= 30
+        c.drawString(50, y, receipt.closing)
+
+        y -= 80
+        c.line(50, y, 300, y)
+        c.drawString(50, y - 20, "Assinatura do Tesoureiro / Diretoria")
+        for indice, parte in enumerate(simpleSplit(receipt.club, "Helvetica", 12, largura)):
+            c.drawString(50, y - 40 - indice * 16, parte)
+        c.save()
 
     def export_administrative_package(
         self,

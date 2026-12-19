@@ -338,103 +338,104 @@ def flatten_tiebreak_components(standings: list[dict[str, Any]]) -> list[dict[st
     return rows
 
 
+_NARRATIVE_DEFAULT_ORDER = (
+    "buchholz",
+    "buchholz_median",
+    "sonneborn_berger",
+    "direct_encounter",
+    "wins",
+    "performance",
+)
+
+
+def _points_text(points: float) -> str:
+    """'1 ponto', '1.5 pontos': singular só para exatamente um ponto."""
+    return f"{points:g} {'ponto' if points == 1 else 'pontos'}"
+
+
+def _tied_group(standings: list[dict[str, Any]], target: dict[str, Any]) -> list[dict[str, Any]]:
+    """Os outros jogadores com a mesma pontuação do alvo."""
+    points = float(target["points"])
+    return [row for row in standings if float(row["points"]) == points and row is not target]
+
+
+def _tied_with_text(tied_group: list[dict[str, Any]]) -> str:
+    names = [row.get("name") or "?" for row in tied_group]
+    if len(names) == 1:
+        return f"• Pontos: empate com {names[0]}."
+    return "• Pontos: empate com " + ", ".join(names[:-1]) + f" e {names[-1]}."
+
+
+def _narrative_criteria(target: dict[str, Any], components: dict[str, Any]) -> list[str]:
+    configured = [
+        str(code) for code in (target.get("tiebreak_order") or []) if str(code) in components
+    ]
+    return configured or list(_NARRATIVE_DEFAULT_ORDER)
+
+
+def _tied_values(tied_group: list[dict[str, Any]], key: str) -> list[tuple[str, Any]]:
+    """(nome, valor) de cada empatado que tem valor neste critério."""
+    values: list[tuple[str, Any]] = []
+    for row in tied_group:
+        value = ((row.get("tiebreak_components") or {}).get(key) or {}).get("value")
+        if value not in (None, ""):
+            values.append((row.get("name") or "?", value))
+    return values
+
+
+def _explain_tiebreaks(
+    criteria: list[str],
+    components: dict[str, Any],
+    tied_group: list[dict[str, Any]],
+) -> tuple[list[str], str | None]:
+    """Linhas de cada critério mostrado e o código do que decidiu (ou None)."""
+    lines: list[str] = []
+    for index, key in enumerate(criteria):
+        comp = components.get(key) or {}
+        value = comp.get("value")
+        # Zero é "não pesou" em quase todo critério; em vitórias, 0 é um número real.
+        if value in (None, "", 0) and key != "wins":
+            continue
+        others = _tied_values(tied_group, key)
+        if not others:
+            continue
+        label = comp.get("label", key)
+        lines.append(f"• {index + 1}º desempate ({label}): {value}.")
+        lines.extend(f"     – {other_name}: {other_value}" for other_name, other_value in others)
+        if all(value != other_value for _, other_value in others):
+            return lines + ["", f"Decidido por: {label}."], key
+    return lines + ["", "Empate persistente em todos os critérios disponíveis."], None
+
+
 def tiebreak_narrative_from_standings(
     standings: list[dict[str, Any]],
     player_id: int,
 ) -> dict[str, Any]:
-    target = next(
-        (row for row in standings if int(row.get("player_id") or 0) == int(player_id)),
-        None,
-    )
+    """Explica, em linhas para o árbitro, por que o jogador ocupa a posição."""
+    # As linhas vêm de `order_player_standings`: id, pontos, posição e nome sempre presentes.
+    target = next((row for row in standings if int(row["player_id"]) == int(player_id)), None)
     if target is None:
         return {"lines": ["Jogador não encontrado na classificação."], "decisive": None}
 
-    position = int(target.get("position") or 0)
-    points = float(target.get("points") or 0)
-    name = target.get("name") or ""
-    components = target.get("tiebreak_components") or {}
-
-    tied_group = [
-        row for row in standings
-        if float(row.get("points") or 0) == points
-        and int(row.get("player_id") or 0) != int(player_id)
-    ]
-    tied_names = [row.get("name") or "?" for row in tied_group]
-
-    def pluralize(n: int, singular: str, plural: str) -> str:
-        return singular if n == 1 else plural
-
+    points = float(target["points"])
+    tied_group = _tied_group(standings, target)
     lines: list[str] = [
-        f"{position}º — {name} — {points:g} {pluralize(int(points), 'ponto', 'pontos')}",
+        f"{target['position']}º — {target['name']} — {_points_text(points)}",
         "",
         "Por que está nesta posição?",
         "",
     ]
-
     if not tied_group:
         lines.append(f"• Pontos: único com {points:g}. Sem necessidade de desempate.")
         return {"lines": lines, "tied_group_size": 1, "decisive": None}
 
-    if len(tied_names) == 1:
-        lines.append(f"• Pontos: empate com {tied_names[0]}.")
-    elif len(tied_names) == 2:
-        lines.append(f"• Pontos: empate com {tied_names[0]} e {tied_names[1]}.")
-    else:
-        lines.append(
-            "• Pontos: empate com " + ", ".join(tied_names[:-1]) + f" e {tied_names[-1]}."
-        )
-
-    configured_order = [
-        str(code) for code in (target.get("tiebreak_order") or []) if str(code) in components
-    ]
-    criteria_order = configured_order or [
-        "buchholz",
-        "buchholz_median",
-        "sonneborn_berger",
-        "direct_encounter",
-        "wins",
-        "performance",
-    ]
-
-    def ordinal(index: int) -> str:
-        return f"{index + 1}º"
-
-    decisive: str | None = None
-    for index, key in enumerate(criteria_order):
-        comp = components.get(key) or {}
-        value = comp.get("value")
-        label = comp.get("label", key)
-        if value in (None, "", 0) and key not in {"wins"}:
-            continue
-
-        others: list[tuple[str, Any]] = []
-        for row in tied_group:
-            other_comp = (row.get("tiebreak_components") or {}).get(key) or {}
-            other_value = other_comp.get("value")
-            if other_value in (None, ""):
-                continue
-            others.append((row.get("name") or "?", other_value))
-
-        if not others:
-            continue
-
-        lines.append(f"• {ordinal(index)} desempate ({label}): {value}.")
-        for other_name, other_value in others:
-            lines.append(f"     – {other_name}: {other_value}")
-
-        all_different = all(value != other_value for _, other_value in others)
-        if all_different:
-            decisive = key
-            lines.append("")
-            lines.append(f"Decidido por: {label}.")
-            break
-
-    if decisive is None:
-        lines.append("")
-        lines.append("Empate persistente em todos os critérios disponíveis.")
-
+    lines.append(_tied_with_text(tied_group))
+    components = target.get("tiebreak_components") or {}
+    explained, decisive = _explain_tiebreaks(
+        _narrative_criteria(target, components), components, tied_group
+    )
     return {
-        "lines": lines,
+        "lines": lines + explained,
         "tied_group_size": len(tied_group) + 1,
         "decisive": decisive,
     }

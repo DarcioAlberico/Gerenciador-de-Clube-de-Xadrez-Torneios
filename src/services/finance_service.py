@@ -13,11 +13,12 @@ from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
 
 from src.domain.dates import Data, is_iso_date, parse_date
+from src.domain.reference_period import normalize_reference_period
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.numeric_fields import money_field
-from src.services.pdf_fonts import install_pdf_fonts
 from src.services.permissions import requires
+from src.services.records import save_record, toggle_active
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -42,38 +43,27 @@ class FinanceService:
     @requires("finance_write")
     def save_plan(self, data: dict[str, Any], plan_id: int | None = None) -> int:
         payload = self._validated_plan_payload(data)
-        if plan_id:
-            if not self.db.get_membership_plan(plan_id):
-                raise AppError("Plano não encontrado.")
-            self.db.update_membership_plan(plan_id, **payload)
-            logger.info("Plano financeiro atualizado: %s", plan_id)
-            return plan_id
-        saved_id = self.db.create_membership_plan(**payload)
-        logger.info("Plano financeiro criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, plan_id,
+            get=self.db.get_membership_plan, create=self.db.create_membership_plan, update=self.db.update_membership_plan,
+            not_found="Plano não encontrado.", label="plan",
+        )
 
     @requires("finance_write")
     def toggle_plan_active(self, plan_id: int) -> int:
-        plan = self.db.get_membership_plan(plan_id)
-        if not plan:
-            raise AppError("Plano não encontrado.")
-        next_active = 0 if plan.get("active") else 1
-        self.db.set_membership_plan_active(plan_id, next_active)
-        logger.info("Plano financeiro %s alterado para active=%s", plan_id, next_active)
-        return next_active
+        return toggle_active(
+            plan_id, get=self.db.get_membership_plan, set_active=self.db.set_membership_plan_active,
+            not_found="Plano não encontrado.", label="plan",
+        )
 
     @requires("finance_write")
     def save_payment(self, data: dict[str, Any], payment_id: int | None = None) -> int:
         payload = self._validated_payment_payload(data)
-        if payment_id:
-            if not self.db.get_payment(payment_id):
-                raise AppError("Pagamento não encontrado.")
-            self.db.update_payment(payment_id, **payload)
-            logger.info("Pagamento atualizado: %s", payment_id)
-            return payment_id
-        saved_id = self.db.create_payment(**payload)
-        logger.info("Pagamento criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, payment_id,
+            get=self.db.get_payment, create=self.db.create_payment, update=self.db.update_payment,
+            not_found="Pagamento não encontrado.", label="payment",
+        )
 
     def mark_payment_paid(
         self,
@@ -264,10 +254,15 @@ class FinanceService:
 
     @requires("finance_write")
     def save_transaction(self, data: dict[str, Any], transaction_id: int | None = None) -> int:
+        amount = self._parse_amount(data.get("amount", 0.0), "Valor inválido")
+        if amount < 0:
+            raise AppError("Valor da transação não pode ser negativo: o tipo já diz se entra ou sai.")
+        transaction_date = str(data.get("transaction_date") or "").strip() or date.today().isoformat()
+        self._validate_optional_date(transaction_date, "Data da transação inválida.")
         payload = {
             "type": data.get("type", "income"),
-            "amount": self._parse_amount(data.get("amount", 0.0), "Valor inválido"),
-            "transaction_date": data.get("transaction_date", date.today().isoformat()),
+            "amount": amount,
+            "transaction_date": transaction_date,
             "description": data.get("description", "").strip(),
             "category": data.get("category", "").strip(),
             "payment_method": data.get("payment_method", "").strip(),
@@ -288,47 +283,6 @@ class FinanceService:
     def delete_transaction(self, transaction_id: int) -> None:
         self.db.delete_financial_transaction(transaction_id)
         logger.info("Transacao financeira removida: %s", transaction_id)
-
-    def generate_receipt(self, payment_id: int, output_path: Path) -> None:
-        payment = self.db.get_payment(payment_id)
-        if not payment:
-            raise AppError("Pagamento não encontrado.")
-        if payment.get("status") not in ("paid", "exempt"):
-            raise AppError("Não é possível emitir recibo para pagamentos pendentes/atrasados.")
-            
-        try:
-            from reportlab.pdfgen import canvas
-            from reportlab.lib.pagesizes import A5
-        except ImportError as exc:
-            raise AppError("Instale reportlab para gerar recibos (pip install reportlab).") from exc
-
-        try:
-            if output_path.suffix.lower() != ".pdf":
-                output_path = output_path.with_suffix(".pdf")
-                
-            install_pdf_fonts()
-            c = canvas.Canvas(str(output_path), pagesize=A5)
-            c.setFont("Helvetica-Bold", 16)
-            c.drawString(50, 550, "RECIBO DE PAGAMENTO")
-            
-            c.setFont("Helvetica", 12)
-            c.drawString(50, 500, f"Recibo: {payment['id']}")
-            member_name = self.db.get_member(int(payment["member_id"])).get("name", "Membro")
-            c.drawString(50, 480, f"Recebemos de: {member_name}")
-            c.drawString(50, 460, f"A quantia de: R$ {payment.get('amount', 0):.2f}")
-            c.drawString(50, 440, f"Referente a: {payment.get('description', '')} / Ref: {payment.get('reference_period', '')}")
-            c.drawString(50, 420, f"Plano: {payment.get('plan_name') or 'N/A'}")
-            c.drawString(50, 400, f"Data do Pagamento: {payment.get('payment_date', '')}")
-            c.drawString(50, 380, f"Método: {payment.get('method', '')}")
-            
-            c.line(50, 350, 350, 350)
-            c.drawString(50, 330, "Albericus - Gerenciador de Clube de Xadrez")
-            
-            c.save()
-            logger.info("Recibo gerado: %s", output_path)
-        except Exception as exc:
-            logger.exception("Falha ao gerar recibo")
-            raise AppError("Ocorreu um erro ao gerar o recibo em PDF.") from exc
 
     # generate_dre_report movido para report_engine.py
     @requires("finance_write")
@@ -385,13 +339,13 @@ class FinanceService:
     def _has_open_payment_for_reference(self, member_id: int, plan_id: int, reference_period: str) -> bool:
         return any(
             int(payment.get("plan_id") or 0) == plan_id
-            and str(payment.get("reference_period") or "").strip() == reference_period
+            and normalize_reference_period(str(payment.get("reference_period") or "")) == reference_period
             for payment in self.db.list_payments(member_id=member_id, include_canceled=False)
         )
 
     @staticmethod
     def _validated_reference_period(value: str) -> str:
-        reference = value.strip()
+        reference = normalize_reference_period(value)
         parts = reference.split("-")
         if len(parts) != 2 or len(parts[0]) != 4 or len(parts[1]) != 2:
             raise AppError("Informe a referência no formato AAAA-MM.")
@@ -446,10 +400,9 @@ class FinanceService:
         self._validate_optional_date(due_date, "Vencimento inválido.")
         self._validate_optional_date(payment_date, "Data de pagamento inválida.")
 
-        amount_value = data.get("amount")
-        amount = self._parse_amount(amount_value, "Valor do pagamento inválido.")
-        if amount <= 0 and plan:
-            amount = float(plan.get("amount") or 0.0)
+        # Em branco vale o do plano; o que foi digitado vale como está, inclusive 0.
+        plan_amount = float(plan.get("amount") or 0.0) if plan else 0.0
+        amount = money_field(data.get("amount"), "Valor do pagamento inválido.", vazio=plan_amount)
         if amount < 0:
             raise AppError("Valor do pagamento não pode ser negativo.")
 
@@ -466,7 +419,7 @@ class FinanceService:
             "member_id": member_id,
             "plan_id": plan_id or None,
             "description": description,
-            "reference_period": str(data.get("reference_period", "")),
+            "reference_period": normalize_reference_period(str(data.get("reference_period", ""))),
             "due_date": due_date,
             "payment_date": payment_date,
             "amount": amount,

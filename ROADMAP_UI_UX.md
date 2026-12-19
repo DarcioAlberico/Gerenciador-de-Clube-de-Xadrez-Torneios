@@ -1,7 +1,7 @@
 # ROADMAP_UI_UX — Plano de implementação de UI/UX do Albericus
 
 > **Status:** v2 · **Data:** 2026-07-29 (v1: 2026-06-25) · **Spec:** [ESPEC_UI_UX.md](ESPEC_UI_UX.md)
-> **Fases 0–3 encerradas; Fase 4 com B-6 em execução.** A v2 adiciona o catálogo
+> **Fases 0–3 encerradas; Fase 4 encerrada (B-6 concluída em 2026-12-02).** A v2 adiciona o catálogo
 > **P3** (auditoria de campos de entrada e adoção, 2026-07-29) e a **Fase 5**.
 > **MVP de percepção v2:** F5.1 → F5.2 → F5.5 → F5.6 → F5.7 (~1,5 semana).
 
@@ -193,6 +193,15 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > `import *` novo reprova, e uma tela migrada que sair da lista também reprova
 > (a base não envelhece sozinha).
 >
+> **Atualização (2026-12-02): linha de base zerada.** As 12 que sobravam
+> (`app.py` entre elas) trocaram o `*` por imports explícitos de forma
+> mecânica: tirar a linha, pedir ao `ruff` os nomes que ficaram indefinidos e
+> importar exatamente esses do `support` — nenhum nome ficou sem origem. Antes,
+> um mapeamento do que **código de fora** alcança nesses módulos (testes que
+> trocam `filedialog`, `alert_dialog`, `FriendlyModeService`...) confirmou que
+> nada dependia de um nome que só a estrela trazia. `WILDCARD_PERMITIDO`
+> ficou vazio: `import *` novo reprova.
+>
 > **F3.3:** zero cor ou fonte cravada em `src/ui/screens`. A regra adotada é
 > **nomear é permitido, embutir não**: as cores do Modo Projetor viraram uma
 > paleta nomeada (contraste fixo, alheio ao tema — quem vê é a sala), o verde do
@@ -378,14 +387,20 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 - ✅ **B-1** Persistência de layout de colunas por usuário (P2-9).
 - ✅ **B-2** Auditoria de contraste WCAG AA + preset alto contraste (P2-11).
 - ✅ **B-3** i18n: catálogo `i18n/pt_BR.json` + a cromagem migrada (P2-12).
-  **Continuação:** 20 telas seguem com texto literal — migram junto com a B-6,
-  quando cada uma for aberta de qualquer forma. **Jogadores** já migrou (198
-  chaves, catálogo em 271).
+  **Continuação:** as telas da B-6 migraram o texto junto (o catálogo passou
+  de 1.400 chaves). Seguem com texto literal as telas que a B-6 não abriu —
+  calendário/ranking, clube, comunicação, painel, relatórios, configurações
+  gerais e de usuários, integrações, biblioteca, auditoria e o modo livre;
+  migram quando cada uma for aberta de qualquer forma.
 - ✅ **B-4** `Treeview` grande (P2-13) — medida e adiada; ver o status abaixo.
 - ✅ **B-5** Cache de figuras matplotlib quando dados não mudam (P2-14).
-- 🔄 **B-6** Migrar telas-monstro para 3 camadas (continuação de F1.5) — **em
-  execução**: Torneios, **Jogadores**, **Arbitragem** e **Rodadas** migradas; a
-  fila está no status abaixo, em ordem.
+- ✅ **B-6** Migrar telas-monstro para 3 camadas (continuação de F1.5) —
+  **concluída em 2026-12-02**: as cinco posições da fila mais a Configuração
+  do torneio, que tinha passado de 1.000 linhas fora da fila; e a `view.py`
+  de Rodadas (1.682 linhas) dividida por área; e `club.py` (889). Nenhum
+  arquivo de tela passa de 750 linhas. As duas dívidas que ficavam com item
+  próprio — `import *` (F1.6) e `busy_widget` (F5.9) — foram zeradas logo
+  depois; as duas linhas de base estão vazias.
 - ✅ **B-7** Acentuar cabeçalhos/títulos de `src/services/export_*` (F3.5) — a
   decisão de compatibilidade foi tomada: acentuar **inclusive CSV/XLSX**, com
   fronteira ASCII no pacote Access, TRF e PGN. Ver o status abaixo.
@@ -586,6 +601,177 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > com a tela aberta de qualquer forma. Depois dele vêm Inventário (1.104px) e
 > Configurações do torneio (1.080px).
 
+> **Status (2026-12-02): B-6 — Clube migrado; nenhum arquivo de tela passa de 750 linhas.**
+> `club.py` (889 linhas, três telas num arquivo) virou fachada sobre
+> [`screens/club_pages/`](src/ui/screens/club_pages/): `state`, `controller` e
+> uma view por tela — `units` (clubes, escolas e turmas, com o painel),
+> `levels` (níveis de aprendizagem) e `guardians` (responsáveis). O pacote não
+> se chama `club/` porque `club.py` segue como fachada. 125 textos foram para
+> o catálogo; o arquivo saiu da linha de base de `import *`.
+>
+> **O defeito sério:** ao abrir, a tela marcava a primeira unidade como
+> selecionada **só por dentro** — o formulário aparecia vazio, como "Nova
+> unidade". Quem digitava uma unidade nova e salvava **sobrescrevia a
+> primeira** (`save_profile` com id faz `UPDATE`), e a turma salva em seguida
+> ia para ela. Agora a primeira unidade abre selecionada na tabela, com os
+> dados no formulário: o que se vê é o que se edita. Também: o painel mostra
+> dinheiro em reais (era `1500.00`), "Próx. eventos" ganhou acento, "Remover
+> vínculo" pede confirmação e o menu de membros não mostra mais "()" vazio.
+>
+> **Cobertura:** testes sem janela em
+> [tests/test_ui_club_pages.py](tests/test_ui_club_pages.py) — inclusive um que
+> cobra que a seleção inicial passe pela tabela —, mais o roteiro de cliques
+> reais (criar unidade com outra já existente, turma, nível, responsável,
+> vincular e remover vínculo).
+
+> **Status (2026-12-02): B-6 — a view de Rodadas dividida por área.**
+> A medição de fechamento da B-6 apontou a `view.py` de Rodadas: a tela já
+> estava em três camadas, mas a view tinha 1.682 linhas — o mixin com ~90
+> métodos que o app expõe. Ela ficou com 450 (barra da rodada, montagem e menu
+> da mesa) e herda cinco sub-mixins por área:
+> [`table`](src/ui/screens/pairing_results/table.py) (carregar e marcar a
+> tabela), [`results`](src/ui/screens/pairing_results/results.py) (lançar e
+> desfazer), [`generation`](src/ui/screens/pairing_results/generation.py)
+> (gerar e prever), [`round_flow`](src/ui/screens/pairing_results/round_flow.py)
+> (progresso, fechar/excluir, retratos) e
+> [`delegates`](src/ui/screens/pairing_results/delegates.py) (as portas para
+> os módulos de ação). O maior tem 342 linhas, e nenhum dos cinco usa
+> `import *`.
+>
+> **Sem mudança de comportamento, por construção:** os 93 membros foram
+> copiados pela AST com o texto idêntico (conferido membro a membro), e todo
+> método continua no app com o mesmo nome — os testes de tela os chamam
+> direto. O menu da mesa ficou na `view.py` porque um teste troca
+> `view.popup_menu`. Um teste novo guarda as três coisas.
+>
+> **Achado de infraestrutura:** o `ruff` do projeto ignora `F401`/`I001` em
+> `src/ui/screens/*` — por isso os módulos migrados herdavam imports que não
+> usam. Os cinco novos foram limpos uma vez; a regra continua desligada para
+> não abrir um diff em todas as telas de uma vez.
+
+> **Status (2026-12-02): B-6 CONCLUÍDA — Configuração do torneio migrada.**
+> A fila fechou com Diplomas, mas a medição de fechamento achou uma tela-monstro
+> **fora** dela: `tournament_settings_ui.py`, com 1.148 linhas (cresceu depois
+> de a fila ser escrita). Ela virou fachada sobre
+> [`screens/tournament_settings/`](src/ui/screens/tournament_settings/):
+> `state` (campos e validação, sem Tk), `controller`, `view` e uma classe por
+> aba (`general`, `rules`, `prizes_schedule`), cada uma com `build` e
+> `collect`. O que outras telas e os testes alcançam pelo app ficou no mixin:
+> `_settings_tab`/`_settings_stack` (Configurações gerais usa),
+> `_confirm_configuration` (os testes trocam) e a seção de "mudanças
+> perigosas" (RGS-20). Os rótulos não mudaram — os testes de tela acham os
+> campos pelo texto. 169 textos foram para o catálogo.
+>
+> **Defeitos que a migração achou e corrigiu:** a aceleração personalizada
+> lia com `float()`, e "0,5" digitado com vírgula era recusado como "número
+> inválido"; agora passa pela leitura decimal única. "Preencher agenda" com
+> rodadas inválidas mostrava a mensagem crua do Python. O cabeçalho "Por
+> equipes" saía **vazio**, e os campos de equipe apareciam sob "Byes
+> solicitados". E três textos sem acento ("o máximo … **é** 3 rodada(s)",
+> "anterior **à** data inicial", "3**º** lugar").
+>
+> **Fechamento da B-6:** nenhuma tela segue como um método único de mil
+> linhas. Os maiores arquivos que sobravam eram a `view.py` de Rodadas (1.682
+> linhas — dividida logo em seguida, ver o status acima) e `club.py` (889,
+> fora da fila por estar abaixo de mil). O resto tem item próprio: 13 telas
+> com `import *` (F1.6) e 8 arquivos com `_run_background` sem `busy_widget`
+> (F5.9, zerada em 2026-12-02 — ver o status dela), os dois com linha de base
+> que só encolhe.
+
+> **Status (2026-12-02): B-6 — Diplomas migrada; fecha o item 4 da fila.**
+> `settings_certificates_ui.py` (1.062 linhas, 30 closures) virou fachada sobre
+> [`screens/certificates/`](src/ui/screens/certificates/): `state` (contextos,
+> modos de destinatário, payloads e mensagens, sem Tk), `controller`, `view` e
+> `style.py` (estilo, paleta e marca d'água, antes uma tupla de closures).
+> 135 textos foram para o catálogo; o arquivo saiu das duas linhas de base do
+> lint.
+>
+> **Defeitos que a migração achou e corrigiu:** a prévia gravava sempre o mesmo
+> `previa_diploma.pdf` no temporário — com o primeiro PDF aberto no leitor
+> (o Windows trava o arquivo), a segunda prévia falhava; agora cada prévia tem
+> nome próprio. Prévia e guia de arte rodavam na thread da UI e congelavam a
+> janela; agora rodam fora, e os quatro trabalhos de arquivo travam o próprio
+> botão. Sem destinatário, a contagem mostrava "list index out of range".
+> Escolher um torneio na tela trocava o torneio atual do app sem atualizar a
+> barra do topo. "Peca de xadrez" e "Peao" ganharam acento.
+>
+> **Cobertura:** testes sem janela em
+> [tests/test_ui_certificates.py](tests/test_ui_certificates.py), mais o
+> roteiro de cliques reais (galeria, salvar, salvar como novo, duas prévias
+> seguidas, guia de arte, os cinco contextos, gerar PDF com códigos,
+> verificar código, exportar verificador).
+
+> **Status (2026-12-02): B-6 — Membros migrada.**
+> `club_members_ui.py` (1.028 linhas, um método) virou fachada sobre
+> [`screens/members/`](src/ui/screens/members/): `state`, `controller`, `view`,
+> as seis abas laterais em `tabs.py` (frequência, títulos, desligamento,
+> patrimônio, integração online, contato) e importar/exportar em `files.py`.
+> 133 textos foram para o catálogo; o arquivo saiu das duas linhas de base do
+> lint (`import *` e os três `_run_background` sem `busy_widget`).
+>
+> **Defeitos que a migração achou e corrigiu:** o alerta de inadimplência
+> saía **"ÔÜá INADIMPLENTE: R$ 12.50"** — o "⚠" gravado em UTF-8 e relido como
+> cp850, mais o valor em formato americano; agora "⚠ INADIMPLENTE: R$ 1.234,50
+> em atraso". Frequência e títulos tinham botões "Add"/"Del" em inglês, ficavam
+> **mudos** sem membro selecionado ou com campo vazio, excluíam sem perguntar e
+> deixavam erro de permissão escapar; agora explicam, confirmam e tratam.
+> "Desligar membro" passou a pedir confirmação. O filtro de turma listava as
+> turmas de todos os clubes mesmo com um clube escolhido. Exportar evolução,
+> gerar modelo e importar planilha agora travam o próprio botão enquanto rodam.
+>
+> **Cobertura:** testes sem janela em
+> [tests/test_ui_members.py](tests/test_ui_members.py); os dois testes que liam
+> o arquivo antigo (`test_rg2_42_dryer_caracterizacao`,
+> `test_rg2_ratings_dos_membros`) apontam para o pacote — o segundo também
+> varre os rótulos do catálogo, para o botão "Importar Ratings" não voltar por
+> lá. Mais o roteiro de cliques reais.
+
+> **Status (2026-12-02): B-6 — Exercícios + Inventário migradas.**
+> `admin_exercises_inventory.py` (1.172 linhas) virou fachada sobre
+> [`screens/exercises/`](src/ui/screens/exercises/) e
+> [`screens/inventory/`](src/ui/screens/inventory/) (empréstimo e manutenção em
+> `details.py`). As peças que as quatro telas administrativas repetiam saíram
+> para [`screens/shared/`](src/ui/screens/shared/): `options.OptionMenuState`
+> (o menu com id por trás do rótulo) e `tables` (tabela em painel, seleção por
+> id, preenchimento de campos). 130 textos foram para o catálogo.
+>
+> **Defeitos que a migração achou e corrigiu:** "Ativar/Inativar" tirava o
+> registro da tabela (o filtro padrão é "Ativos") e o formulário seguia dizendo
+> "Ativo" — salvar de novo **reativava calado**; agora o formulário relê do
+> banco. A data prevista de devolução era texto livre, e o serviço só aceita
+> ISO: quem digitava "10/03/2026" levava "data inválida". Custo da manutenção e
+> valor de aquisição apareciam como float cru; agora em reais, e voltam ao
+> campo como "1.250,50". O resumo ganhou o cartão **Atrasados**, que o serviço
+> já calculava e a tela nunca mostrava.
+>
+> **Cobertura:** 21 testes sem janela em
+> [tests/test_ui_exercises_inventory.py](tests/test_ui_exercises_inventory.py),
+> mais o roteiro de cliques reais (salvar, alternar, lista, emprestar com data
+> brasileira, manutenção, devolver).
+
+> **Status (2026-12-02): B-6 — Aulas e presenças + Financeiro migradas.**
+> `admin_training_finance.py` (1.263 linhas, dois métodos) virou fachada de 14
+> linhas sobre dois pacotes: [`screens/training/`](src/ui/screens/training/)
+> (`state`/`controller`/`view`) e [`screens/finance/`](src/ui/screens/finance/),
+> com um módulo por aba (`memberships`, `cashflow`, `sponsors`) e o molde comum
+> das duas abas de cadastro simples (`records`). 169 textos foram para o
+> catálogo; o arquivo saiu das duas linhas de base do lint (`import *` e
+> `_run_background` sem `busy_widget`).
+>
+> **Defeitos que a migração achou e corrigiu:** "Imprimir recibo" quebrava com
+> `TypeError` (chamava o `dict` da seleção como função); a aba **Fluxo de Caixa
+> não tinha botão nenhum** — salvar e excluir existiam e ninguém os chamava —,
+> a data era texto livre sem validação e o tipo aparecia cru
+> ("income"/"expense"); excluir transação ou patrocinador não perguntava nem
+> tratava erro; e o resumo mostrava dinheiro em formato americano
+> ("R$ 1,500.00"). O formato agora é `format_brl` em `src/domain/numbers.py`,
+> com teste de ida e volta pela `parse_decimal_br`. Fora do escopo, e anotado:
+> `reports.py` ainda formata dinheiro do jeito americano.
+>
+> **Cobertura:** 30 testes sem janela em
+> [tests/test_ui_training_finance.py](tests/test_ui_training_finance.py), mais o
+> smoke de layout/navegação, que passou sem alteração.
+
 > **Status (2026-07-26): B-6 EM EXECUÇÃO — Torneios migrada; a fila está aqui.**
 > A B-6 é épico por natureza: sete telas de 1.000 a 1.900 linhas. Migrar todas
 > num passo seria trocar um diff revisável por um irrevisável, então este passo
@@ -616,10 +802,17 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 >    no mesmo passo;
 > 2. ✅ `tournament_players_ui` (1.613) — **migrada** (ver o status abaixo);
 > 3. ✅ `pairing_arbitration_ui` (1.527) — **migrada** (ver o status de 2026-07-27);
-> 4. `admin_training_finance` (1.226), `admin_exercises_inventory` (1.126),
->    `club_members_ui` (1.073), `settings_certificates_ui` (1.062);
-> 5. as três telas restantes de `tournaments/pages.py` (Central, Equipes,
->    árbitros do torneio) — já isoladas, é o passo mais barato.
+> 4. ✅ `admin_training_finance` (1.226), ✅ `admin_exercises_inventory` (1.126),
+>    ✅ `club_members_ui` (1.073) e ✅ `settings_certificates_ui` (1.062) —
+>    **migradas** (ver os status de 2026-12-02);
+> 5. ✅ as três telas restantes de `tournaments/pages.py` (Central, Equipes,
+>    árbitros do torneio) — **migradas em 2026-12-02**: `central.py`,
+>    `teams/` (state/controller/view + `tpn.py`), `referees.py` e
+>    `time_control.py`, cada uma com a parte pura num `*_state.py` sem Tk;
+>    124 chaves no catálogo da B-3; `tests/test_ui_tournament_pages.py` (sem
+>    janela). Achados: vincular/remover árbitro não tratavam a recusa do
+>    serviço, e "Vincular" sem árbitro ativo ou "Remover" sem seleção ficavam
+>    em silêncio.
 >
 > Cada uma vale um PR próprio, e o texto delas migra para o catálogo da **B-3**
 > no mesmo passo: a tela vai ser aberta de qualquer forma.
@@ -1185,6 +1378,27 @@ A camada `src/ui/components/` é a fundação para as telas migradas.
 > só pode cair. As duas chamadas da tabela cruzada já saíram da lista — o
 > botão entra no próprio comando (`lambda b=botao: ...`), padrão para as
 > demais. Contagem de partida: 33 chamadas em 11 arquivos.
+
+> **Status (2026-12-02): F5.9 — linha de base zerada.** Sobravam 25
+> chamadas em 8 arquivos, e o motivo era sempre o mesmo: a ação sai de um
+> **item de menu** ("Exportar ▾", "Importar ▾") ou de um botão criado num laço,
+> e não havia botão à mão para passar. A regra adotada é uma só: o
+> `busy_widget` é **o controle que o usuário clicou** — o botão, ou o gatilho
+> do menu quando a ação é um item dele (travar o gatilho impede reabrir o menu
+> e disparar a mesma geração de novo). Para as telas montadas com
+> `_grid_form_buttons` isso virou mecanismo: ela registra o controle que
+> disparou a ação enquanto a ação roda (`_current_action_trigger`), e a
+> importação de Jogadores — 15 chamadas por um mesmo helper — lê dali. As
+> demais (Rodadas, Painel de Arbitragem, Relatórios, Exportar, Ranking,
+> Integrações, Backup) passam o botão explicitamente.
+>
+> **O que a revisão achou no caminho:** ao terminar, o `_run_background`
+> devolvia o botão a `"normal"` **incondicionalmente** — um botão desabilitado
+> por falta de permissão (`_disable_if_unauthorized`) seria liberado pelo fim
+> de uma tarefa que o apontasse. Agora ele volta ao estado que tinha.
+> `BUSY_WIDGET_PENDENTE` ficou vazia: chamada nova sem `busy_widget` reprova.
+> Testes com a janela real em
+> [tests/test_ui_f59_busy_widget.py](tests/test_ui_f59_busy_widget.py).
 
 > **Status (2026-07-29): F5.10 CONCLUÍDA — e o achado mudou ao medir.** O
 > catálogo dizia "ordem de Tab = ordem de criação" e pedia `takefocus=False`

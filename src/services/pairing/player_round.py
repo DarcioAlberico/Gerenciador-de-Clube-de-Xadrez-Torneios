@@ -90,6 +90,23 @@ def _entry_round(latest_round_number: int, join_open_round: bool) -> int:
     return latest_round_number + 1
 
 
+def late_entry_without_round(starting_points: float, per_round_points: float, deleted_round: int) -> float:
+    """Pontos de entrada de quem contava a rodada ``deleted_round`` como perdida.
+
+    Excluída a rodada aberta, ele entra nela: é o plano do "jogar já". Pontos que
+    não são os do plano foram digitados pelo árbitro, e ficam.
+    """
+    if abs(starting_points - round(per_round_points * deleted_round, 2)) > 1e-9:
+        return starting_points
+    return late_entry_plan(
+        latest_round_number=deleted_round,
+        rounds_count=0,
+        per_round_points=per_round_points,
+        join_open_round=True,
+        latest_round_open=True,
+    ).starting_points
+
+
 def _no_round_left_error(entry_round: int, rounds_count: int) -> str:
     if rounds_count and entry_round > rounds_count:
         return (

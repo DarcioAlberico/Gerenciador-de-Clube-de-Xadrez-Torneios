@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from . import shapes
-from .layout import CM, compute_zones
+from .layout import CM, compute_zones, fit_font_size
 from .palettes import Palette
 from .styles import StylePreset
 from .surface import DrawingSurface
@@ -57,6 +57,7 @@ def render_certificate(surface: DrawingSurface, preset: StylePreset, palette: Pa
     if opts.seal_enabled and preset.seal_shape != "none":
         _draw_seal(surface, preset, palette, zones, content, opts)
     _draw_signatures(surface, preset, palette, zones, content)
+    _draw_footer(surface, preset, palette, zones, content)
     _draw_code(surface, preset, palette, zones, content)
 
 
@@ -65,27 +66,62 @@ _PIECE_NAMES = ("rook", "king", "queen", "pawn", "knight")
 
 
 def _draw_watermark(surface, preset, palette, zones, content, options):
+    """Desenha a marca d'água escolhida (ou a padrão do preset); tipo desconhecido não desenha nada."""
     kind = (options.watermark_kind or preset.default_watermark or "").strip()
-    if kind in ("", "none"):
+    if kind == "piece":
+        _watermark_piece(surface, options.watermark_piece or "rook", palette, zones, options)
+    elif kind in _PIECE_NAMES:
+        _watermark_piece(surface, kind, palette, zones, options)
+    elif kind in _WATERMARK_DRAWERS:
+        _WATERMARK_DRAWERS[kind](surface, palette, zones, content, options)
+
+
+def _watermark_alpha(options, default: float) -> float:
+    """Opacidade escolhida no modelo; zero (ou menos) quer dizer "a padrão do tipo"."""
+    return options.watermark_opacity if options.watermark_opacity > 0 else default
+
+
+def _short_side(zones) -> float:
+    return min(zones.width, zones.height)
+
+
+def _watermark_piece(surface, name, palette, zones, options):
+    shapes.piece(surface, name, zones.center_x, zones.height * 0.46, _short_side(zones) * 0.42,
+                 palette.ink, alpha=_watermark_alpha(options, 0.06))
+
+
+def _watermark_board(surface, palette, zones, content, options):
+    shapes.board_watermark(surface, zones.center_x, zones.height * 0.5, _short_side(zones) * 0.5,
+                           palette.ink, alpha=_watermark_alpha(options, 0.05))
+
+
+def _numeral_label(content) -> str:
+    """Rótulo do selo, senão a colocação; sem nenhum dos dois, vazio."""
+    return content.seal_label or (str(content.position) if content.position else "")
+
+
+def _watermark_numeral(surface, palette, zones, content, options):
+    label = _numeral_label(content)
+    if not label:
         return
-    short = min(zones.width, zones.height)
-    cx = zones.center_x
-    op = options.watermark_opacity if options.watermark_opacity > 0 else 0.0
-    if kind in _PIECE_NAMES or kind == "piece":
-        name = (options.watermark_piece or "rook") if kind == "piece" else kind
-        shapes.piece(surface, name, cx, zones.height * 0.46, short * 0.42, palette.ink, alpha=op or 0.06)
-    elif kind == "board":
-        shapes.board_watermark(surface, cx, zones.height * 0.5, short * 0.5, palette.ink, alpha=op or 0.05)
-    elif kind == "numeral":
-        label = content.seal_label or (str(content.position) if content.position else "")
-        if label:
-            with surface.alpha(op or 0.10):
-                shapes.numeral_watermark(surface, zones.content_right - 1.2 * CM,
-                                         zones.footer_y, label, 4.6 * CM, palette.ink, anchor="end")
-    elif kind == "image" and options.watermark_image is not None:
-        size = short * 0.5
-        surface.image(options.watermark_image, cx - size / 2.0, zones.height * 0.5 - size / 2.0,
-                      size, size, opacity=op or 0.10)
+    with surface.alpha(_watermark_alpha(options, 0.10)):
+        shapes.numeral_watermark(surface, zones.content_right - 1.2 * CM,
+                                 zones.footer_y, label, 4.6 * CM, palette.ink, anchor="end")
+
+
+def _watermark_image(surface, palette, zones, content, options):
+    if options.watermark_image is None:
+        return
+    size = _short_side(zones) * 0.5
+    surface.image(options.watermark_image, zones.center_x - size / 2.0, zones.height * 0.5 - size / 2.0,
+                  size, size, opacity=_watermark_alpha(options, 0.10))
+
+
+_WATERMARK_DRAWERS = {
+    "board": _watermark_board,
+    "numeral": _watermark_numeral,
+    "image": _watermark_image,
+}
 
 
 def _draw_border(surface, preset, palette, zones):
@@ -203,7 +239,8 @@ def _draw_seal(surface, preset, palette, zones, content, opts):
 
 
 def _draw_signatures(surface, preset, palette, zones, content):
-    y = zones.footer_y
+    # Com a faixa de xadrez a última linha sobe; a assinatura sobe junto.
+    y = _bottom_line(preset, zones) + 1.1 * CM
     if preset.name_align == "left":
         x = zones.content_left
         surface.line(x, y, x + 4.0 * CM, y, stroke=palette.ink, line_width=1.0)
@@ -219,11 +256,37 @@ def _draw_signatures(surface, preset, palette, zones, content):
         surface.text(cx, y - 0.5 * CM, sig, font=preset.meta_font, size=11, fill=palette.ink, anchor="middle")
 
 
+# Largura reservada, à direita, para "Código XXXX · verificável" em corpo 8.
+_CODE_WIDTH = 4.2 * CM
+
+
+def _draw_footer(surface, preset, palette, zones, content):
+    """Rodapé do modelo (``footer_template``): local e período do evento.
+
+    Na mesma linha do código de verificação, que fica à direita.
+    """
+    if not content.footer:
+        return
+    surface.text(zones.center_x, _bottom_line(preset, zones), content.footer,
+                 font=preset.meta_font, size=footer_font_size(zones, content.footer),
+                 fill=palette.muted, anchor="middle")
+
+
+def footer_font_size(zones, footer: str) -> float:
+    """Encolhe o rodapé longo para não encostar no código de verificação."""
+    livre = zones.content_right - _CODE_WIDTH - zones.center_x
+    return fit_font_size(footer, 2 * livre, 9, min_size=5)
+
+
+def _bottom_line(preset, zones) -> float:
+    """Altura da última linha de texto, acima da faixa de xadrez quando há uma."""
+    return zones.margin + (0.9 * CM if preset.border_kind == "chess_strip" else 0.4 * CM)
+
+
 def _draw_code(surface, preset, palette, zones, content):
     if not content.verification_code:
         return
-    y = zones.margin + (0.9 * CM if preset.border_kind == "chess_strip" else 0.4 * CM)
-    surface.text(zones.content_right, y,
+    surface.text(zones.content_right, _bottom_line(preset, zones),
                  f"Código {content.verification_code} · verificável",
                  font="Helvetica", size=8, fill=palette.muted, anchor="end")
 

@@ -18,6 +18,7 @@ from src.services.constants import *
 from src.services.categories import normalized_sex
 from src.services.transactions import atomic
 from src.services.permissions import requires
+from src.services.records import toggle_active
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -56,13 +57,10 @@ class GuardianService:
 
     @requires("member_write")
     def toggle_guardian_active(self, guardian_id: int) -> int:
-        guardian = self.db.get_guardian(guardian_id)
-        if not guardian:
-            raise AppError("Responsável não encontrado.")
-        next_active = 0 if guardian.get("active") else 1
-        self.db.set_guardian_active(guardian_id, next_active)
-        logger.info("Responsavel %s alterado para active=%s", guardian_id, next_active)
-        return next_active
+        return toggle_active(
+            guardian_id, get=self.db.get_guardian, set_active=self.db.set_guardian_active,
+            not_found="Responsável não encontrado.", label="guardian",
+        )
 
     def link_guardian_to_member(self, data: dict[str, Any]) -> None:
         try:
@@ -97,13 +95,6 @@ class GuardianService:
             raise AppError("Responsável não encontrado.")
         self.db.unlink_guardian_from_member(member_id, guardian_id)
         logger.info("Responsavel %s removido do membro %s", guardian_id, member_id)
-
-    def minor_members(self, active_only: bool = True) -> list[dict[str, Any]]:
-        return [
-            member
-            for member in self.db.list_members(active_only=active_only)
-            if self._is_minor(str(member.get("birth_date") or ""))
-        ]
 
     def minor_members_without_guardians(self, active_only: bool = True) -> list[dict[str, Any]]:
         return [
@@ -368,7 +359,7 @@ class MemberService:
             points: float | None = None
 
             if is_bye:
-                points = bye_points
+                points = REQUESTED_BYE_POINTS.get(str(row["result"] or "").strip().upper(), bye_points)
             elif is_white:
                 color = "Brancas"
                 opponent = player_full_name(

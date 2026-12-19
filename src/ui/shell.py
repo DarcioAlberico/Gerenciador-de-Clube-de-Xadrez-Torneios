@@ -21,8 +21,6 @@ from typing import Any, Callable
 
 import customtkinter as ctk
 
-from src.core.database import default_backup_dir
-
 from .components import BusyIndicator
 from .components.rule_banner import BannerAction, RuleBannerHost
 from .components.sidebar import (
@@ -273,14 +271,10 @@ class AppShell:
 
     def _last_backup_label(self) -> str:
         try:
-            backup_dir = default_backup_dir()
-            if not backup_dir.exists():
+            backups = self.db.list_backups()
+            if not backups:
                 return ""
-            entries = [p for p in backup_dir.iterdir() if p.is_file() or p.is_dir()]
-            if not entries:
-                return ""
-            latest = max(entries, key=lambda p: p.stat().st_mtime)
-            ts = datetime.fromtimestamp(latest.stat().st_mtime)
+            ts = datetime.strptime(str(backups[0]["modified_at"]), "%Y-%m-%d %H:%M:%S")
             today = datetime.now().date()
             if ts.date() == today:
                 return f"hoje {ts.strftime('%H:%M')}"

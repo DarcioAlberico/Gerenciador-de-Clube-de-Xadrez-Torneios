@@ -1,6 +1,14 @@
 from __future__ import annotations
 
-from ..support import *
+from ..support import (
+    OPERATOR_ROLE_VALUES,
+    OPERATOR_ROLES,
+    SPACE_LG,
+    SPACE_SM,
+    Any,
+    ctk,
+    ttk,
+)
 from ..components import Dialog, FormStack, actions_bar
 
 

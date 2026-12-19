@@ -12,12 +12,83 @@ from .screens.club import ClubPagesMixin
 from .screens.dashboard import DashboardPagesMixin
 from .screens.free_tournament import FreeTournamentMixin
 from src.services import friendly_mode
+from .operator_notices import OperatorNoticePump
 from .screens.home import HomePagesMixin
 from .screens.library import LibraryMixin
 from .screens.pairings import PairingPagesMixin
 from .screens.referees import RefereePagesMixin
 from .screens.settings import SettingsPagesMixin
-from .support import *
+from .support import (
+    SIZE_BODY,
+    SIZE_PAGE_SUBTITLE,
+    SIZE_PAGE_TITLE,
+    SPACE_LG,
+    SPACE_MD,
+    SPACE_SM,
+    SPACE_XL,
+    SPACE_XS,
+    THEME_ACCENT,
+    THEME_APP_BG,
+    THEME_DANGER,
+    THEME_ON_ACCENT,
+    THEME_PANEL_BG,
+    THEME_TEXT_MAIN,
+    THEME_TEXT_SUB,
+    THEME_TREE_BG,
+    THEME_TREE_FG,
+    THEME_TREE_HEADING,
+    THEME_TREE_SELECTED,
+    THEME_TREE_SELECTED_FG,
+    TOURNAMENT_SCOPES,
+    AppError,
+    BatchExportService,
+    CalendarService,
+    CertificateService,
+    ChessResultsService,
+    ClockIntegrationService,
+    ClubService,
+    ColumnLayoutService,
+    CommunicationService,
+    configure_logging,
+    ctk,
+    DashboardService,
+    Database,
+    default_export_dir,
+    EventService,
+    ExerciseService,
+    ExportService,
+    FideRatingService,
+    FinanceService,
+    font_kpi_value,
+    font_section,
+    font_subsection,
+    GoogleFormsService,
+    GuardianService,
+    ImportService,
+    InternalRatingService,
+    InventoryService,
+    LearningLevelService,
+    LibraryService,
+    ListLayoutService,
+    LocalResultServer,
+    MemberService,
+    NormAssistantService,
+    OfficialRatingService,
+    PairingService,
+    PhotoAlbumService,
+    pick,
+    PrizeService,
+    QRResultService,
+    RefereeService,
+    resource_path,
+    SecurityService,
+    t,
+    TeamService,
+    TournamentService,
+    TrainingService,
+    ttk,
+    UIBuilderMixin,
+)
 from .components import (
     ActionGroup,
     DangerAction,
@@ -36,6 +107,7 @@ from .ctk_patches import aplicar_patches_ctk
 from .form_layout import FORM_PANEL_WIDTH
 from .navigation import by_group as nav_by_group
 from .layout import wrap_positions
+from .mail_settings import mail_service
 from .shell import AppShell
 from .screens.tournaments import TournamentPagesMixin
 from .screens.reports import ReportPagesMixin
@@ -43,8 +115,8 @@ from .screens.audit import AuditPagesMixin
 from .screens.communication import CommunicationPagesMixin
 from .screens.integrations import IntegrationPagesMixin
 from src.core.version import APP_NAME, APP_SITE, APP_TAGLINE, app_title, version_label
+from src.services.constants import player_pairing_name
 from src.services.date_review import normalize_legacy_dates
-from src.services.message_service import MessageService
 from src.services.report_engine import ReportEngine
 
 logger = logging.getLogger(__name__)
@@ -167,6 +239,7 @@ class AlbericusApp(
         self.local_result_server: LocalResultServer | None = None
         self._scheduled_dispatch_job: str | None = None
         self._arbitration_refresh_job: str | None = None
+        self._notice_pump = OperatorNoticePump(self)
 
         # Navegação central (registro único de destinos) — a casca monta.
         self._build_shell_navigation()
@@ -210,6 +283,7 @@ class AlbericusApp(
             except Exception:
                 pass  # silencioso: o job já rodou ou foi cancelado; nada a cancelar (nada a tratar)
             self._arbitration_refresh_job = None
+        self._notice_pump.stop()
         if self.local_result_server is not None:
             self.local_result_server.stop()
         self.destroy()
@@ -266,13 +340,7 @@ class AlbericusApp(
         """Roda o despacho da fila de mensagens agendadas. Nunca propaga erro: uma
         falha de envio não pode derrubar a interface."""
         try:
-            settings = self.db.get_app_settings()
-            mailer = MessageService(
-                smtp_server=settings.get("smtp_server", ""),
-                smtp_port=int(settings.get("smtp_port", 587) or 587),
-                smtp_user=settings.get("smtp_user", ""),
-                smtp_password=settings.get("smtp_password", ""),
-            )
+            mailer = mail_service(self.db.get_app_settings())
             results = self.communication_service.dispatch_due_scheduled_messages(mailer)
             if results:
                 logger.info("Mensagens agendadas despachadas: %s", len(results))
@@ -490,6 +558,7 @@ class AlbericusApp(
         self.show_home()
         self._refresh_statusbar()
         self._start_scheduled_dispatch()
+        self._notice_pump.start()
         # RGS-10: termina a reconciliação de retratos que ficou pendente.
         self._start_snapshot_reconciler()
 
@@ -958,9 +1027,7 @@ class AlbericusApp(
 
     @staticmethod
     def _member_display_name(member: dict[str, Any]) -> str:
-        name = str(member.get("name") or "").strip()
-        surname = str(member.get("surname") or "").strip()
-        return f"{surname}, {name}" if surname and name else surname or name
+        return player_pairing_name(member)
 
     def _require_tournament(self) -> bool:
         if self.current_tournament_id:
@@ -981,13 +1048,20 @@ class AlbericusApp(
         self.current_tournament_id = tournament_id
         tournament = self.db.get_tournament(tournament_id)
         if not tournament:
-            self.tournament_label.configure(text="Nenhum torneio selecionado")
+            self._clear_current_tournament()
             return
         scope = self._tournament_scope_text(tournament)
         mode = friendly_mode.mode_label(self._is_free_mode(tournament_id))
         self.tournament_label.configure(
             text=f"{tournament['name']} | {scope} | {tournament['rounds_count']} rodadas | {tournament['status']} | {mode}"
         )
+        self._refresh_statusbar()
+
+    def _clear_current_tournament(self) -> None:
+        """Solta o torneio aberto: ele foi excluído ou o banco foi trocado."""
+        self.current_tournament_id = None
+        self.current_round_id = None
+        self.tournament_label.configure(text="Nenhum torneio selecionado")
         self._refresh_statusbar()
 
     @staticmethod
@@ -1151,7 +1225,15 @@ class AlbericusApp(
         tratou (ex.: a recusa do Gacrux vira pergunta, RGS-03); senão, o erro
         segue para ``_show_error``.
         """
+        # O estado volta ao que era, e não a "normal" (F5.9): um botão que já
+        # nasceu desabilitado por falta de permissão não pode ser liberado pelo
+        # fim de uma tarefa em segundo plano.
+        estado_anterior = "normal"
         if busy_widget is not None:
+            try:
+                estado_anterior = str(busy_widget.cget("state") or "normal")
+            except Exception:
+                estado_anterior = "normal"  # silencioso: widget sem a opção state; volta a "normal" como antes (nada a tratar)
             try:
                 busy_widget.configure(state="disabled")
             except Exception:
@@ -1180,7 +1262,7 @@ class AlbericusApp(
             overlay.stop()
             if busy_widget is not None:
                 try:
-                    busy_widget.configure(state="normal")
+                    busy_widget.configure(state=estado_anterior)
                 except Exception:
                     logger.exception("Falha ao reabilitar widget apos tarefa em background")
             # Só volta ao texto padrão quando não há mais nada rodando: com duas
@@ -1215,6 +1297,32 @@ class AlbericusApp(
         ).strip("_")
         return value or fallback
 
+    def _with_action_trigger(self, gatilho: dict[str, Any], command: Any) -> Any:
+        """``command`` embrulhado para registrar quem o disparou enquanto ele roda.
+
+        Ações que saem de um item de menu não têm botão próprio; o gatilho do
+        menu é o controle que o usuário clicou. Quem manda trabalho para o
+        segundo plano lê ``_current_action_trigger()`` e o passa como
+        ``busy_widget``. O registro some quando a ação volta: um atalho de
+        teclado chamando a mesma ação não herda um botão de outra hora.
+        """
+        if command is None:
+            return None
+
+        def acionar() -> Any:
+            anterior = getattr(self, "_action_trigger", None)
+            self._action_trigger = gatilho.get("widget")
+            try:
+                return command()
+            finally:
+                self._action_trigger = anterior
+
+        return acionar
+
+    def _current_action_trigger(self) -> Any:
+        """O controle que disparou a ação em curso (``None`` fora de uma ação)."""
+        return getattr(self, "_action_trigger", None)
+
     def _grid_form_buttons(
         self,
         parent: ctk.CTkBaseClass,
@@ -1231,25 +1339,36 @@ class AlbericusApp(
         """
         autorizado = not required_action or self.security_service.has_permission(required_action)
         for offset, acao in enumerate(buttons):
+            # O widget que dispara a ação (o botão, ou o gatilho do menu) fica
+            # registrado enquanto ela roda: é ele o ``busy_widget`` natural (F5.9).
+            gatilho: dict[str, Any] = {}
             pady = (8 if offset == 0 else 4, 0)
             if isinstance(acao, ActionGroup):
                 # Sem permissão, os itens do menu nascem inativos: desabilitar só
                 # o gatilho esconderia a razão atrás de um clique.
-                itens = list(acao.items) if autorizado else [
+                itens = [
+                    None if item is None else (item[0], self._with_action_trigger(gatilho, item[1]))
+                    for item in acao.items
+                ] if autorizado else [
                     (item[0], None) for item in acao.items if item is not None
                 ]
                 widget = menu_button(parent, acao.label, itens, tip=acao.tip or None)
+                gatilho["widget"] = widget
                 # O gatilho continua clicável de propósito: o menu abre e mostra
                 # o que existe, acinzentado. Desabilitar o gatilho esconderia a
                 # razão atrás de um botão morto.
                 widget.grid(row=start_row + offset, column=0, padx=padx, pady=pady, sticky="ew")
                 continue
             if isinstance(acao, DangerAction):
-                widget = danger_button(parent, acao.label, acao.command, tip=acao.tip or None)
+                widget = danger_button(
+                    parent, acao.label, self._with_action_trigger(gatilho, acao.command), tip=acao.tip or None
+                )
+                gatilho["widget"] = widget
                 pady = (SPACE_MD, 0)  # respiro extra isola a ação destrutiva
             else:
                 label, command = acao
-                widget = ctk.CTkButton(parent, text=label, command=command)
+                widget = ctk.CTkButton(parent, text=label, command=self._with_action_trigger(gatilho, command))
+                gatilho["widget"] = widget
             widget.grid(row=start_row + offset, column=0, padx=padx, pady=pady, sticky="ew")
             if required_action:
                 self._disable_if_unauthorized(widget, required_action)

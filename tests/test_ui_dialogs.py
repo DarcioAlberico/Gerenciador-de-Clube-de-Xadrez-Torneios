@@ -14,7 +14,9 @@ seguinte). Cada teste limpa os próprios ``after`` e diálogos remanescentes.
 """
 from __future__ import annotations
 
+import time
 import unittest
+from collections.abc import Callable
 from tkinter import TclError
 
 import customtkinter as ctk
@@ -36,6 +38,7 @@ from tests.support.ctk_cleanup import (
     create_tk_window,
     release_dead_ctk_windows,
 )
+from tests.support.modal import when_modal_opens
 
 # Esta suite abre janela: precisa de display real. Ver o marcador 'gui'
 # no pyproject — o gate sem display roda com -m 'not gui'.
@@ -106,28 +109,11 @@ class DialogsTest(unittest.TestCase):
         self.assertTrue(abertos, "nenhum dialogo aberto")
         return abertos[-1]
 
-    def _quando_abrir(self, acao, delay: int = 250) -> None:
-        """Agenda ``ação(diálogo)`` para rodar com o modal já na tela.
+    def _quando_abrir(self, acao: Callable[[ctk.CTkToplevel], None], delay: int = 250) -> None:
+        when_modal_opens(self.root, acao, jobs=self._agendados, on_error=self._anotar_falha, delay=delay)
 
-        Se ``ação`` levantar, o erro é guardado e o diálogo é fechado à força —
-        senão o teste ficaria pendurado no ``wait_window`` e o motivo real (um
-        botão que mudou de nome, um ``cget`` sem suporte) sumiria no stderr.
-        """
-
-        def executar() -> None:
-            dialog = None
-            try:
-                dialog = self._dialog()
-                acao(dialog)
-            except BaseException as exc:  # noqa: BLE001 - relançado no tearDown
-                self._falha_agendada = exc
-                if dialog is not None:
-                    try:
-                        dialog.destroy()
-                    except Exception:
-                        pass
-
-        self._agendados.append(self.root.after(delay, executar))
+    def _anotar_falha(self, erro: BaseException) -> None:
+        self._falha_agendada = erro
 
     def _clicar(self, texto: str, delay: int = 250) -> None:
         def acao(dialog: ctk.CTkToplevel) -> None:
@@ -441,31 +427,33 @@ class DialogCanonicoTest(unittest.TestCase):
                     pass
         release_dead_ctk_windows()
 
+    def _esperar(self, condicao: Callable[[], bool], timeout: float = 5.0) -> bool:
+        """Espera em tempo de relógio: voltas de ``update()`` não medem tempo."""
+        prazo = time.monotonic() + timeout
+        while time.monotonic() < prazo:
+            self.root.update()
+            if condicao():
+                return True
+            time.sleep(0.02)
+        return False
+
     def test_escape_fecha_o_dialogo(self) -> None:
         # ~16 dos 21 diálogos ad-hoc não tinham este binding (P3-10).
         dialogo = Dialog(self.root, "Teste", size=(400, 300))
-        # O Tk **não entrega evento de teclado a janela ainda não mapeada**, e
-        # um `update()` solto não garante o mapeamento: sozinho o teste passa,
-        # na suite inteira (máquina ocupada) falha. `wait_visibility()` seria a
-        # espera certa, mas **bloqueia para sempre** se o gerenciador de
-        # janelas não mapear — trocar uma falha intermitente por um travamento
-        # e pior. Daí a espera limitada.
-        for _ in range(50):
-            if dialogo.winfo_ismapped():
-                break
-            dialogo.update()
-        # Até dez tentativas: com várias janelas abertas na mesma sessão de
-        # testes o primeiro Esc as vezes chega antes de o foco assentar, e o Tk
-        # o descarta em silêncio. Repetir e barato e limitado — `wait_visibility`
-        # ou um laço sem teto trocariam a intermitência por travamento.
-        for _ in range(10):
-            if not dialogo.winfo_exists():
-                break
-            dialogo.focus_force()
-            dialogo.update()
-            dialogo.event_generate("<Escape>")
-            self.root.update()
-        self.assertFalse(dialogo.winfo_exists())
+        self.assertTrue(dialogo.bind("<Escape>"), "o diálogo nasceu sem o binding de <Escape>")
+        # O Tk não entrega tecla a janela fora da tela, e o CTkToplevel se retira
+        # no próprio __init__ e só volta num after(5, ...). `wait_visibility()`
+        # travaria para sempre se a janela nunca aparecesse.
+        self.assertTrue(self._esperar(lambda: bool(dialogo.winfo_ismapped())), "o diálogo nunca apareceu")
+
+        def escapar() -> bool:
+            # O primeiro Esc pode se perder enquanto o foco assenta: repete.
+            if dialogo.winfo_exists():
+                dialogo.focus_force()
+                dialogo.event_generate("<Escape>")
+            return not dialogo.winfo_exists()
+
+        self.assertTrue(self._esperar(escapar), "o <Escape> não fechou o diálogo")
 
     def test_fechar_devolve_o_grab_ao_modal_pai(self) -> None:
         pai = Dialog(self.root, "Pai", size=(400, 300))

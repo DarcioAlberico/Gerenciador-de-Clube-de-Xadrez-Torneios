@@ -16,11 +16,22 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 if TYPE_CHECKING:
     from .operator import Operator
+    from .operator_notices import OperatorNotices
+
+
+# Quanto uma conexão espera pelo bloqueio de escrita de outra (RGS-08).
+BUSY_TIMEOUT_MS = 5000
 
 
 class _DatabaseInfra:
     # Atributos de instância definidos no __init__ da fachada Database:
+    SCHEMA_VERSION: int
     db_path: Path
+    backup_dir: Path
+    _default_backup_dir: Path
+    _backup_dir_in_fallback: Path | None
+    notices: OperatorNotices
+    last_cloud_backup: dict[str, str] | None
 
     if TYPE_CHECKING:
         # connect() real e um @contextmanager sem anotação de retorno; o mypy o
@@ -28,6 +39,8 @@ class _DatabaseInfra:
         # para os mixins enxergarem o mesmo que enxergavam dentro de Database —
         # mantendo a extração neutra (sem forçar mudanças no código movido).
         def connect(self) -> AbstractContextManager[Any]: ...
+
+        def transaction(self) -> AbstractContextManager[Any]: ...
 
         def _insert(self, table: str, values: Mapping[str, Any]) -> int: ...
 
@@ -38,6 +51,10 @@ class _DatabaseInfra:
         def _update(self, table: str, row_id: int, values: Mapping[str, Any]) -> None: ...
 
         def _delete(self, table: str, row_id: int) -> None: ...
+
+        def _get_by_id(self, table: str, row_id: int) -> dict[str, Any] | None: ...
+
+        def _set_active(self, table: str, row_id: int, active: int) -> None: ...
 
         @staticmethod
         def now() -> str: ...
@@ -53,12 +70,29 @@ class _DatabaseInfra:
         # Config/base que permanece na fachada Database e e usada por mixins:
         def get_app_settings(self) -> dict[str, Any]: ...
 
+        def initialize(self) -> None: ...
+
         def save_app_settings(self, settings: dict[str, Any]) -> None: ...
 
         def _get_connection(self) -> AbstractContextManager[Any]: ...
 
         # Métodos de outros mixins chamados cross-dominio (fornecidos pela fachada):
         def get_club(self, club_id: int = 1) -> dict[str, Any] | None: ...
+
+        def create_audit_event(
+            self,
+            action: str,
+            tournament_id: int | None = None,
+            round_id: int | None = None,
+            entity_type: str = "",
+            entity_id: int | None = None,
+            reason: str = "",
+            before: Mapping[str, Any] | list[Any] | None = None,
+            after: Mapping[str, Any] | list[Any] | None = None,
+            metadata: Mapping[str, Any] | None = None,
+            actor: str = "",
+            role: str = "",
+        ) -> int: ...
 
         def create_player(
             self,

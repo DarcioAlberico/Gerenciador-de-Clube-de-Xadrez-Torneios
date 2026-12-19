@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
-from typing import Any, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 
 from src.core.database import BASE_DIR, app_data_dir
 from src.services.constants import AppError
@@ -27,6 +27,56 @@ logger = logging.getLogger(__name__)
 FORMS_SCOPES = ["https://www.googleapis.com/auth/forms.body"]
 
 FORM_DESCRIPTION = "Inscrição gerada pelo Albericus. Preencha os dados do jogador."
+
+
+def load_cached_token(token_path: Path, load: Callable[[str], Any]) -> Any | None:
+    """O token do login anterior; arquivo ausente ou ilegível é ``None`` (refaz o login)."""
+    if not token_path.exists():
+        return None
+    try:
+        return load(str(token_path))
+    except Exception:
+        logger.warning("Token Google invalido em %s; refazendo login", token_path)
+        return None
+
+
+def credentials_step(creds: Any | None) -> str:
+    """O que fazer com o token salvo: ``"use"`` (vale), ``"refresh"`` (venceu e dá para renovar) ou ``"login"``."""
+    if creds is None:
+        return "login"
+    if creds.valid:
+        return "use"
+    if creds.expired and creds.refresh_token:
+        return "refresh"
+    return "login"
+
+
+def obtain_credentials(
+    cached: Any | None,
+    *,
+    refresh: Callable[[Any], None],
+    login: Callable[[], Any],
+    save: Callable[[Any], None],
+) -> Any:
+    """Credencial pronta para a API, a partir do token salvo.
+
+    Os efeitos (renovar no Google, abrir o login no navegador, gravar o token)
+    chegam de fora, então a decisão é testável sem rede. Token renovado ou novo
+    é gravado; renovação que falha (inclusive ao gravar) cai no login.
+    """
+    step = credentials_step(cached)
+    if step == "use":
+        return cached
+    if step == "refresh":
+        try:
+            refresh(cached)
+            save(cached)
+            return cached
+        except Exception:
+            logger.warning("Falha ao renovar token Google; refazendo login")
+    creds = login()
+    save(creds)
+    return creds
 
 
 class GoogleFormsService:
@@ -114,33 +164,22 @@ class GoogleFormsService:
         return self._create_form(service, title, questions)
 
     def _get_credentials(self, secret_path: Path) -> Any:
+        """Casca do OAuth: só liga as bibliotecas Google a ``obtain_credentials``."""
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
         from google_auth_oauthlib.flow import InstalledAppFlow
 
         token_path = self._token_path()
-        creds = None
-        if token_path.exists():
-            try:
-                creds = Credentials.from_authorized_user_file(str(token_path), FORMS_SCOPES)
-            except Exception:
-                logger.warning("Token Google invalido em %s; refazendo login", token_path)
-                creds = None
-
-        if creds and creds.valid:
-            return creds
-        if creds and creds.expired and creds.refresh_token:
-            try:
-                creds.refresh(Request())
-                token_path.write_text(creds.to_json(), encoding="utf-8")
-                return creds
-            except Exception:
-                logger.warning("Falha ao renovar token Google; refazendo login")
-
-        flow = InstalledAppFlow.from_client_secrets_file(str(secret_path), FORMS_SCOPES)
-        creds = flow.run_local_server(port=0)
-        token_path.write_text(creds.to_json(), encoding="utf-8")
-        return creds
+        return obtain_credentials(
+            load_cached_token(
+                token_path, lambda path: Credentials.from_authorized_user_file(path, FORMS_SCOPES)
+            ),
+            refresh=lambda creds: creds.refresh(Request()),
+            login=lambda: InstalledAppFlow.from_client_secrets_file(
+                str(secret_path), FORMS_SCOPES
+            ).run_local_server(port=0),
+            save=lambda creds: token_path.write_text(creds.to_json(), encoding="utf-8"),
+        )
 
     @staticmethod
     def _build_service(credentials: Any) -> Any:

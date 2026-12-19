@@ -42,7 +42,6 @@ create_member
 create_member_presence
 create_member_title
 create_membership_plan
-create_official_rating_snapshot
 create_official_rating_snapshot_with_players
 create_pairing_snapshot
 create_payment
@@ -64,7 +63,6 @@ create_training_session
 current_operator
 delete_certificate_issuances
 delete_financial_transaction
-delete_incident
 delete_member_presence
 delete_member_title
 delete_player
@@ -100,7 +98,6 @@ get_inventory_maintenance
 get_latest_round
 get_learning_level
 get_member
-get_member_active_class
 get_membership_plan
 get_pairing
 get_pairings_for_round
@@ -124,7 +121,6 @@ get_tournament_settings
 get_training_list
 get_training_session
 initialize
-insert_official_player
 insert_referee
 inventory_item_open_loan_quantity
 link_guardian_to_member
@@ -150,7 +146,6 @@ list_inventory_loans
 list_inventory_maintenance
 list_knockout_advancements
 list_learning_levels
-list_member_classes
 list_member_guardians
 list_member_presences
 list_member_rating_history
@@ -209,12 +204,12 @@ record_internal_rating_update
 refresh_player_categories
 remove_player_from_team
 remove_tournament_referee
-replace_team_lineup_board_player
 replace_tiebreak_components
 replace_tournament_categories
 replace_tournament_prizes
 replace_training_list_exercises
 restore_backup
+revoke_active_public_tokens
 revoke_certificate_issuance
 revoke_correction_unlocks
 rows_to_dicts
@@ -265,12 +260,12 @@ update_inventory_maintenance
 update_learning_level
 update_member
 update_membership_plan
-update_official_rating_snapshot_count
 update_pairing_method
 update_pairing_players
 update_pairing_result
 update_payment
 update_player
+update_player_entry
 update_player_official_data
 update_public_token_status
 update_referee
@@ -285,3 +280,4 @@ update_tournament_details
 update_tournament_status
 update_training_list
 update_training_session
+warn_if_backup_dir_unavailable

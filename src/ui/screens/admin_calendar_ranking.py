@@ -1,8 +1,23 @@
 from __future__ import annotations
 
-from ..support import *
+from ..support import (
+    CLUB_KIND_LABELS,
+    EVENT_STATUS_VALUES,
+    EVENT_STATUSES,
+    EVENT_TYPE_VALUES,
+    EVENT_TYPES,
+    THEME_TEXT_SUB,
+    Any,
+    AppError,
+    ctk,
+    filedialog,
+    logger,
+    Path,
+)
 from src.services.rating.history import rating_history_lines
-from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce
+from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce, while_alive
+from .shared.options import OptionMenuState, club_label
+from .shared.tables import reload_id_options, select_row
 
 
 # Sub-mixin de Admin: calendário, ranking interno e comunicações.
@@ -58,7 +73,7 @@ class CalendarRankingMixin:
         tournament_option.grid(row=option_row + 7, column=0, padx=16, pady=(2, 0), sticky="ew")
 
         selected_event_id: dict[str, int | None] = {"value": None}
-        club_option_map: dict[str, int] = {}
+        clubs = OptionMenuState(fallback=("1 - Clube padrão (Clube)", 1))
         tournament_option_map: dict[str, int | None] = {"Sem torneio": None}
 
         right_panel = ctk.CTkFrame(body, fg_color="transparent")
@@ -122,26 +137,11 @@ class CalendarRankingMixin:
             },
         )
 
-        def club_label(club: dict[str, Any]) -> str:
-            kind = CLUB_KIND_LABELS.get(club.get("kind", "club"), club.get("kind", ""))
-            return f"{club['id']} - {club['name']} ({kind})"
-
         def load_club_options(selected_id: int | None = None) -> None:
-            club_option_map.clear()
-            values = []
-            for club in self.db.list_clubs(active_only=True):
-                label = club_label(club)
-                values.append(label)
-                club_option_map[label] = int(club["id"])
-            if not values:
-                values = ["1 - Clube padrão (Clube)"]
-                club_option_map[values[0]] = 1
-            club_option.configure(values=values)
-            chosen = next(
-                (label for label, club_id in club_option_map.items() if club_id == selected_id),
-                values[0],
+            clubs.fill(
+                club_option, self.db.list_clubs(active_only=True),
+                lambda club: club_label(club, CLUB_KIND_LABELS), selected_id, self.db.get_club,
             )
-            club_option.set(chosen)
 
         def load_tournament_options(selected_id: int | None = None) -> None:
             tournament_option_map.clear()
@@ -165,7 +165,7 @@ class CalendarRankingMixin:
         def event_payload() -> dict[str, Any]:
             self._refuse_invalid_dates(entries)
             return {
-                "club_id": club_option_map.get(club_option.get(), 1),
+                "club_id": clubs.id_for(club_option.get()) or 1,
                 "tournament_id": tournament_option_map.get(tournament_option.get()),
                 "title": entries["title"].get(),
                 "event_type": EVENT_TYPE_VALUES[type_option.get()],
@@ -228,15 +228,6 @@ class CalendarRankingMixin:
             event_id = int(events_tree.item(selected[0], "values")[0])
             return self.db.get_club_event(event_id)
 
-        def select_event_in_tree(event_id: int) -> None:
-            for item_id in events_tree.get_children():
-                values = events_tree.item(item_id, "values")
-                if values and int(values[0]) == event_id:
-                    events_tree.selection_set(item_id)
-                    events_tree.see(item_id)
-                    on_event_select()
-                    return
-
         def on_event_select(_event: Any = None) -> None:
             event = selected_event()
             if not event:
@@ -254,7 +245,7 @@ class CalendarRankingMixin:
             try:
                 event_id = self.event_service.save_event(event_payload(), selected_event_id["value"])
                 load_events()
-                select_event_in_tree(event_id)
+                select_row(events_tree, event_id, on_event_select, clear_form)
             except Exception as exc:
                 self._show_error(exc)
 
@@ -265,7 +256,7 @@ class CalendarRankingMixin:
                     raise AppError("Selecione um torneio.")
                 event_id = self.event_service.sync_tournament_event(tournament_id)
                 load_events()
-                select_event_in_tree(event_id)
+                select_row(events_tree, event_id, on_event_select, clear_form)
             except Exception as exc:
                 self._show_error(exc)
 
@@ -428,28 +419,11 @@ class CalendarRankingMixin:
             return class_option_map.get(class_option.get())
 
         def load_class_options(club_id: int | None = None) -> None:
-            current = class_option.get()
-            class_option_map.clear()
-            class_option_map["Todas turmas"] = None
-            values = ["Todas turmas"]
-            for class_data in self.db.list_classes(club_id=club_id, active_only=True):
-                label = f"{class_data['id']} - {class_data['name']}"
-                values.append(label)
-                class_option_map[label] = int(class_data["id"])
-            class_option.configure(values=values)
-            class_option.set(current if current in values else "Todas turmas")
+            turmas = self.db.list_classes(club_id=club_id, active_only=True)
+            reload_id_options(class_option, class_option_map, turmas, "Todas turmas")
 
         def load_club_options() -> None:
-            current = club_option.get()
-            club_option_map.clear()
-            club_option_map["Todos clubes"] = None
-            values = ["Todos clubes"]
-            for club in self.db.list_clubs(active_only=True):
-                label = f"{club['id']} - {club['name']}"
-                values.append(label)
-                club_option_map[label] = int(club["id"])
-            club_option.configure(values=values)
-            club_option.set(current if current in values else "Todos clubes")
+            reload_id_options(club_option, club_option_map, self.db.list_clubs(active_only=True), "Todos clubes")
             load_class_options(selected_club_id())
 
         def on_club_change(_value: str) -> None:
@@ -543,7 +517,7 @@ class CalendarRankingMixin:
                         "Sem performance suficiente: {skipped}\n"
                         "Convidados externos ignorados: {external}".format(**result)
                     )
-                    load_ranking()
+                    while_alive(tree, load_ranking)()
 
                 self._run_background(
                     lambda: self.internal_rating_service.apply_tournament_ratings(
@@ -551,6 +525,7 @@ class CalendarRankingMixin:
                     ),
                     show_result,
                     "Atualizando rating interno...",
+                    busy_widget=ranking_buttons.get("apply"),
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -587,6 +562,7 @@ class CalendarRankingMixin:
                     ),
                     lambda _result: self._show_info(f"Relatório exportado:\n{path}"),
                     "Exportando ranking interno...",
+                    busy_widget=ranking_buttons.get("export"),
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -611,6 +587,7 @@ class CalendarRankingMixin:
                     ),
                     lambda _result: self._print_document(path),
                     "Preparando impressão...",
+                    busy_widget=ranking_buttons.get("print"),
                 )
             except Exception as exc:
                 self._show_error(exc)
@@ -619,14 +596,16 @@ class CalendarRankingMixin:
         # linha rígida são os próximos a sair da janela depois dos filtros.
         actions = WrapRow(panel)
         actions.grid(row=1, column=0, padx=12, pady=(0, 12), sticky="ew")
-        for texto, comando, largura in (
-            ("Recalcular", load_ranking, 120),
-            ("Aplicar torneio atual", apply_selected_tournament_rating, 180),
-            ("Histórico", show_rating_history, 110),
-            ("Exportar", export_ranking, 110),
-            ("Imprimir", print_ranking, 110),
+        # F5.9: os três trabalhos em segundo plano travam o próprio botão.
+        ranking_buttons: dict[str, ctk.CTkButton] = {}
+        for chave, texto, comando, largura in (
+            ("recalc", "Recalcular", load_ranking, 120),
+            ("apply", "Aplicar torneio atual", apply_selected_tournament_rating, 180),
+            ("history", "Histórico", show_rating_history, 110),
+            ("export", "Exportar", export_ranking, 110),
+            ("print", "Imprimir", print_ranking, 110),
         ):
-            actions.add(
+            ranking_buttons[chave] = actions.add(
                 ctk.CTkButton(actions.frame, text=texto, command=comando, width=largura),
                 width=largura,
             )

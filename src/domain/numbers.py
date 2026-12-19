@@ -21,6 +21,10 @@ e ``.get("…points…") or <número ≠ 0>`` em ``src/services``.
 | ``parse_decimal`` (nota, percentual, opacidade) | ``None`` | "8,5" e "8.5" (ponto **é** decimal: não há milhar) | não finito; lixo |
 | ``parse_points`` | ``None`` | o que ``parse_decimal`` aceita | negativo, fora de múltiplo de 0,5, fora da faixa |
 | ``setting_number`` | o padrão | o número gravado, inclusive 0 | valor gravado que não é número |
+
+E a volta: ``format_brl`` escreve dinheiro como a tela brasileira lê
+("R$ 1.500,00") — o ``f"R$ {valor:,.2f}"`` mostrava "R$ 1,500.00", que
+``parse_decimal_br`` leria como 1,5.
 """
 
 from __future__ import annotations
@@ -28,12 +32,13 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Collection
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 __all__ = [
     "BYE_POINTS",
     "NumberError",
+    "format_brl",
     "parse_decimal",
     "parse_decimal_br",
     "parse_points",
@@ -130,6 +135,22 @@ def parse_rating(valor: object) -> int | None:
     if pronto < 0 or not pronto.is_integer():
         raise NumberError(_texto(valor), "o rating é um inteiro não negativo.")
     return int(pronto)
+
+
+def format_brl(valor: object) -> str:
+    """Dinheiro para a tela: "R$ 1.234,56"; negativo "-R$ 1.234,56"; vazio ou inválido "R$ 0,00".
+
+    Arredonda meio-para-cima no centavo (``Decimal``), não no binário do float.
+    """
+    try:
+        numero = parse_decimal_br(valor)
+    except NumberError:
+        numero = None
+    quantia = Decimal(str(numero or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    sinal = "-" if quantia < 0 else ""
+    inteiro, centavos = f"{abs(quantia):.2f}".split(".")
+    milhar = f"{int(inteiro):,}".replace(",", ".")
+    return f"{sinal}R$ {milhar},{centavos}"
 
 
 def _br(numero: float) -> str:

@@ -16,6 +16,7 @@ from src.domain.dates import is_iso_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.permissions import requires
+from src.services.records import save_record
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -40,21 +41,32 @@ class EventService:
     @requires("member_write")
     def save_event(self, data: dict[str, Any], event_id: int | None = None) -> int:
         payload = self._validated_event_payload(data)
-        if event_id:
-            if not self.db.get_club_event(event_id):
-                raise AppError("Evento não encontrado.")
-            self.db.update_club_event(event_id, **payload)
-            logger.info("Evento atualizado: %s", event_id)
-            return event_id
-        saved_id = self.db.create_club_event(**payload)
-        logger.info("Evento criado: %s", saved_id)
-        return saved_id
+        return save_record(
+            payload, event_id,
+            get=self.db.get_club_event, create=self.db.create_club_event, update=self.db.update_club_event,
+            not_found="Evento não encontrado.", label="event",
+        )
 
     def sync_tournament_event(self, tournament_id: int) -> int:
         tournament = self.db.get_tournament(tournament_id)
         if not tournament:
             raise AppError("Torneio não encontrado.")
         existing = self.db.get_club_event_by_tournament(tournament_id)
+        running = tournament.get("status") == "running"
+        if existing:
+            # O evento já é do usuário: horários, notas e situação são dele. O
+            # torneio só traz o nome, e a data e o local quando os tem.
+            planned = existing["status"] == "planned"
+            return self.save_event(
+                {
+                    **existing,
+                    "title": tournament["name"],
+                    "event_date": tournament.get("start_date") or existing["event_date"],
+                    "location": tournament.get("location") or existing["location"],
+                    "status": "confirmed" if running and planned else existing["status"],
+                },
+                int(existing["id"]),
+            )
         data = {
             "club_id": tournament.get("club_id") or 1,
             "tournament_id": tournament_id,
@@ -64,10 +76,10 @@ class EventService:
             "start_time": "",
             "end_time": "",
             "location": tournament.get("location") or "",
-            "status": "confirmed" if tournament.get("status") == "running" else "planned",
+            "status": "confirmed" if running else "planned",
             "notes": f"Torneio com {tournament.get('rounds_count') or ''} rodadas.".strip(),
         }
-        return self.save_event(data, int(existing["id"]) if existing else None)
+        return self.save_event(data)
 
     def events_report(
         self,
@@ -149,6 +161,7 @@ class CalendarService:
     def __init__(self, db: Database) -> None:
         self.db = db
 
+    @requires("member_write")
     def save_event(self, data: dict[str, Any], event_id: int | None = None) -> int:
         payload = self._validated_event_payload(data)
         if event_id:
@@ -158,11 +171,9 @@ class CalendarService:
             "calendar_events", {**payload, "created_at": self.db.now(), "updated_at": self.db.now()}
         )
 
+    @requires("member_write")
     def delete_event(self, event_id: int) -> None:
         self.db._delete("calendar_events", event_id)
-
-    def list_events(self) -> list[dict[str, Any]]:
-        return self.db._fetch_all("SELECT * FROM calendar_events ORDER BY date_start ASC")
 
     def _validated_event_payload(self, data: dict[str, Any]) -> dict[str, Any]:
         title = str(data.get("title", "")).strip()
@@ -182,6 +193,7 @@ class CalendarService:
             "description": str(data.get("description", "")).strip(),
         }
 
+    @requires("member_write")
     def save_rsvp(self, data: dict[str, Any]) -> int:
         event_id = int(data.get("event_id", 0))
         member_id = int(data.get("member_id", 0))
@@ -210,15 +222,3 @@ class CalendarService:
                     "updated_at": self.db.now()
                 }
             )
-
-    def list_rsvps_for_event(self, event_id: int) -> list[dict[str, Any]]:
-        return self.db._fetch_all(
-            """
-            SELECT r.*, m.name as member_name 
-            FROM event_rsvps r
-            JOIN members m ON r.member_id = m.id
-            WHERE r.event_id = ?
-            ORDER BY m.name ASC
-            """,
-            (event_id,)
-        )

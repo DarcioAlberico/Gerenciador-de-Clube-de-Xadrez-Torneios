@@ -452,8 +452,8 @@ class MemberMixin(_DatabaseInfra):
         games: int,
         reason: str = "tournament_performance",
     ) -> bool:
-        now = self.now()
-        with self.connect() as connection:
+        # Histórico e membro entram juntos; ``update_member`` recalcula a categoria.
+        with self.transaction(), self.connect() as connection:
             cursor = connection.execute(
                 """
                 INSERT OR IGNORE INTO internal_rating_history (
@@ -471,19 +471,12 @@ class MemberMixin(_DatabaseInfra):
                     float(points or 0.0),
                     int(games or 0),
                     reason.strip() or "tournament_performance",
-                    now,
+                    self.now(),
                 ),
             )
             if cursor.rowcount == 0:
                 return False
-            connection.execute(
-                """
-                UPDATE members
-                SET rating = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (int(new_rating or 0), now, member_id),
-            )
+            self.update_member(member_id, rating=new_rating)
             return True
 
     def set_member_status(self, member_id: int, status: str) -> None:

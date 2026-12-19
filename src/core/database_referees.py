@@ -21,9 +21,7 @@ class RefereesMixin(_DatabaseInfra):
             return [dict(row) for row in connection.execute(query).fetchall()]
 
     def get_referee(self, referee_id: int) -> dict[str, Any] | None:
-        with self.connect() as connection:
-            row = connection.execute("SELECT * FROM referees WHERE id = ?", (referee_id,)).fetchone()
-            return dict(row) if row else None
+        return self._get_by_id("referees", referee_id)
 
     def insert_referee(self, data: dict[str, Any]) -> int:
         with self.connect() as connection:

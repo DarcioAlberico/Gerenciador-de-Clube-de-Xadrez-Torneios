@@ -14,6 +14,7 @@ import re
 
 from src.domain.fide_player import fide_ascii
 from src.services.time_control import trf25_descriptor
+from src.services.trf_layout import TEAM_310_RANKS_START, TEAM_RANK_STEP
 
 
 def _place(parts: list[tuple[int, str]]) -> str:
@@ -130,10 +131,10 @@ def record_310(
         (62, _points(game_points)),
         (69, f"{int(team_rank):>3d}"),
     ]
-    column = 74
+    column = TEAM_310_RANKS_START + 1
     for start_rank in player_start_ranks:
         parts.append((column, f"{int(start_rank):>4d}"))
-        column += 5
+        column += TEAM_RANK_STEP
     return _place(parts).rstrip() + "\r\n"
 
 

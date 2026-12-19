@@ -6,9 +6,13 @@ Logado como ``viewer``, a sonda da R4 lançou 1-0, adiou mesa e criou ajuste de
 +1 ponto.
 
 A varredura descobre por AST os métodos públicos de ``src/services`` que
-gravam (chamam ``self.db.(create|update|delete|replace|save|add|close|set)_*``,
-abrem ``self.db.transaction()`` ou são ``@atomic``) e reprova o que não tem
-``@requires(...)``, não chama ``require_permission`` nem está isento com motivo.
+gravam (chamam ou passam adiante ``self.db.(create|update|delete|replace|save|add|close|set)_*``
+ou os genéricos ``self.db._insert/_update/_delete/_set_active``, abrem ``self.db.transaction()``, são ``@atomic`` ou trazem SQL de escrita —
+``INSERT``/``UPDATE``/``DELETE``/``REPLACE`` — num literal) e reprova o que não
+tem ``@requires(...)``, não chama ``require_permission`` nem está isento com
+motivo. O SQL entrou depois: a biblioteca da apostila gravava pela conexão
+(``conn.execute``) e passava pela varredura sem ser vista. Os genéricos também:
+um ``viewer`` publicava aviso e agendava e-mail em massa.
 """
 from __future__ import annotations
 
@@ -22,25 +26,43 @@ from src.services.constants import AppError
 from tests.support.core_service_base import CoreServiceTestCase
 
 SERVICOS = Path(__file__).resolve().parents[1] / "src" / "services"
-VERBO = re.compile(r"^(create|update|delete|replace|save|add|close|set)_")
+VERBO = re.compile(r"^((create|update|delete|replace|save|add|close|set)_|_(insert|update|delete|set_active)$)")
+SQL_QUE_GRAVA = re.compile(r"^\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 ISENTOS = {
+    "dashboard_service.py::CommunicationService.dispatch_due_scheduled_messages": "fila do relógio do app: quem autorizou foi quem agendou",
     "column_layout_service.py::ColumnLayoutService.remember": "largura de coluna: preferência de tela do próprio usuário",
     "security_service.py::SecurityService.audit": "é a própria trilha de auditoria (inclusive da recusa)",
+    "security_service.py::SecurityService.login": "vem antes do operador: é o login que o define",
+    "security_service.py::SecurityService.set_first_password": "primeiro acesso, antes do login; só aceita usuário ainda sem senha",
+    "security_service.py::SecurityService.change_password": "troca da própria senha na tela de login, conferindo a atual",
     "qr_result_service.py::QRResultService.submit_result": "entrada pública do QR, autorizada pelo token da mesa",
     "pairing_service.py::PairingService.tiebreak_report": "relatório: grava só o cache dos componentes de desempate",
 }
 
 
+def _sql_que_grava(no: ast.AST) -> bool:
+    if isinstance(no, ast.Constant) and isinstance(no.value, str):
+        return bool(SQL_QUE_GRAVA.match(no.value))
+    if isinstance(no, ast.JoinedStr):  # f-string: vale o começo literal
+        inicio = "".join(v.value for v in no.values if isinstance(v, ast.Constant) and isinstance(v.value, str))
+        return bool(SQL_QUE_GRAVA.match(inicio))
+    return False
+
+
 def _grava(metodo: ast.FunctionDef) -> bool:
     if any(isinstance(d, ast.Name) and d.id == "atomic" for d in metodo.decorator_list):
         return True
+    # Conta o ``self.db.<verbo>_*`` chamado ou só referenciado (passado a um
+    # ajudante comum, como ``save_record``): nos dois casos o método grava.
     for no in ast.walk(metodo):
-        if isinstance(no, ast.Call) and isinstance(no.func, ast.Attribute):
-            alvo = no.func.value
+        if _sql_que_grava(no):
+            return True
+        if isinstance(no, ast.Attribute):
+            alvo = no.value
             if (
                 isinstance(alvo, ast.Attribute) and alvo.attr == "db"
                 and isinstance(alvo.value, ast.Name) and alvo.value.id == "self"
-                and (VERBO.match(no.func.attr) or no.func.attr == "transaction")
+                and (VERBO.match(no.attr) or no.attr == "transaction")
             ):
                 return True
     return False
@@ -75,6 +97,23 @@ def gravam_sem_checar() -> list[str]:
 class VarreduraTest(unittest.TestCase):
     def test_todo_metodo_que_grava_checa_permissao(self) -> None:
         self.assertEqual([], [m for m in gravam_sem_checar() if m not in ISENTOS])
+
+    def test_gravar_por_referencia_tambem_conta(self) -> None:
+        """Passar ``self.db.update_x`` a um ajudante é gravar, como chamá-lo direto.
+
+        Sem isso, juntar cópias num ajudante comum tiraria o método da varredura
+        — e o ``@requires`` dele poderia sumir sem nenhum teste reclamar.
+        """
+        fonte = (
+            "def save_plan(self, data, plan_id=None):\n"
+            "    return save_record(data, plan_id, get=self.db.get_plan,\n"
+            "                       create=self.db.create_plan, update=self.db.update_plan)\n"
+        )
+        generico = "def save_aviso(self, data):\n    return self.db._insert('announcements', data)\n"
+        self.assertTrue(_grava(ast.parse(generico).body[0]))
+        so_leitura = "def ver(self, plan_id):\n    return mostrar(self.db.get_plan, plan_id)\n"
+        self.assertTrue(_grava(ast.parse(fonte).body[0]))
+        self.assertFalse(_grava(ast.parse(so_leitura).body[0]))
 
     def test_isencao_que_nao_precisa_mais_sai_da_lista(self) -> None:
         self.assertEqual(set(), set(ISENTOS) - set(gravam_sem_checar()), "a isenção só encolhe")

@@ -66,9 +66,6 @@ class PrizeService:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def list_prizes(self, tournament_id: int) -> list[dict[str, Any]]:
-        return self.db.list_tournament_prizes(tournament_id)
-
     @requires("tournament_write")
     def replace_prizes(
         self,

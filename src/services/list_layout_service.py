@@ -32,12 +32,6 @@ class ListLayoutService:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def available_columns(self, report_key: str = "standings") -> list[tuple[str, str]]:
-        registry = LAYOUT_REGISTRIES.get(report_key)
-        if registry is None:
-            raise AppError("Lista sem layout configurável.")
-        return list(registry.items())
-
     def get_columns(self, tournament_id: int, report_key: str = "standings") -> dict[str, Any]:
         registry = LAYOUT_REGISTRIES.get(report_key)
         if registry is None:

@@ -5,7 +5,7 @@ from datetime import datetime
 
 from src.core.database import DEFAULT_LEARNING_LEVELS, DEFAULT_CERTIFICATE_TEMPLATES
 from src.core.categories import competition_category_payload
-from src.core.database_tournament_core import draw_initial_color
+from src.core.tournament_defaults import draw_initial_color
 
 
 def _executar_script(connection: sqlite3.Connection, script: str) -> None:

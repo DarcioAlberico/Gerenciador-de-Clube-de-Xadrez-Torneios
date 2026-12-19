@@ -213,6 +213,9 @@ class ArbitrationPanelView:
         )
 
         linha = 1
+        # F5.9: os botões ficam indexados pelo nome do comando, para as
+        # exportações travarem o próprio botão enquanto geram o documento.
+        host._arbitration_action_buttons = {}
         for rotulo_grupo, acoes in self._action_groups():
             host._section_title(painel, rotulo_grupo, subsection=True).grid(
                 row=linha, column=0, columnspan=colunas, padx=14, pady=(4, 4), sticky="w"
@@ -221,6 +224,7 @@ class ArbitrationPanelView:
             for indice, (rotulo, completo, comando) in enumerate(acoes):
                 coluna = indice % colunas
                 botao = ctk.CTkButton(painel, text=rotulo, command=comando)
+                host._arbitration_action_buttons[getattr(comando, "__name__", rotulo)] = botao
                 if completo != rotulo:
                     Tooltip(botao, completo)
                 botao.grid(

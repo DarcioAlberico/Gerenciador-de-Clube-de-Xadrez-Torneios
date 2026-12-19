@@ -88,7 +88,8 @@ class HistoricoDeRatingTest(unittest.TestCase):
 
     def test_as_duas_telas_usam_o_mesmo_formato(self) -> None:
         raiz = Path(__file__).resolve().parents[1] / "src" / "ui" / "screens"
-        for tela in ("club_members_ui.py", "admin_calendar_ranking.py"):
+        # Membros migrou para members/ (B-6); o formato segue o mesmo.
+        for tela in ("members/view.py", "admin_calendar_ranking.py"):
             with self.subTest(tela=tela):
                 fonte = (raiz / tela).read_text(encoding="utf-8")
                 self.assertIn("rating_history_lines(", fonte)

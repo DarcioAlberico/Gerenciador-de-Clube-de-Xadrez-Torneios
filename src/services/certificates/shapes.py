@@ -63,13 +63,6 @@ def chess_corners(surface: DrawingSurface, x: float, y: float, w: float, h: floa
         surface.rect(cx, cy - square, square, square, fill=color_a)
 
 
-def board_strip(surface: DrawingSurface, cx: float, y: float, cells: int, square: float,
-                color_a: str, color_b: str) -> None:
-    start = cx - (cells * square) / 2.0
-    for i in range(cells):
-        surface.rect(start + i * square, y, square, square, fill=color_a if i % 2 == 0 else color_b)
-
-
 def board_watermark(surface: DrawingSurface, cx: float, cy: float, size: float,
                     color: str, alpha: float = 0.06, square: float | None = None) -> None:
     sq = square or size / 8.0
@@ -217,17 +210,17 @@ def ring_seal(surface: DrawingSurface, cx: float, cy: float, r: float, accent: s
 
 def chess_strip_border(surface: DrawingSurface, x: float, y: float, w: float, h: float,
                        square: float, color_a: str, color_b: str) -> None:
-    """Moldura formada por faixas de casas de tabuleiro nas quatro bordas."""
-    cols = max(2, int(w / square))
-    rows = max(2, int(h / square))
-    for i in range(cols):
-        ca = color_a if i % 2 == 0 else color_b
-        surface.rect(x + i * square, y + h - square, square, square, fill=ca)
-        surface.rect(x + i * square, y, square, square, fill=color_b if i % 2 == 0 else color_a)
-    for j in range(rows):
-        ca = color_a if j % 2 == 0 else color_b
-        surface.rect(x, y + j * square, square, square, fill=ca)
-        surface.rect(x + w - square, y + j * square, square, square, fill=color_b if j % 2 == 0 else color_a)
+    """Moldura de casas de tabuleiro nas quatro bordas, sem fresta nem cor repetida nos cantos.
+
+    ``square`` é o tamanho desejado: a casa estica um pouco para caber um número inteiro delas.
+    """
+    cols, rows = max(2, round(w / square)), max(2, round(h / square))
+    width, height = w / cols, h / rows
+    for col in range(cols):
+        for row in range(rows):
+            if col in (0, cols - 1) or row in (0, rows - 1):
+                surface.rect(x + col * width, y + row * height, width, height,
+                             fill=color_a if (col + row) % 2 == 0 else color_b)
 
 
 def sparkle(surface: DrawingSurface, cx: float, cy: float, r: float, color: str) -> None:

@@ -3,8 +3,9 @@ from __future__ import annotations
 import unittest
 from collections import Counter
 
-from src.services.certificates import gallery, layout, palettes, styles, text
+from src.services.certificates import gallery, layout, palettes, styles
 from src.services.certificates.adapter import build_inputs
+from src.services.certificates.variables import fill_plain
 
 
 class CertificatesPackageTest(unittest.TestCase):
@@ -44,8 +45,8 @@ class CertificatesPackageTest(unittest.TestCase):
         self.assertIn("{", payload["body_template"])
 
     def test_text_variables(self) -> None:
-        variables = text.build_variables({"name": "Ana", "position_label": "1o", "points": "6"})
-        self.assertEqual(text.render_plain("{nome} - {posicao} ({pontos})", variables), "Ana - 1o (6)")
+        ana = {"name": "Ana", "position_label": "1o", "points": "6"}
+        self.assertEqual(fill_plain("{nome} - {posicao} ({pontos})", ana), "Ana - 1o (6)")
 
     def test_adapter_build_inputs(self) -> None:
         template = {

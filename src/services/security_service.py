@@ -16,6 +16,7 @@ from time import monotonic
 from typing import Any, Mapping, TYPE_CHECKING
 
 from src.domain.dates import is_iso_date
+from src.core.backup_files import InvalidBackupError
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.core.operator import SYSTEM_ACTOR, Operator
 from src.config.permissions import ROLE_PERMISSIONS
@@ -381,7 +382,10 @@ class SecurityService:
     def restore_backup(self, backup_path: Path | str) -> Path:
         self.require_permission("settings_write")
         source = Path(backup_path)
-        safety_backup = self.db.restore_backup(source)
+        try:
+            safety_backup = self.db.restore_backup(source)
+        except InvalidBackupError as exc:
+            raise AppError(str(exc)) from exc
         self.audit(
             "backup_restored",
             entity_type="backup",
@@ -398,7 +402,20 @@ class SecurityService:
                 keep_count = int(settings.get("backup_retention_count") or 10)
             except ValueError:
                 keep_count = 10
-        deleted = self.db.prune_backups(keep_count)
+        pruned = self.db.prune_backups(keep_count)
+        deleted = pruned.deleted
+        if pruned.failed:
+            nomes = ", ".join(item.name for item in pruned.failed)
+            self.audit(
+                "backup_retention_failed",
+                entity_type="backup",
+                description=f"Retenção não apagou {len(pruned.failed)} backup(s) antigo(s).",
+                metadata={"keep_count": keep_count, "failed": [str(item) for item in pruned.failed]},
+            )
+            self.db.notices.add(
+                f"A retenção não conseguiu apagar backup antigo: {nomes}. "
+                "Feche o programa que está usando o arquivo. Os backups novos não foram afetados."
+            )
         if deleted:
             self.audit(
                 "backup_retention_applied",

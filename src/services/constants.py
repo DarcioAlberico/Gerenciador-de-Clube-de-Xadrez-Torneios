@@ -40,13 +40,6 @@ logger = logging.getLogger(__name__)
 #   locked    -> rodada fechada; alterações exigem reabertura
 # (approved/rejected ficam no submission-level, em result_submissions.status)
 RESULT_STATES = ("empty", "submitted", "published", "corrected", "locked")
-RESULT_STATE_LABELS = {
-    "empty": "Sem resultado",
-    "submitted": "Aguardando aprovação",
-    "published": "Publicado",
-    "corrected": "Corrigido",
-    "locked": "Bloqueado (rodada fechada)",
-}
 # Resultado final = qualquer código de mesa do registro (ver
 # `results_registry.py`) mais os de bye. Derivado, e não repetido: um código novo
 # entra no registro e chega aqui sozinho.

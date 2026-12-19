@@ -7,7 +7,6 @@ import re
 import secrets
 import shutil
 import sqlite3
-import unicodedata
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
@@ -18,6 +17,7 @@ from src.services.access_export import access_driver_available, write_accdb, wri
 from src.services.constants import *
 from src.services.spreadsheet_safety import unguard_csv_cell
 from src.services.text_files import csv_records, download_text, read_text_file
+from src.services.import_headers import normalize_key, normalize_text, suggest_mapping
 from src.services.numeric_fields import rating_cell
 from src.services.fide_norms import build_norm_report
 from src.services.fide_rating import build_fide_report_rows
@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 
 # Campos canônicos de inscrição usados pelo assistente de importação com
 # mapeamento de colunas (REG-02) e pelo gerador de formulário padronizado
-# (REG-01). Os sinônimos espelham os aceitos por ``_online_registration_payload``;
+# (REG-01). Os sinônimos são os que ``_online_registration_payload`` aceita;
 # a primeira chave de cada campo coincide com a chave canônica usada no payload,
 # de modo que mapear uma coluna para ``key`` a torna reconhecível por ``_pick``.
 REGISTRATION_IMPORT_FIELDS: list[dict[str, Any]] = [
@@ -89,6 +89,12 @@ REGISTRATION_IMPORT_FIELDS: list[dict[str, Any]] = [
      "synonyms": ["title", "titulo", "titulo fide"]},
 ]
 
+# Cabeçalhos aceitos por campo, e os campos copiados como texto.
+FIELD_SYNONYMS: dict[str, list[str]] = {field["key"]: field["synonyms"] for field in REGISTRATION_IMPORT_FIELDS}
+TEXT_FIELDS = (
+    "club", "category", "federation_id", "fide_id", "cbx_id", "lbx_id", "surname", "given_name", "title", "sex",
+)
+
 # Perguntas do formulário de inscrição padronizado (REG-01). Os títulos são
 # escolhidos para que o CSV de respostas seja reconhecido por
 # ``_online_registration_payload`` sem mapeamento manual.
@@ -105,6 +111,10 @@ REGISTRATION_FORM_QUESTIONS: list[dict[str, Any]] = [
     {"title": "E-mail", "type": "text", "required": False},
     {"title": "Telefone/WhatsApp", "type": "text", "required": False},
 ]
+
+
+class _RowRefused(Exception):
+    """A linha não entra; cada argumento é um motivo."""
 
 
 class ImportService:
@@ -192,29 +202,7 @@ class ImportService:
         }
 
     def _suggest_mapping(self, headers: list[str]) -> dict[str, str]:
-        normalized_headers = [(header, self._normalize_key(header)) for header in headers]
-        used: set[str] = set()
-        mapping: dict[str, str] = {}
-        for field in REGISTRATION_IMPORT_FIELDS:
-            synonyms = [self._normalize_key(value) for value in field["synonyms"] if value]
-            chosen = ""
-            for header, normalized in normalized_headers:
-                if header in used:
-                    continue
-                if normalized in synonyms:
-                    chosen = header
-                    break
-            if not chosen:
-                for header, normalized in normalized_headers:
-                    if header in used or not normalized:
-                        continue
-                    if any(len(synonym) >= 3 and synonym in normalized for synonym in synonyms):
-                        chosen = header
-                        break
-            mapping[field["key"]] = chosen
-            if chosen:
-                used.add(chosen)
-        return mapping
+        return suggest_mapping(headers, REGISTRATION_IMPORT_FIELDS)
 
     def _apply_mapping(self, row: dict[str, Any], mapping: Mapping[str, str]) -> dict[str, Any]:
         mapped: dict[str, Any] = {}
@@ -540,23 +528,20 @@ class ImportService:
         seen_keys: set[tuple[str, str]] = set()
 
         for line_number, row in rows:
-            payload, row_errors, row_warnings = self._member_payload_from_row(row)
-            if row_errors:
-                skipped += 1
-                errors.extend(f"Linha {line_number}: {error}" for error in row_errors)
-                continue
-
-            duplicate_key = self._member_duplicate_key(payload)
-            if duplicate_key in seen_keys or self._matches_existing_member(payload, existing_members):
-                skipped += 1
-                errors.append(f"Linha {line_number}: membro duplicado ignorado.")
-                continue
-
             try:
-                member_id = member_service.create_member(payload)
+                # A escola e a turma que a linha cria só ficam se o membro entrar.
+                with self.db.transaction():
+                    payload, row_errors, row_warnings = self._member_payload_from_row(row)
+                    if row_errors:
+                        raise _RowRefused(*row_errors)
+                    duplicate_key = self._member_duplicate_key(payload)
+                    if duplicate_key in seen_keys or self._matches_existing_member(payload, existing_members):
+                        raise _RowRefused("membro duplicado ignorado.")
+                    member_id = member_service.create_member(payload)
             except Exception as exc:
                 skipped += 1
-                errors.append(f"Linha {line_number}: {exc}")
+                reasons = exc.args if isinstance(exc, _RowRefused) else (exc,)
+                errors.extend(f"Linha {line_number}: {reason}" for reason in reasons)
                 continue
             errors.extend(f"Linha {line_number}: {aviso}" for aviso in row_warnings)
 
@@ -582,6 +567,7 @@ class ImportService:
 
         rating = self._rating(row, errors, "rating", "rating", "elo", "rtg")
 
+        # Clube recusado é ``None``: a turma não é procurada nem criada (a linha já não entra).
         club_id, club_error = self._resolve_club_id(
             self._pick(row, "club_id", "id_clube", "id escola", "id_escola"),
             self._pick(row, "club", "clube", "escola", "unidade"),
@@ -641,69 +627,82 @@ class ImportService:
         }
         return payload, errors, warnings
 
-    def _resolve_club_id(self, raw_id: str, raw_name: str) -> tuple[int, str]:
-        if raw_id:
-            try:
-                club_id = int(raw_id)
-            except ValueError:
-                return 1, "id do clube/escola inválido"
-            if self.db.get_club(club_id):
-                return club_id, ""
-            return 1, "clube/escola não encontrado"
+    def _resolve_club_id(self, raw_id: str, raw_name: str) -> tuple[int | None, str]:
+        """``(clube, erro)`` da linha: pelo ID, pelo nome (criando a escola que falta) ou o clube principal.
 
+        ID ilegível ou de clube que não existe recusa a linha, e o clube sai ``None``.
+        """
+        if raw_id:
+            club_id = self._reference_id(raw_id)
+            if club_id is None:
+                return None, "id do clube/escola inválido"
+            if not self.db.get_club(club_id):
+                return None, "clube/escola não encontrado"
+            return club_id, ""
         if raw_name:
-            normalized = self._normalize_text(raw_name)
-            for club in self.db.list_clubs(active_only=False):
-                if self._normalize_text(str(club.get("name") or "")) == normalized:
-                    return int(club["id"]), ""
-            club_id = self.db.save_club(
-                name=raw_name,
-                kind="school",
-                active=1,
-                club_id=None,
-            )
+            club_id = self._id_by_name(self.db.list_clubs(active_only=False), raw_name)
+            if club_id is None:
+                club_id = self.db.save_club(name=raw_name, kind="school", active=1, club_id=None)
             return club_id, ""
         return 1, ""
 
-    def _resolve_class_id(self, club_id: int, raw_id: str, raw_name: str) -> tuple[int | None, str]:
+    def _resolve_class_id(self, club_id: int | None, raw_id: str, raw_name: str) -> tuple[int | None, str]:
+        """``(turma, erro)`` da linha, dentro do clube já resolvido; sem clube não há turma.
+
+        Pelo ID, a turma tem de existir e ser do clube; pelo nome, a turma do
+        clube que casa sem caixa nem acento, ou uma nova nesse clube.
+        """
+        if club_id is None:
+            return None, ""
         if raw_id:
-            try:
-                class_id = int(raw_id)
-            except ValueError:
+            class_id = self._reference_id(raw_id)
+            if class_id is None:
                 return None, "id da turma inválido"
             class_data = self.db.get_class(class_id)
             if not class_data:
                 return None, "turma não encontrada"
-            if int(class_data["club_id"]) != int(club_id):
+            if int(class_data["club_id"]) != club_id:
                 return None, "turma não pertence ao clube/escola informado"
             return class_id, ""
-
         if raw_name:
-            normalized = self._normalize_text(raw_name)
-            for class_data in self.db.list_classes(club_id=club_id, active_only=False):
-                if self._normalize_text(str(class_data.get("name") or "")) == normalized:
-                    return int(class_data["id"]), ""
-            class_id = self.db.create_class(club_id=club_id, name=raw_name, active=1)
+            class_id = self._id_by_name(self.db.list_classes(club_id=club_id, active_only=False), raw_name)
+            if class_id is None:
+                class_id = self.db.create_class(club_id=club_id, name=raw_name, active=1)
             return class_id, ""
         return None, ""
 
     def _resolve_learning_level_id(self, raw_id: str, raw_name: str) -> tuple[int | None, str]:
         """``(id, aviso)``: nível que não existe importa o membro sem nível e diz qual (RG2-32)."""
         if raw_id:
-            try:
-                level_id = int(raw_id)
-            except ValueError:
+            level_id = self._reference_id(raw_id)
+            if level_id is None:
                 return None, f"nível de aprendizagem “{raw_id}” ilegível; membro importado sem nível."
             if self.db.get_learning_level(level_id):
                 return level_id, ""
             return None, f"nível de aprendizagem {level_id} não existe; membro importado sem nível."
         if raw_name:
-            normalized = self._normalize_text(raw_name)
-            for level in self.db.list_learning_levels(active_only=False):
-                if self._normalize_text(str(level.get("name") or "")) == normalized:
-                    return int(level["id"]), ""
-            return None, f"nível de aprendizagem “{raw_name}” não existe; membro importado sem nível."
+            level_id = self._id_by_name(self.db.list_learning_levels(active_only=False), raw_name)
+            if level_id is None:
+                return None, f"nível de aprendizagem “{raw_name}” não existe; membro importado sem nível."
+            return level_id, ""
         return None, ""
+
+    @staticmethod
+    def _reference_id(raw_id: str) -> int | None:
+        """O ID que a planilha traz para clube, turma ou nível; ``None`` se não for um número inteiro."""
+        try:
+            return int(raw_id)
+        except ValueError:  # silencioso: ID ilegível vira None (quem chama recusa a linha ou avisa "ilegível")
+            return None
+
+    @classmethod
+    def _id_by_name(cls, records: list[dict[str, Any]], raw_name: str) -> int | None:
+        """O ID do primeiro registro cujo nome casa com ``raw_name`` sem caixa nem acento."""
+        wanted = cls._normalize_text(raw_name)
+        for record in records:
+            if cls._normalize_text(str(record.get("name") or "")) == wanted:
+                return int(record["id"])
+        return None
 
     @classmethod
     def _matches_existing_member(cls, payload: dict[str, Any], existing_members: list[dict[str, Any]]) -> bool:
@@ -767,54 +766,11 @@ class ImportService:
         errors: list[str] = []
 
         for line_number, row in rows:
-            name = self._pick(
-                row, "name", "nome", "jogador", "nome completo", "nome do jogador",
-                "nome do atleta", "atleta", "participante", "full name",
-            )
-            if not name:
-                errors.append(f"Linha {line_number}: nome vazio.")
+            parsed = self._online_registration_payload(row)
+            if parsed["errors"]:
+                errors.extend(f"Linha {line_number}: {error}." for error in parsed["errors"])
                 continue
-            birth_date, birth_error = self._pick_date(
-                row, "birth_date", "nascimento", "data_nascimento", label="data de nascimento"
-            )
-            if birth_error:
-                errors.append(f"Linha {line_number}: {birth_error}.")
-                continue
-
-            erros_da_linha: list[str] = []
-            national_rating = self._rating(
-                row, erros_da_linha, "rating nacional",
-                "national_rating", "rating_nacional", "elo_nacional", "cbx_rating",
-            )
-            international_rating = self._rating(
-                row, erros_da_linha, "rating internacional",
-                "international_rating", "rating_internacional", "elo_fide", "fide_rating",
-            )
-            rating = self._rating(row, erros_da_linha, "rating", "rating", "elo", "rtg")
-            if erros_da_linha:
-                errors.extend(f"Linha {line_number}: {erro}." for erro in erros_da_linha)
-                continue
-            if not self._pick(row, "rating", "elo", "rtg"):
-                rating = max(national_rating, international_rating)
-
-            self.db.create_player(
-                tournament_id=tournament_id,
-                name=name,
-                club=self._pick(row, "club", "clube", "cidade"),
-                rating=rating,
-                category=self._pick(row, "category", "categoria"),
-                federation_id=self._pick(row, "federation_id", "id_federacao"),
-                fide_id=self._pick(row, "fide_id", "fide", "id_fide"),
-                cbx_id=self._pick(row, "cbx_id", "cbx", "id_cbx"),
-                lbx_id=self._pick(row, "lbx_id", "lbx", "id_lbx"),
-                birth_date=birth_date,
-                surname=self._pick(row, "surname", "sobrenome"),
-                given_name=self._pick(row, "given_name", "nome_proprio"),
-                title=self._pick(row, "title", "titulo"),
-                sex=self._pick(row, "sex", "sexo"),
-                national_rating=national_rating,
-                international_rating=international_rating,
-            )
+            self.db.create_player(tournament_id=tournament_id, **parsed["payload"])
             imported += 1
 
         return {"imported": imported, "errors": errors}
@@ -886,7 +842,7 @@ class ImportService:
         return value
 
     def _online_registration_rows(self, tournament_id: int, file_path: str | Path) -> list[dict[str, Any]]:
-        source_rows = self._online_registration_source_rows(file_path)
+        source_rows = self._read_tabular(file_path)["rows"]
         return self._build_registration_rows(tournament_id, source_rows)
 
     def _build_registration_rows(
@@ -938,26 +894,10 @@ class ImportService:
             )
         return rows
 
-    def _online_registration_source_rows(self, source: str | Path) -> list[tuple[int, dict[str, Any]]]:
-        source_text = str(source).strip()
-        if self._is_url(source_text):
-            return self._player_rows_from_csv_url(source_text)
-
-        path = Path(source)
-        extension = path.suffix.lower()
-        if extension == ".csv":
-            return self._player_rows_from_csv(path)
-        if extension in {".xls", ".xlsx"}:
-            return self._player_rows_from_spreadsheet(path)
-        raise AppError("Formato não suportado. Use .csv, .xls, .xlsx ou link CSV do Google Sheets.")
-
     @staticmethod
     def _is_url(value: str) -> bool:
         parsed = urlparse(value)
         return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
-
-    def _player_rows_from_csv_url(self, url: str) -> list[tuple[int, dict[str, Any]]]:
-        return self._tabular_from_url(url)["rows"]
 
     @staticmethod
     def _google_sheets_csv_url(url: str) -> str:
@@ -980,55 +920,34 @@ class ImportService:
         return urlunparse((parsed.scheme, parsed.netloc, f"/spreadsheets/d/{sheet_id}/export", "", export_query, ""))
 
     def _online_registration_payload(self, row: dict[str, Any]) -> dict[str, Any]:
-        errors = []
-        name = self._pick(
-            row,
-            "name",
-            "nome",
-            "jogador",
-            "nome completo",
-            "nome completo do jogador",
-            "nome do jogador",
-        )
+        """Jogador de uma linha, com os cabeçalhos de ``REGISTRATION_IMPORT_FIELDS``.
+
+        Um leitor para as três importações (simples, online e mapeada): a simples
+        conhecia menos cabeçalhos e descartava a coluna sem avisar.
+        """
+        errors: list[str] = []
+        name = self._pick(row, *FIELD_SYNONYMS["name"])
         if not name:
             return {"name": "", "payload": {}, "errors": ["nome vazio"]}
 
-        national_rating = self._rating(
-            row, errors, "rating nacional",
-            "national_rating", "rating nacional", "rating_nacional", "elo nacional", "elo_nacional", "cbx_rating",
-        )
+        national_rating = self._rating(row, errors, "rating nacional", *FIELD_SYNONYMS["national_rating"])
         international_rating = self._rating(
-            row, errors, "rating internacional",
-            "international_rating", "rating internacional", "rating_internacional", "elo fide", "elo_fide",
-            "fide_rating",
+            row, errors, "rating internacional", *FIELD_SYNONYMS["international_rating"]
         )
-        rating_keys = ("rating", "rating principal", "elo", "rtg")
-        rating = self._rating(row, errors, "rating", *rating_keys)
-        if not self._pick(row, *rating_keys):
+        rating = self._rating(row, errors, "rating", *FIELD_SYNONYMS["rating"])
+        if not self._pick(row, *FIELD_SYNONYMS["rating"]):
             rating = max(national_rating, international_rating)
 
-        birth_date, birth_error = self._pick_date(
-            row, "birth_date", "nascimento", "data nascimento", "data de nascimento", label="data de nascimento"
-        )
+        birth_date, birth_error = self._pick_date(row, *FIELD_SYNONYMS["birth_date"], label="data de nascimento")
         if birth_error:
             errors.append(birth_error)
-        sex = self._pick(row, "sex", "sexo", "genero", "genero do jogador", "gênero")
         payload = {
             "name": name,
-            "club": self._pick(row, "club", "clube", "cidade", "clube cidade", "clube / cidade"),
             "rating": rating,
-            "category": self._pick(row, "category", "categoria", "categoria pretendida"),
-            "federation_id": self._pick(row, "federation_id", "id federacao", "id_federacao"),
-            "fide_id": self._pick(row, "fide_id", "fide", "id fide", "id_fide", "fide id"),
-            "cbx_id": self._pick(row, "cbx_id", "cbx", "id cbx", "id_cbx", "cbx id"),
-            "lbx_id": self._pick(row, "lbx_id", "lbx", "id lbx", "id_lbx", "lbx id"),
             "birth_date": birth_date,
-            "surname": self._pick(row, "surname", "sobrenome"),
-            "given_name": self._pick(row, "given_name", "nome proprio", "nome_proprio"),
-            "title": self._pick(row, "title", "titulo", "titulo fide"),
-            "sex": sex,
             "national_rating": national_rating,
             "international_rating": international_rating,
+            **{field: self._pick(row, *FIELD_SYNONYMS[field]) for field in TEXT_FIELDS},
         }
         return {"name": name, "payload": payload, "errors": errors}
 
@@ -1093,15 +1012,8 @@ class ImportService:
             return storage_text(resultado), ""
         return "", ""
 
-    @staticmethod
-    def _normalize_key(value: str) -> str:
-        text = ImportService._normalize_text(value)
-        return "".join(character for character in text if character.isalnum())
-
-    @staticmethod
-    def _normalize_text(value: str) -> str:
-        decomposed = unicodedata.normalize("NFKD", value.strip().casefold())
-        return "".join(character for character in decomposed if not unicodedata.combining(character))
+    _normalize_key = staticmethod(normalize_key)
+    _normalize_text = staticmethod(normalize_text)
 
     def _rating(self, row: dict[str, Any], errors: list[str], rotulo: str, *keys: str) -> int:
         """Rating da célula (RG2-14): vazio é 0; inválido vai para ``errors``, nunca vira 0 calado."""

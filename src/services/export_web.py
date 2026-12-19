@@ -1,4 +1,5 @@
 from __future__ import annotations
+import base64
 import csv
 import html
 import io
@@ -663,9 +664,10 @@ footer {
         for pairing in pairings:
             black_name = "BYE" if pairing["is_bye"] else pairing_player_name(pairing, "black")
             black_rating = "" if pairing["is_bye"] else pairing["black_rating"]
-            qr_cell = ""
+            qr_cell = url = ""
             if not pairing["is_bye"] and round_data.get("status") != "closed":
                 url = self._qr_result_url(int(round_data["tournament_id"]), int(pairing["id"]))
+            if url:
                 imagem = self._qr_image_data_uri(url)
                 qr_cell = f"<a href='{self._escape(url)}'>Enviar</a><br>" + (
                     f"<img alt='QR mesa {pairing['board_number']}' width='84' height='84' "

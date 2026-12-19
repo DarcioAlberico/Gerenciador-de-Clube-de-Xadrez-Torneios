@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import importlib.util
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+
+from tests.support.ui_lint import copied_screens
 
 RAIZ = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location(
@@ -66,30 +69,18 @@ class ReprovaRegressaoTest(unittest.TestCase):
     """O ponto do lint: uma tela ja migrada nao pode voltar ao `import *`."""
 
     def test_wildcard_novo_em_tela_migrada_reprova(self) -> None:
-        migrada = lint.UI / "screens" / "home.py"
-        original = migrada.read_text(encoding="utf-8")
-        try:
-            migrada.write_text("from ..support import *\n" + original, encoding="utf-8")
-            problemas = lint.checar_wildcards()
-            self.assertTrue(
-                any("home.py" in problema for problema in problemas),
-                f"deveria reprovar; veio {problemas}",
-            )
-        finally:
-            migrada.write_text(original, encoding="utf-8")
+        problemas = self._checar("from ..support import *", lint.checar_wildcards)
+        self.assertTrue(any("home.py" in problema for problema in problemas), f"deveria reprovar; veio {problemas}")
 
     def test_cor_cravada_nova_reprova(self) -> None:
-        tela = lint.UI / "screens" / "home.py"
-        original = tela.read_text(encoding="utf-8")
-        try:
-            tela.write_text(original + '\n_teste = ctk.CTkLabel(text_color="#123456")\n', encoding="utf-8")
-            problemas = lint.checar_cores_e_fontes()
-            self.assertTrue(
-                any("cor cravada" in problema for problema in problemas),
-                f"deveria reprovar; veio {problemas}",
-            )
-        finally:
-            tela.write_text(original, encoding="utf-8")
+        problemas = self._checar('_teste = ctk.CTkLabel(text_color="#123456")', lint.checar_cores_e_fontes)
+        self.assertTrue(any("cor cravada" in problema for problema in problemas), f"deveria reprovar; veio {problemas}")
+
+    def _checar(self, linha: str, regra: Callable[[], list[str]]) -> list[str]:
+        with copied_screens(lint) as telas:
+            with (telas / "home.py").open("a", encoding="utf-8") as tela:
+                tela.write(f"\n{linha}\n")
+            return regra()
 
 
 if __name__ == "__main__":  # pragma: no cover

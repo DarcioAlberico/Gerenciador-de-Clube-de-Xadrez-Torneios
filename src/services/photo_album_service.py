@@ -17,15 +17,13 @@ from src.services.constants import AppError
 from src.services.permissions import requires
 from src.services.ftp_publish import (
     build_gallery_html,
+    is_our_gallery,
     list_images,
     make_ftp_client,
     upload_files,
 )
 
 logger = logging.getLogger(__name__)
-
-# Chaves usadas em app_settings; ftp_password é protegida (ver database.py).
-CONFIG_KEYS = ("ftp_host", "ftp_port", "ftp_user", "ftp_password", "ftp_remote_dir", "ftp_use_tls", "ftp_passive")
 
 
 class PhotoAlbumService:
@@ -101,6 +99,13 @@ class PhotoAlbumService:
         gallery = False
         if generate_gallery:
             gallery_path = directory / "index.html"
+            if gallery_path.exists() and not is_our_gallery(
+                gallery_path.read_text(encoding="utf-8", errors="ignore")
+            ):
+                raise AppError(
+                    "A pasta já tem um index.html que não é de um álbum do Albericus, e ele seria substituído. "
+                    "Escolha (ou crie) uma pasta só com as fotos."
+                )
             gallery_path.write_text(
                 build_gallery_html([img.name for img in images], directory.name),
                 encoding="utf-8",
