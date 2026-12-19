@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from src.services.constants import *
+from src.domain.arbiters import split_arbiters
 from src.domain.fide_player import fide_rating, seed_rating
 from src.services.fide_norms import build_norm_report
 from src.services.categories import group_by_category
@@ -16,8 +17,9 @@ from src.services.pairing.incidents import (
     decision_label as incident_decision_label,
     infraction_label as incident_infraction_label,
 )
-from src.services.pairing.point_adjustments import format_signed
+from src.services.pairing.point_adjustments import aggregate_player_adjustments, format_signed
 from src.services.pairing.constraints import seeding_order
+from src.services.player_card import card_steps
 from src.services.prize_service import PrizeService
 from src.services.prizes import PRIZE_KINDS, PRIZE_POLICIES, PRIZE_TIE_SPLITS, allocate_prizes
 from src.services.export_federation import FederationReportsMixin
@@ -588,7 +590,7 @@ class ReportSectionsMixin:
         }
         standings = self.pairing_service.standings(tournament_id)
 
-        color_labels = {"white": "Brancas", "black": "Pretas", "bye": "Bye"}
+        adjustments = aggregate_player_adjustments(self.db.list_point_adjustments(tournament_id))
         summary_rows = []
         game_rows = []
         for standing in standings:
@@ -614,18 +616,19 @@ class ReportSectionsMixin:
                     standing.get("byes", 0),
                 ]
             )
-            running = float(standing.get("starting_points", 0.0) or 0.0)
-            for game in sorted(games, key=lambda item: int(item.get("round") or 0)):
-                running += float(game.get("earned") or 0.0)
+            total = adjustments.get(int(standing["player_id"]))
+            for step in card_steps(
+                float(standing.get("starting_points") or 0.0), games, total.entries if total else ()
+            ):
                 game_rows.append(
                     [
                         standing.get("position", 0),
                         standing.get("name", ""),
-                        int(game.get("round") or 0),
-                        color_labels.get(str(game.get("color")), ""),
-                        game.get("opponent_name", "") or "BYE",
-                        game.get("result", "") or "",
-                        self._format_report_number(round(running, 2)),
+                        step.round_number or "",
+                        step.kind,
+                        step.detail,
+                        step.result,
+                        self._format_report_number(step.running_points),
                     ]
                 )
         return [
@@ -774,10 +777,8 @@ class ReportSectionsMixin:
             chief = str(settings.get("chief_arbiter") or "").strip()
             if chief:
                 arbiter_rows.append([chief, "Árbitro principal", "", "", "", ""])
-            for name in str(settings.get("arbiters") or "").replace(";", ",").split(","):
-                cleaned = name.strip()
-                if cleaned:
-                    arbiter_rows.append([cleaned, "Árbitro", "", "", "", ""])
+            for name in split_arbiters(settings.get("arbiters")):
+                arbiter_rows.append([name, "Árbitro", "", "", "", ""])
 
         return [
             ("Aviso", ["Observação"], notice_rows),
@@ -839,20 +840,22 @@ class ReportSectionsMixin:
         ]
         sections.append(self._pairings_section(round_id))
         # Classificação após a rodada (top 10) reaproveita o layout da classificação.
-        title, headers, rows = self._standings_section(int(tournament["id"]))
+        _title, headers, rows = self._standings_section(int(tournament["id"]), up_to_round=int(number))
         sections.append((f"Classificação após a rodada {number} (top 10)", headers, rows[:10]))
         if tournament.get("competition_type") != "team":
-            sections.append(self._bulletin_highlights_section(round_id, int(tournament["id"])))
+            sections.append(self._bulletin_highlights_section(round_data))
         return sections
 
     def _bulletin_highlights_section(
-        self, round_id: int, tournament_id: int
+        self, round_data: Mapping[str, Any]
     ) -> tuple[str, list[str], list[list[Any]]]:
         """Destaques da rodada (individual): líder, decisivas/empates e maior zebra."""
-        pairings = [item for item in self.db.get_pairings_for_round(round_id) if not item.get("is_bye")]
+        pairings = [item for item in self.db.get_pairings_for_round(int(round_data["id"])) if not item.get("is_bye")]
         decisive = sum(1 for item in pairings if item.get("result") in ("1-0", "0-1"))
         draws = sum(1 for item in pairings if item.get("result") == "1/2-1/2")
-        standings = self.pairing_service.standings(tournament_id)
+        standings = self._standings_for_tournament(
+            int(round_data["tournament_id"]), up_to_round=int(round_data["number"])
+        )
 
         best_upset: tuple[str, str, int] | None = None
         for item in pairings:
@@ -1020,10 +1023,8 @@ class ReportSectionsMixin:
             chief = str(settings.get("chief_arbiter") or "").strip()
             if chief:
                 arbiter_rows.append([chief, "Árbitro principal", "", "", ""])
-            for name in str(settings.get("arbiters") or "").replace(";", ",").split(","):
-                cleaned = name.strip()
-                if cleaned:
-                    arbiter_rows.append([cleaned, "Árbitro", "", "", ""])
+            for name in split_arbiters(settings.get("arbiters")):
+                arbiter_rows.append([name, "Árbitro", "", "", ""])
 
         sections: list[tuple[str, list[str], list[list[Any]]]] = [
             ("Ata final do torneio", ["Campo", "Valor"], header_rows),

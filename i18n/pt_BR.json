@@ -1482,7 +1482,7 @@
   "tournament_settings.help.team_tiebreaks": "Ordem dos critérios para a classificação por equipes (vazio = match points, game points, Buchholz, vitórias).",
   "tournament_settings.help.teams": "Vale apenas quando o Formato (aba “Dados gerais”) é “Equipes”.",
   "tournament_settings.help.tiebreaks": "Ordem aplicada após os pontos. Pontos é sempre o primeiro critério;\nrating e nome são os critérios técnicos finais.",
-  "tournament_settings.hint.arbiters": "Nomes separados por vírgula",
+  "tournament_settings.hint.arbiters": "Separe os nomes com ponto e vírgula (;)",
   "tournament_settings.hint.chief_arbiter": "Nome do árbitro",
   "tournament_settings.hint.comments": "Observações do torneio",
   "tournament_settings.hint.director": "Nome do diretor",

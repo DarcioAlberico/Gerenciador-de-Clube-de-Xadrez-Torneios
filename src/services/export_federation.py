@@ -15,6 +15,7 @@ from typing import Any, Mapping, TYPE_CHECKING
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from urllib.request import Request, urlopen
 
+from src.domain.arbiters import split_arbiters
 from src.domain.dates import Data, parse_date, parse_trf_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.access_export import access_driver_available, write_accdb, write_csv_bundle
@@ -796,13 +797,7 @@ class FederationReportsMixin:
         """
         tournament_id = int(tournament["id"])
         if tournament.get("competition_type") != "team":
-            standings = (
-                self.pairing_service.standings(tournament_id)
-                if up_to_round is None
-                else self.pairing_service._standings(
-                    tournament_id, honor_strict=True, up_to_round=int(up_to_round)
-                )
-            )
+            standings = self._standings_for_tournament(tournament_id, tournament, up_to_round)
             return {int(item["player_id"]): item for item in standings}
 
         stats = {
@@ -852,11 +847,7 @@ class FederationReportsMixin:
         return str(settings.get("director") or settings.get("organizer") or "").strip()
 
     def _trf_deputy_arbiters(self, tournament_id: int, settings: Mapping[str, Any]) -> list[str]:
-        deputies = [
-            item.strip()
-            for item in str(settings.get("arbiters") or "").replace(";", "\n").splitlines()
-            if item.strip()
-        ]
+        deputies = split_arbiters(settings.get("arbiters"))
         chief = self._trf_chief_arbiter(tournament_id, settings).casefold()
         for referee in self.db.list_tournament_referees(tournament_id):
             name = str(referee.get("name") or "").strip()

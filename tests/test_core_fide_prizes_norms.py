@@ -337,7 +337,7 @@ class FidePrizesNormsTest(CoreServiceTestCase):
         self._create_players(2)
         settings = self.db.get_tournament_settings(self.tournament_id) or {}
         settings["chief_arbiter"] = "Joao Arbitro"
-        settings["arbiters"] = "Maria Aux, Pedro Aux"
+        settings["arbiters"] = "Maria Aux; Pedro Aux"
         settings["federation"] = "BRA"
         self.db.save_tournament_settings(self.tournament_id, settings)
 
@@ -349,7 +349,8 @@ class FidePrizesNormsTest(CoreServiceTestCase):
         self.assertIn("Dados do torneio (norma de árbitro)", content)
         self.assertIn("Árbitros designados", content)
         self.assertIn("Joao Arbitro", content)
-        self.assertIn("Maria Aux", content)
+        self.assertIn("Maria Aux;Árbitro", content)
+        self.assertIn("Pedro Aux;Árbitro", content)
 
     def test_list_layout_normalizes_and_validates(self) -> None:
         self._create_players(2)
