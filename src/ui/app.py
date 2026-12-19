@@ -106,6 +106,7 @@ from .ctk_patches import aplicar_patches_ctk
 from .form_layout import FORM_PANEL_WIDTH
 from .navigation import by_group as nav_by_group
 from .layout import wrap_positions
+from .mail_settings import mail_service
 from .shell import AppShell
 from .screens.tournaments import TournamentPagesMixin
 from .screens.reports import ReportPagesMixin
@@ -114,7 +115,6 @@ from .screens.communication import CommunicationPagesMixin
 from .screens.integrations import IntegrationPagesMixin
 from src.core.version import APP_NAME, APP_SITE, APP_TAGLINE, app_title, version_label
 from src.services.date_review import normalize_legacy_dates
-from src.services.message_service import MessageService
 from src.services.report_engine import ReportEngine
 
 logger = logging.getLogger(__name__)
@@ -336,13 +336,7 @@ class AlbericusApp(
         """Roda o despacho da fila de mensagens agendadas. Nunca propaga erro: uma
         falha de envio não pode derrubar a interface."""
         try:
-            settings = self.db.get_app_settings()
-            mailer = MessageService(
-                smtp_server=settings.get("smtp_server", ""),
-                smtp_port=int(settings.get("smtp_port", 587) or 587),
-                smtp_user=settings.get("smtp_user", ""),
-                smtp_password=settings.get("smtp_password", ""),
-            )
+            mailer = mail_service(self.db.get_app_settings())
             results = self.communication_service.dispatch_due_scheduled_messages(mailer)
             if results:
                 logger.info("Mensagens agendadas despachadas: %s", len(results))

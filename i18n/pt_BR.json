@@ -507,6 +507,7 @@
   "club.title": "Clubes, escolas e turmas",
   "club.toast.saved": "Unidade salva.",
   "club.yes": "Sim",
+  "communication.smtp.error.port": "Porta SMTP inválida: informe um número de 1 a 65535 (o mais comum é 587).",
   "dialog.cancel": "Cancelar",
   "dialog.close": "Fechar",
   "dialog.copied": "Copiado!",
