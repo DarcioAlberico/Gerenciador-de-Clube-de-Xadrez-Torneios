@@ -870,6 +870,7 @@ class TournamentService:
         # Mesma ordem inicial do TRF e do pareamento (RGS-13): rating, título, nome.
         ordered = seeding_order(players, source_settings)
         source_schedule = self.db.list_round_schedule(tournament_id)
+        source_categories = self.db.list_tournament_categories(tournament_id)
         source_prizes = self.db.list_tournament_prizes(tournament_id)
         source_standings_layout = self.db.get_report_layout_columns(tournament_id, "standings")
         base_size, remainder = divmod(len(ordered), groups)
@@ -898,6 +899,8 @@ class TournamentService:
                 self.db.set_tournament_parent(child_id, tournament_id)
                 self.db.save_tournament_settings(child_id, source_settings)
                 self.db.save_round_schedule(child_id, source_schedule)
+                # O edital antes dos jogadores: a categoria deles sai dele.
+                self.db.replace_tournament_categories(child_id, source_categories)
                 if source_prizes:
                     self.db.replace_tournament_prizes(child_id, source_prizes)
                 if source_standings_layout:
