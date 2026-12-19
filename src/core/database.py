@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import base64
-import ctypes
 import logging
 import os
 import shutil
@@ -13,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from . import dpapi
 from ._database_base import BUSY_TIMEOUT_MS
 from .database_backup import BackupMixin
 from .database_certificates import CertificateMixin
@@ -1139,7 +1138,9 @@ class Database(
         """O segredo ``key``, criado uma vez só com ``new_value()``; devolve (valor, criado em) — RG2-41.
 
         Duas threads que chegam juntas gravam uma vez: o segundo ``INSERT`` não
-        faz nada e as duas leem a mesma linha.
+        faz nada e as duas leem a mesma linha. O segredo gravado que não abre
+        sobe como ``dpapi.SecretRefusedError`` (nunca mais abre aqui) ou
+        ``dpapi.SecretUnavailableError`` (passageiro); trocar é decisão de quem usa.
         """
         if key not in SECRET_SETTING_KEYS:
             raise ValueError(f"Segredo desconhecido: {key}.")
@@ -1158,13 +1159,7 @@ class Database(
             criado = connection.execute(
                 "SELECT value FROM app_settings WHERE key = ?", (criado_em_chave,)
             ).fetchone()
-        valor = self._unprotect_secret(str(linha["value"]))
-        if not valor:
-            raise ValueError(
-                "A chave de assinatura dos QR de resultado não pode ser lida neste usuário do Windows. "
-                "Abra o Albericus com o usuário que o configurou."
-            )
-        return valor, str(criado["value"]) if criado else ""
+        return dpapi.unprotect(str(linha["value"])), str(criado["value"]) if criado else ""
 
     @staticmethod
     def _normalize_legacy_app_settings(settings: dict[str, Any]) -> dict[str, Any]:
@@ -1186,75 +1181,20 @@ class Database(
 
     @staticmethod
     def _protect_secret(value: str) -> str:
-        if not value or value.startswith("dpapi$"):
+        if not value or value.startswith(dpapi.PREFIX):
             return value
         if not sys.platform.startswith("win"):
             logger.warning("Sem DPAPI fora do Windows: senha gravada sem protecao")
             return value
-
-        class DataBlob(ctypes.Structure):
-            _fields_ = [("cbData", ctypes.c_uint), ("pbData", ctypes.POINTER(ctypes.c_char))]
-
-        data = value.encode("utf-8")
-        buffer = ctypes.create_string_buffer(data)
-        in_blob = DataBlob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char)))
-        out_blob = DataBlob()
-        crypt32 = ctypes.windll.crypt32
-        kernel32 = ctypes.windll.kernel32
-        if not crypt32.CryptProtectData(
-            ctypes.byref(in_blob),
-            None,
-            None,
-            None,
-            None,
-            0,
-            ctypes.byref(out_blob),
-        ):
-            # RG2-41: devolver o valor gravaria a senha em claro, calado.
-            raise ValueError(
-                "Não foi possível proteger a senha com a criptografia do Windows (DPAPI). "
-                "A senha não foi gravada."
-            )
-        try:
-            encrypted = ctypes.string_at(out_blob.pbData, out_blob.cbData)
-            return "dpapi$" + base64.b64encode(encrypted).decode("ascii")
-        finally:
-            kernel32.LocalFree(out_blob.pbData)
+        return dpapi.protect(value)
 
     @staticmethod
     def _unprotect_secret(value: str) -> str:
-        if not value.startswith("dpapi$"):
-            return value
-        if not sys.platform.startswith("win"):
-            return ""
-
-        class DataBlob(ctypes.Structure):
-            _fields_ = [("cbData", ctypes.c_uint), ("pbData", ctypes.POINTER(ctypes.c_char))]
-
+        """O segredo em texto; em branco quando não abre (quem lê registra no log)."""
         try:
-            encrypted = base64.b64decode(value.removeprefix("dpapi$"))
-        except ValueError:  # silencioso: segredo protegido ilegível lê como vazio, como a recusa do DPAPI logo abaixo (RG2-41, frente de segredos)
+            return dpapi.unprotect(value)
+        except dpapi.SecretUnavailableError:  # silencioso: get_app_settings avisa no log qual senha ficou em branco (RG2-41)
             return ""
-        buffer = ctypes.create_string_buffer(encrypted)
-        in_blob = DataBlob(len(encrypted), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char)))
-        out_blob = DataBlob()
-        crypt32 = ctypes.windll.crypt32
-        kernel32 = ctypes.windll.kernel32
-        if not crypt32.CryptUnprotectData(
-            ctypes.byref(in_blob),
-            None,
-            None,
-            None,
-            None,
-            0,
-            ctypes.byref(out_blob),
-        ):
-            return ""
-        try:
-            decrypted = ctypes.string_at(out_blob.pbData, out_blob.cbData)
-            return decrypted.decode("utf-8")
-        finally:
-            kernel32.LocalFree(out_blob.pbData)
 
     def save_app_settings(self, settings: dict[str, Any]) -> None:
         desconhecidas = sorted(set(settings) - APP_SETTING_KEYS)

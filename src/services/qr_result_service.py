@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from src.core.database import Database
+from src.core.dpapi import SecretRefusedError, SecretUnavailableError
 from src.services.constants import AppError, FINAL_RESULTS, UNRATED_RESULTS
 from src.services.transactions import atomic
 from src.services.permissions import requires
@@ -83,7 +84,7 @@ class QRResultService:
         expires_at = (datetime.now() + timedelta(minutes=max(1, int(expires_minutes or 480)))).strftime(
             "%Y-%m-%d %H:%M:%S"
         )
-        secret = self._secret()
+        secret = self._signing_secret()
         tokens = []
         for pairing in pairings:
             self._assert_open_pairing_payload(tournament_id, pairing)
@@ -273,7 +274,7 @@ class QRResultService:
     ) -> str:
         nonce = secrets.token_urlsafe(18)
         payload = f"{int(tournament_id)}:{int(pairing['round_id'])}:{int(pairing['id'])}:{nonce}"
-        signature = hmac.new(secret or self._secret(), payload.encode("utf-8"), sha256).hexdigest()[:32]
+        signature = hmac.new(secret or self._signing_secret(), payload.encode("utf-8"), sha256).hexdigest()[:32]
         return f"{payload}:{signature}"
 
     def _assert_signed_token_shape(self, token: str) -> bool:
@@ -282,7 +283,11 @@ class QRResultService:
         if len(parts) != 5:
             raise AppError("Token de resultado inválido.")
         payload = ":".join(parts[:4]).encode("utf-8")
-        if hmac.compare_digest(hmac.new(self._secret(), payload, sha256).hexdigest()[:32], parts[4]):
+        try:
+            secret = self._secret()
+        except SecretUnavailableError as exc:
+            raise AppError("Este QR não pode ser conferido neste computador. Peça ao árbitro um QR novo.") from exc
+        if hmac.compare_digest(hmac.new(secret, payload, sha256).hexdigest()[:32], parts[4]):
             return False
         if hmac.compare_digest(hmac.new(self._legacy_secret(), payload, sha256).hexdigest()[:32], parts[4]):
             return True
@@ -292,6 +297,39 @@ class QRResultService:
         """32 bytes aleatórios criados uma vez por instalação, guardados pela DPAPI (RG2-41)."""
         valor, _criado_em = self.db.ensure_secret_setting(QR_KEY_SETTING, lambda: secrets.token_hex(32))
         return bytes.fromhex(valor)
+
+    def _signing_secret(self) -> bytes:
+        """A chave para assinar um QR novo; a que não abre neste computador é trocada.
+
+        Só quem gera QR troca a chave: o envio, que vem da rede, apenas é
+        recusado. Falha passageira do Windows sobe, e a chave gravada fica.
+        """
+        try:
+            return self._secret()
+        except SecretRefusedError:
+            return self._renew_secret()
+
+    def _renew_secret(self) -> bytes:
+        with self.db.transaction():
+            try:
+                return self._secret()  # outra thread acabou de trocar
+            except SecretRefusedError as exc:
+                motivo = str(exc)
+            self.db.save_app_settings(
+                {QR_KEY_SETTING: secrets.token_hex(32), f"{QR_KEY_SETTING}_created_at": self.db.now()}
+            )
+            cancelados = self.db.revoke_active_public_tokens(self.PURPOSE)
+            self.db.create_audit_event(
+                action="qr_key_renewed",
+                entity_type="app_settings",
+                reason=motivo,
+                after={"revoked_tokens": cancelados},
+            )
+        self.db.notices.add(
+            "Este banco veio de outro computador ou usuário do Windows, e os QR já impressos "
+            "não valem mais aqui: imprima de novo os das rodadas abertas."
+        )
+        return self._secret()
 
     def _secret_created_at(self) -> str:
         return self.db.ensure_secret_setting(QR_KEY_SETTING, lambda: secrets.token_hex(32))[1]

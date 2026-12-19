@@ -795,6 +795,15 @@ class AuditMixin(_DatabaseInfra):
             ).fetchone()
             return dict(row) if row else None
 
+    def revoke_active_public_tokens(self, purpose: str) -> int:
+        """Cancela todos os tokens ativos dessa finalidade; devolve quantos eram."""
+        with self.connect() as connection:
+            cursor = connection.execute(
+                "UPDATE public_tokens SET status = 'revoked', used_at = '' WHERE purpose = ? AND status = 'active'",
+                (purpose,),
+            )
+            return int(cursor.rowcount)
+
     def update_public_token_status(self, token_id: int, status: str, used_at: str = "") -> None:
         with self.connect() as connection:
             connection.execute(

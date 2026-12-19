@@ -12,7 +12,7 @@ import sqlite3
 import unicodedata
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, Mapping, TYPE_CHECKING
+from typing import Any, Callable, Mapping, TYPE_CHECKING
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from urllib.request import Request, urlopen
 
@@ -392,8 +392,8 @@ class ReportRenderersMixin:
                 document.drawCentredString(x_positions[2] + column_widths[2] / 2, middle - 1.5 * mm, str(pairing["white_rating"]))
                 black_rating = "" if pairing["is_bye"] else pairing["black_rating"]
                 document.drawCentredString(x_positions[4] + column_widths[4] / 2, middle - 1.5 * mm, str(black_rating))
-                if is_open and not pairing["is_bye"]:
-                    url = qr_urls[int(pairing["id"])]
+                url = qr_urls.get(int(pairing["id"]))
+                if url:
                     qr_code = qrcode.QRCode(
                         error_correction=qrcode.constants.ERROR_CORRECT_M,
                         box_size=2,
@@ -492,8 +492,8 @@ class ReportRenderersMixin:
                 document.drawCentredString(center_x, details_y, f"Rodada {round_data.get('number', '')}")
 
             pairing = pairings_by_board.get(board_number)
-            if include_qr and is_open and pairing and not pairing.get("is_bye"):
-                url = qr_urls[int(pairing["id"])]
+            url = qr_urls.get(int(pairing["id"])) if is_open and pairing else None
+            if url:
                 qr_code = qrcode.QRCode(
                     error_correction=qrcode.constants.ERROR_CORRECT_M,
                     box_size=3,
@@ -524,20 +524,32 @@ class ReportRenderersMixin:
         document.save()
 
     def _qr_result_url(self, tournament_id: int, pairing_id: int) -> str:
-        from src.services.qr_result_service import QRResultService
-
-        settings = self.db.get_app_settings()
-        base_url = str(settings.get("local_result_server_url") or "http://localhost:8765")
-        return str(QRResultService(self.db, self.pairing_service).result_url_for_pairing(tournament_id, pairing_id, base_url)["url"])
+        """O link da mesa, ou vazio quando o QR falha."""
+        payload = self._qr_or_nothing(
+            lambda service, base_url: service.result_url_for_pairing(tournament_id, pairing_id, base_url)
+        )
+        return str(payload.get("url") or "")
 
     def _qr_result_urls(self, tournament_id: int, pairings: list[dict[str, Any]]) -> dict[int, str]:
+        """Os links por mesa; a mesa sem QR fica fora do dicionário."""
         if not pairings:
             return {}
+        return self._qr_or_nothing(
+            lambda service, base_url: service.result_urls_for_pairings(tournament_id, pairings, base_url)
+        )
+
+    def _qr_or_nothing(self, generate: Callable[[Any, str], dict[Any, Any]]) -> dict[Any, Any]:
+        """O QR é um extra do documento: a falha dele vira aviso, e o documento sai."""
         from src.services.qr_result_service import QRResultService
 
-        settings = self.db.get_app_settings()
-        base_url = str(settings.get("local_result_server_url") or "http://localhost:8765")
-        return QRResultService(self.db, self.pairing_service).result_urls_for_pairings(tournament_id, pairings, base_url)
+        try:
+            settings = self.db.get_app_settings()
+            base_url = str(settings.get("local_result_server_url") or "http://localhost:8765")
+            return generate(QRResultService(self.db, self.pairing_service), base_url)
+        except Exception as exc:
+            logger.exception("QR de resultado não gerado; o documento sai sem ele")
+            self.db.notices.add(f"O documento saiu sem QR de resultado: {exc}")
+            return {}
 
     def _team_pairings_section(self, round_data: dict[str, Any]) -> tuple[str, list[str], list[list[Any]]]:
         rows = []
