@@ -121,10 +121,17 @@ A branch parte da pilha de PRs abertos, porque eles reescrevem as mesmas telas:
    isso impede gerar rodada. Antes, uma cópia ruim era guardada em silêncio.
 5. **Segundo computador:** ao gerar QR, a chave é nova e os QR já impressos deixam
    de valer. Um aviso pede para imprimir de novo.
-6. **Permissão:** `viewer` deixa de escrever em comunicação e calendário.
+6. **Permissão:** `viewer` deixa de escrever em comunicação e calendário. Remover
+   jogador da equipe e trocar cores passam a exigir `tournament_write`.
 7. **TRF com resultados que se contradizem:** dois vencedores deixam a mesa sem
    resultado e a rodada aberta, com aviso.
 8. **PDF:** a margem lateral caiu de 72 para 36 pontos.
+9. **Equipes:** quem já foi escalado não sai do elenco. Se alguém foi removido numa
+   versão antiga, corrigir aquela rodada pede que ele volte (como reserva, por
+   exemplo). Placar antigo com elenco mudado não é adivinhado: só vai para o log.
+10. **QR:** trocar cores ou jogador cancela o QR da mesa, e a súmula é reimpressa.
+11. **Lista de backups:** junta a pasta configurada e a padrão; podem reaparecer
+    cópias antigas.
 
 ## 7. Só relatado (decisão do dono)
 
@@ -136,6 +143,7 @@ A branch parte da pilha de PRs abertos, porque eles reescrevem as mesmas telas:
 - Vários relatórios e telas do clube mostram só o primeiro nome do membro.
 - Categorias gravadas antes da correção não foram recalculadas em massa.
 - PGN: decisão do árbitro e W.O. saem `*`; o arquivo é UTF-8; por equipes, sai vazio.
+- Amistoso: excluir a rodada não refaz quem escolheu "entrar na próxima".
 - Gerar rodada e trocar de tela: ao terminar, o app volta para Emparceiramentos.
 
 ## 8. Testes que mentiam ou travavam
