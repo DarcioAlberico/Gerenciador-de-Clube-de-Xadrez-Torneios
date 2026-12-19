@@ -254,10 +254,15 @@ class FinanceService:
 
     @requires("finance_write")
     def save_transaction(self, data: dict[str, Any], transaction_id: int | None = None) -> int:
+        amount = self._parse_amount(data.get("amount", 0.0), "Valor inválido")
+        if amount < 0:
+            raise AppError("Valor da transação não pode ser negativo: o tipo já diz se entra ou sai.")
+        transaction_date = str(data.get("transaction_date") or "").strip() or date.today().isoformat()
+        self._validate_optional_date(transaction_date, "Data da transação inválida.")
         payload = {
             "type": data.get("type", "income"),
-            "amount": self._parse_amount(data.get("amount", 0.0), "Valor inválido"),
-            "transaction_date": data.get("transaction_date", date.today().isoformat()),
+            "amount": amount,
+            "transaction_date": transaction_date,
             "description": data.get("description", "").strip(),
             "category": data.get("category", "").strip(),
             "payment_method": data.get("payment_method", "").strip(),
@@ -395,10 +400,9 @@ class FinanceService:
         self._validate_optional_date(due_date, "Vencimento inválido.")
         self._validate_optional_date(payment_date, "Data de pagamento inválida.")
 
-        amount_value = data.get("amount")
-        amount = self._parse_amount(amount_value, "Valor do pagamento inválido.")
-        if amount <= 0 and plan:
-            amount = float(plan.get("amount") or 0.0)
+        # Em branco vale o do plano; o que foi digitado vale como está, inclusive 0.
+        plan_amount = float(plan.get("amount") or 0.0) if plan else 0.0
+        amount = money_field(data.get("amount"), "Valor do pagamento inválido.", vazio=plan_amount)
         if amount < 0:
             raise AppError("Valor do pagamento não pode ser negativo.")
 

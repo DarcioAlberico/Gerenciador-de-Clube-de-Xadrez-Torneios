@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from src.services.constants import AppError
 from src.services.report_engine import ReportEngine
 from src.ui.home import HomeSnapshot, build_pendencies
 from src.ui.screens.finance.state import PaymentForm, TransactionForm
@@ -109,3 +110,44 @@ class CobrancaUnicaTest(_Financeiro):
         for digitado, esperado in casos.items():
             with self.subTest(digitado):
                 self.assertEqual(esperado, self._referencia(digitado))
+
+
+class ValorDigitadoTest(_Financeiro):
+    def setUp(self) -> None:
+        super().setUp()
+        self.plano = self.finance_service.save_plan({"name": "Mensal", "amount": "100"})
+
+    def _valor(self, digitado: str) -> float:
+        return self.db.get_payment(self._lancar(plano=self.plano, amount=digitado, status="pending"))["amount"]
+
+    def test_em_branco_vale_o_do_plano(self) -> None:
+        self.assertEqual((100.0, 100.0), (self._valor(""), self._valor("  ")))
+
+    def test_zero_digitado_e_zero(self) -> None:
+        self.assertEqual((0.0, 0.0), (self._valor("0"), self._valor("0,00")))
+
+    def test_marcar_pago_mantem_o_zero(self) -> None:
+        lancamento = self._lancar(plano=self.plano, amount="0", status="pending")
+        self.finance_service.mark_payment_paid(lancamento)
+        self.assertEqual(0.0, self.db.get_payment(lancamento)["amount"])
+
+    def test_negativo_e_recusado_com_plano_ou_sem(self) -> None:
+        for plano in (self.plano, None):
+            with self.subTest(plano=plano), self.assertRaisesRegex(AppError, "não pode ser negativo"):
+                self._lancar(plano=plano, amount="-30")
+
+
+class FluxoDeCaixaTest(_Financeiro):
+    def test_despesa_negativa_e_recusada(self) -> None:
+        with self.assertRaisesRegex(AppError, "não pode ser negativo"):
+            self._movimentar("expense", amount="-200", transaction_date="2026-01-06", description="Aluguel")
+        self.assertEqual([], self.finance_service.list_transactions())
+
+    def test_data_em_branco_vale_hoje(self) -> None:
+        hoje = date.today().isoformat()
+        self._movimentar("expense", amount="300", transaction_date="", description="Troféus")
+        self.assertEqual(300.0, self.finance_service.finance_summary(hoje, hoje)["expense_amount"])
+
+    def test_data_impossivel_e_recusada(self) -> None:
+        with self.assertRaisesRegex(AppError, "Data da transação inválida"):
+            self._movimentar("income", amount="1", transaction_date="31/02/2026", description="Rifa")
