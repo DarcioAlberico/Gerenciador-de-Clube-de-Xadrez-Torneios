@@ -174,7 +174,7 @@ class CorrectionDialog(Dialog):
         ctx = self.context
         self.title_label = ctk.CTkLabel(
             corpo,
-            text=f"{ctx.board_label} · Rodada {ctx.round_number}",
+            text=self._correction_title(),
             font=font_section(),
             text_color=THEME_TEXT_MAIN,
             anchor="w",
@@ -217,7 +217,7 @@ class CorrectionDialog(Dialog):
         botoes = BYE_RESULT_BUTTONS if self.context.is_bye else RESULT_BUTTONS
         for coluna, (rotulo, codigo) in enumerate(botoes):
             botao = secondary_button(
-                faixa, rotulo, lambda valor=codigo: self.select(valor), width=72
+                faixa, rotulo, lambda valor=codigo: self.choose(valor), width=72
             )
             botao.grid(row=0, column=coluna, padx=(0, SPACE_SM))
             if codigo == self.context.current:
@@ -304,6 +304,15 @@ class CorrectionDialog(Dialog):
                 self.revert_buttons.append(botao)
 
     # ---- Comportamento ---------------------------------------------------- #
+
+    def _correction_title(self) -> str:
+        return f"{self.context.board_label} · Rodada {self.context.round_number}"
+
+    def choose(self, code: str) -> None:
+        """Clique num resultado: é uma correção comum, mesmo depois de "Reverter…"."""
+        self.reverts_event_id = None
+        self.title_label.configure(text=self._correction_title())
+        self.select(code)
 
     def select(self, code: str) -> None:
         """Marca o novo resultado (o botão vira o primário da faixa)."""
