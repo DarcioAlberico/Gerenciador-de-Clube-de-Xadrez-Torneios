@@ -113,6 +113,10 @@ REGISTRATION_FORM_QUESTIONS: list[dict[str, Any]] = [
 ]
 
 
+class _RowRefused(Exception):
+    """A linha não entra; cada argumento é um motivo."""
+
+
 class ImportService:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -524,23 +528,20 @@ class ImportService:
         seen_keys: set[tuple[str, str]] = set()
 
         for line_number, row in rows:
-            payload, row_errors, row_warnings = self._member_payload_from_row(row)
-            if row_errors:
-                skipped += 1
-                errors.extend(f"Linha {line_number}: {error}" for error in row_errors)
-                continue
-
-            duplicate_key = self._member_duplicate_key(payload)
-            if duplicate_key in seen_keys or self._matches_existing_member(payload, existing_members):
-                skipped += 1
-                errors.append(f"Linha {line_number}: membro duplicado ignorado.")
-                continue
-
             try:
-                member_id = member_service.create_member(payload)
+                # A escola e a turma que a linha cria só ficam se o membro entrar.
+                with self.db.transaction():
+                    payload, row_errors, row_warnings = self._member_payload_from_row(row)
+                    if row_errors:
+                        raise _RowRefused(*row_errors)
+                    duplicate_key = self._member_duplicate_key(payload)
+                    if duplicate_key in seen_keys or self._matches_existing_member(payload, existing_members):
+                        raise _RowRefused("membro duplicado ignorado.")
+                    member_id = member_service.create_member(payload)
             except Exception as exc:
                 skipped += 1
-                errors.append(f"Linha {line_number}: {exc}")
+                reasons = exc.args if isinstance(exc, _RowRefused) else (exc,)
+                errors.extend(f"Linha {line_number}: {reason}" for reason in reasons)
                 continue
             errors.extend(f"Linha {line_number}: {aviso}" for aviso in row_warnings)
 

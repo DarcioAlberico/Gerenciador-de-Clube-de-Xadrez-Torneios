@@ -188,3 +188,24 @@ def test_nome_de_clube_turma_ou_nivel_inativo_reusa_o_cadastro_sem_duplicar(db, 
     assert (ana["club_id"], ana["active_class_id"], ana["learning_level_id"]) == (escola, turma, nivel)
     assert len(_clubes_chamados(db, "Escola Fechada")) == 1
     assert len(_turmas_chamadas(db, "Turma Antiga")) == 1
+
+
+class TestLinhaRecusada:
+    """A escola e a turma que a linha criaria não ficam no cadastro se ela não entra."""
+
+    def test_erro_em_outro_campo_desfaz_a_escola_e_a_turma_novas(self, db, importar) -> None:
+        resultado = importar("nome;escola;turma;nascimento", "Ana;Escola Nova;Tarde;31/02/2010")
+
+        assert (resultado["imported"], resultado["skipped"]) == (0, 1)
+        assert resultado["errors"][0].startswith("Linha 2: ")
+        assert _clubes_chamados(db, "Escola Nova") == []
+        assert _turmas_chamadas(db, "Tarde") == []
+
+    def test_membro_repetido_desfaz_a_turma_nova_e_as_outras_linhas_entram(self, db, importar) -> None:
+        resultado = importar(
+            "nome;email;turma", "Ana;ana@exemplo.org;Manhã", "Ana;ana@exemplo.org;Tarde", "Bia;;Noite"
+        )
+
+        assert resultado == {"imported": 2, "skipped": 1, "errors": ["Linha 3: membro duplicado ignorado."]}
+        assert _turmas_chamadas(db, "Tarde") == []
+        assert len(_turmas_chamadas(db, "Noite")) == 1

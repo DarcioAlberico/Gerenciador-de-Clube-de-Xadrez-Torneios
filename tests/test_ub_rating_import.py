@@ -75,7 +75,7 @@ class TestImportacaoXml:
         resultado = servico.import_official_xml(caminho, "CBX")
 
         assert resultado["imported"] == 1
-        assert resultado["errors"] == ["Registro 0: nome vazio.", "Registro 1: ID CBX vazio."]
+        assert resultado["errors"] == ["Registro 1: nome vazio.", "Registro 2: ID CBX vazio."]
         assert db.search_official_players("Sem Id") == []
         assert _unico(db, "Caio Reis")["external_id"] == "3"
 
@@ -99,7 +99,7 @@ class TestImportacaoXml:
             "snapshot_id": None,
             "source": "CBX",
             "imported": 0,
-            "errors": ["Registro 0: ID CBX vazio."],
+            "errors": ["Registro 1: ID CBX vazio."],
         }
         assert db.search_official_players("Sem Id") == []
 

@@ -180,10 +180,7 @@ class OfficialRatingService:
 
     @staticmethod
     def _xml_rows(path: Path) -> list[tuple[str, dict[str, Any]]]:
-        """Cada filho da raiz é um jogador; as tags dos netos são as colunas.
-
-        O rótulo é "Registro N", contado a partir de 0, como sempre foi.
-        """
+        """Cada filho da raiz é um jogador; as tags dos netos são as colunas."""
         import xml.etree.ElementTree as ET
 
         try:
@@ -192,7 +189,7 @@ class OfficialRatingService:
             raise AppError("Arquivo XML inválido.") from exc
         return [
             (f"Registro {index}", {child.tag: child.text or "" for child in node})
-            for index, node in enumerate(root)
+            for index, node in enumerate(root, start=1)
         ]
 
     @requires("tournament_write")

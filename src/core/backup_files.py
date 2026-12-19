@@ -97,7 +97,7 @@ def is_complete_file(path: Path) -> bool:
     try:
         with path.open("rb") as handle:
             return looks_complete(handle.read(SQLITE_HEADER_SIZE), path.stat().st_size)
-    except OSError:
+    except OSError:  # silencioso: arquivo ilegível não conta como backup (a lista simplesmente não o mostra)
         return False
 
 
@@ -170,7 +170,7 @@ def _reserve_name(folder: Path, stem: str, suffix: str) -> tuple[Path, Path]:
             continue
         try:
             partial.open("xb").close()
-        except FileExistsError:
+        except FileExistsError:  # silencioso: outra cópia reservou este nome (o laço tenta o seguinte)
             continue
         if target.exists():  # outra thread terminou entre a conferência e a reserva
             _discard(partial)
@@ -185,7 +185,7 @@ def _remove_orphans(folder: Path) -> None:
             if sobra.stat().st_mtime < limite:
                 _discard(sobra)
         except OSError:
-            continue  # silencioso: sobra em uso ou já apagada; a próxima cópia tenta de novo
+            continue  # silencioso: sobra em uso ou já apagada (a próxima cópia tenta de novo)
 
 
 def _discard(partial: Path) -> None:
@@ -193,4 +193,4 @@ def _discard(partial: Path) -> None:
         try:
             arquivo.unlink(missing_ok=True)
         except OSError:
-            continue  # silencioso: sobra presa por outro programa não é backup e sai na próxima cópia
+            continue  # silencioso: sobra presa por outro programa não é backup (sai na próxima cópia)
