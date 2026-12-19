@@ -71,6 +71,22 @@ class GravacaoInteiraOuNadaTest(_Base):
         self.assertEqual([[]], vistos)
         self.assertEqual([criado.name], self._nomes())
 
+    def test_copia_da_nuvem_interrompida_nao_fica_com_nome_de_backup(self) -> None:
+        nuvem = self.raiz / "nuvem"
+        nuvem.mkdir()
+        self.db.save_app_settings({"cloud_sync_dir": str(nuvem)})
+
+        def morre_no_meio(_origem: Path, destino: Path) -> None:
+            Path(destino).write_bytes(b"pela metade")
+            raise OSError("rede caiu")
+
+        with mock.patch("shutil.copy2", morre_no_meio):
+            criado = self.db.backup("manual")
+
+        self.assertTrue(criado.exists())
+        self.assertEqual([], list(nuvem.iterdir()))
+        self.assertIn("rede caiu", (self.db.last_cloud_backup or {})["status"])
+
     def test_copia_corrompida_e_recusada(self) -> None:
         copia = backup_files.copy_database
 

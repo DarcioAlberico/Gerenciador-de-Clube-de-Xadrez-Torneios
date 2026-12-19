@@ -7,6 +7,7 @@ backup, e não um ``.db`` pela metade como o mais novo da lista.
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 import time
 from contextlib import closing
@@ -57,6 +58,19 @@ def write_backup(source: Path, folder: Path, stem: str, *, verify: bool = True) 
         copy_database(source, partial)
         if verify:
             _check_copy(partial)
+        os.replace(partial, target)
+    except BaseException:
+        _discard(partial)
+        raise
+    return target
+
+
+def copy_backup_file(backup: Path, folder: Path) -> Path:
+    """Copia um backup pronto para outra pasta (a da nuvem), também inteiro ou nada."""
+    target = folder / backup.name
+    partial = target.with_name(target.name + PARTIAL_SUFFIX)
+    try:
+        shutil.copy2(backup, partial)
         os.replace(partial, target)
     except BaseException:
         _discard(partial)

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 import re
-import shutil
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -19,6 +18,7 @@ from ._database_base import _DatabaseInfra
 from .backup_files import (
     InvalidBackupError,
     check_restorable,
+    copy_backup_file,
     copy_database,
     is_complete_file,
     write_backup,
@@ -135,8 +135,7 @@ class BackupMixin(_DatabaseInfra):
             logger.warning("Pasta de nuvem invalida para backup: %s", cloud_dir_str)
             return {"status": "invalid_directory", "path": ""}
         try:
-            target = cloud_dir / Path(backup_path).name
-            shutil.copy2(backup_path, target)
+            target = copy_backup_file(Path(backup_path), cloud_dir)
             return {"status": "success", "path": str(target)}
         except Exception as exc:
             logger.error("Falha ao copiar backup para nuvem %s: %s", cloud_dir_str, exc)
