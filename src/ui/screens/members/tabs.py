@@ -17,7 +17,7 @@ from typing import Any
 
 import customtkinter as ctk
 
-from ...components import danger_button, primary_button, secondary_button
+from ...components import danger_button, primary_button, secondary_button, while_alive
 from ...i18n import t
 from ...support import font_section
 from ..shared.tables import selected_id
@@ -277,8 +277,8 @@ class IntegrationTab(_Tab):
 
         def aplicar(resultado: tuple[int, int]) -> None:
             blitz, rapido = resultado
-            _set(self.entries["online_blitz_rating"], blitz)
-            _set(self.entries["online_rapid_rating"], rapido)
+            for chave, valor in (("online_blitz_rating", blitz), ("online_rapid_rating", rapido)):
+                while_alive(self.entries[chave], _set)(self.entries[chave], valor)
             self.host._show_info(t("members.online.done", blitz=blitz, rapid=rapido))
 
         self.host._run_background(

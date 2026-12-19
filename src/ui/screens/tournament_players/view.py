@@ -14,7 +14,7 @@ import customtkinter as ctk
 
 from src.services.pairing.participation import status_description
 
-from ...components import FormStack, debounce, secondary_button
+from ...components import FormStack, debounce, secondary_button, while_alive
 from ...i18n import t
 from ...support import (
     FIDE_CATEGORIES,
@@ -95,10 +95,10 @@ class TournamentPlayersView:
             member_service=host.member_service,
             pairing_service=host.pairing_service,
         )
-        self.imports = PlayerImportActions(host, self.refresh)
+        self.imports = PlayerImportActions(host, lambda: while_alive(self.tree, self.refresh)())
         self.forms = RegistrationFormActions(host)
-        self.ratings = OfficialRatingActions(host, self.reload)
-        self.chess_results = ChessResultsActions(host, self.reload)
+        self.ratings = OfficialRatingActions(host, lambda: while_alive(self.tree, self.reload)())
+        self.chess_results = ChessResultsActions(host, lambda: while_alive(self.tree, self.reload)())
         self.entries: dict[str, Any] = {}
         self.member_map: dict[str, int] = {}
         self.selected_player_id: int | None = None

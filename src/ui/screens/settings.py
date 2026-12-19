@@ -27,7 +27,7 @@ from ..support import (
     match_curated_theme,
     Path,
 )
-from ..components import clear_field_error, form_of, secondary_button, set_field_error
+from ..components import clear_field_error, form_of, secondary_button, set_field_error, while_alive
 
 from .settings_certificates_ui import SettingsCertificatesMixin
 from .settings_reports_ui import SettingsReportsMixin
@@ -385,8 +385,8 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                 self._run_background(
                     lambda: self.security_service.create_backup("manual"),
                     lambda result: (
-                        load_backups(),
-                        load_audit_logs(),
+                        while_alive(backup_tree, load_backups)(),
+                        while_alive(audit_tree, load_audit_logs)(),
                         # O caminho e a entrega: quem faz backup precisa poder
                         # copiar para onde ele foi (F5.7).
                         self._show_report(

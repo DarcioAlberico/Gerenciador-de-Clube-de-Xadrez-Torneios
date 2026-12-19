@@ -16,7 +16,7 @@ import customtkinter as ctk
 
 from src.services.rating.history import rating_history_lines
 
-from ...components import FormStack, debounce, secondary_button
+from ...components import FormStack, debounce, secondary_button, while_alive
 from ...i18n import t
 from ...support import (
     CLUB_KIND_LABELS,
@@ -463,6 +463,9 @@ class MembersView:
             select_row(self.tree, member_id, self._on_select, self.clear_form)
 
     def _after_import(self) -> None:
+        while_alive(self.tree, self._reload_everything)()
+
+    def _reload_everything(self) -> None:
         self.reload_categories()
         self.reload_level_filter()
         self.reload_class_filter()

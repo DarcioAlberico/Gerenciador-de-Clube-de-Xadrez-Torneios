@@ -15,7 +15,7 @@ from ..support import (
     Path,
 )
 from src.services.rating.history import rating_history_lines
-from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce
+from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce, while_alive
 from .shared.options import OptionMenuState, club_label
 from .shared.tables import select_row
 
@@ -534,7 +534,7 @@ class CalendarRankingMixin:
                         "Sem performance suficiente: {skipped}\n"
                         "Convidados externos ignorados: {external}".format(**result)
                     )
-                    load_ranking()
+                    while_alive(tree, load_ranking)()
 
                 self._run_background(
                     lambda: self.internal_rating_service.apply_tournament_ratings(
