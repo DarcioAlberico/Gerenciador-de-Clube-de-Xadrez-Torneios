@@ -256,9 +256,15 @@ class IntegrationTab(_Tab):
     def load(self, member: Mapping[str, Any] | None = None) -> None:
         """Os campos são preenchidos com o cadastro (view)."""
 
+    def _usernames(self) -> tuple[str, str]:
+        return (
+            self.entries["lichess_username"].get().strip(),
+            self.entries["chesscom_username"].get().strip(),
+        )
+
     def _sync(self) -> None:
-        lichess = self.entries["lichess_username"].get().strip()
-        chesscom = self.entries["chesscom_username"].get().strip()
+        consultados = self._usernames()
+        lichess, chesscom = consultados
         if not lichess and not chesscom:
             self.host._show_warning(t("members.online.error.username"))
             return
@@ -277,8 +283,13 @@ class IntegrationTab(_Tab):
 
         def aplicar(resultado: tuple[int, int]) -> None:
             blitz, rapido = resultado
-            for chave, valor in (("online_blitz_rating", blitz), ("online_rapid_rating", rapido)):
-                while_alive(self.entries[chave], _set)(self.entries[chave], valor)
+            # A consulta demora: o formulário pode já ser o de outro membro.
+            if not self.sync_button.winfo_exists() or self._usernames() != consultados:
+                usuarios = " / ".join(filter(None, consultados))
+                self.host._show_info(t("members.online.moved", users=usuarios, blitz=blitz, rapid=rapido))
+                return
+            _set(self.entries["online_blitz_rating"], blitz)
+            _set(self.entries["online_rapid_rating"], rapido)
             self.host._show_info(t("members.online.done", blitz=blitz, rapid=rapido))
 
         self.host._run_background(

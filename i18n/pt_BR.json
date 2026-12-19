@@ -901,6 +901,7 @@
   "members.online.field.blitz": "Rating Online Blitz",
   "members.online.field.chesscom": "Chess.com Username",
   "members.online.field.lichess": "Lichess Username",
+  "members.online.moved": "Os ratings de {users} chegaram depois que o formulário mudou.\nBlitz: {blitz} | Rapid: {rapid}\nNada foi preenchido: selecione o membro e sincronize de novo.",
   "members.online.field.rapid": "Rating Online Rapid",
   "members.option.no_class": "Sem turma",
   "members.option.no_level": "Sem nível",
