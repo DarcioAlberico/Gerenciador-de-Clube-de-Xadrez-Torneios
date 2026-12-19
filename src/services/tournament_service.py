@@ -14,7 +14,7 @@ from dataclasses import dataclass, field as dataclass_field
 from typing import Any, Iterable, Mapping, Sequence, TYPE_CHECKING
 
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
-from src.core.database_tournament_core import default_pairing_system
+from src.core.tournament_defaults import default_pairing_system
 from src.domain.dates import Data, DateError, normalize_date, parse_date
 from src.services.constants import *
 from src.domain.numbers import BYE_POINTS, setting_number

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from src.core.database import Database
-from src.core.database_tournament_core import default_tiebreak_engine
+from src.core.tournament_defaults import default_tiebreak_engine
 from src.domain.numbers import setting_number
 from src.core.operator import SYSTEM_ACTOR
 from src.services.transactions import atomic

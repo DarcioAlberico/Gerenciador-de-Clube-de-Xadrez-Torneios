@@ -9,18 +9,17 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import secrets
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from src.domain.numbers import setting_number
 from src.services.categories import from_row as category_from_row
 
 from ._database_base import _DatabaseInfra
 from .categories import AUTO_CATEGORY_VALUES, competition_category_payload, reference_year
+from .tournament_defaults import default_pairing_system, default_tiebreak_engine, draw_initial_color
+from .tournament_settings_columns import settings_to_save
 
 logger = logging.getLogger(__name__)
 
@@ -47,59 +46,21 @@ _TEAM = _ArbitrationSubject("team", "teams", "requested_team_byes", "prohibited_
 _BYE_TYPES = frozenset({"F", "H", "Z"})
 
 
+# O que a duplicação leva junto, na ordem de exibição de cada tabela.
+_DUPLICATED_TABLES = {
+    "tournament_categories": "position, id",
+    "round_schedule": "round_number",
+    "tournament_prizes": "position, id",
+    "report_layouts": "report_key",
+}
+
+
 def _normalized_bye_type(bye_type: str) -> str:
     """F, H ou Z, em maiúscula; vazio vale H (meio ponto)."""
     normalized = str(bye_type or "H").strip().upper()
     if normalized not in _BYE_TYPES:
         raise ValueError("Tipo de bye inválido (use F, H ou Z).")
     return normalized
-
-
-def default_pairing_system() -> str:
-    """Motor de pareamento padrão para novos torneios.
-
-    Produção usa o Gacrux (motor FIDE oficial). Lido em runtime para que os
-    testes possam forçar o motor próprio via ALBERICUS_DEFAULT_PAIRING_SYSTEM
-    (ver tests/conftest.py) — suite rápida e determinística, sem subprocesso.
-    """
-    return os.environ.get("ALBERICUS_DEFAULT_PAIRING_SYSTEM", "gacrux_swiss")
-
-
-INITIAL_COLORS = ("W", "B")
-
-
-def normalize_initial_color(value: Any) -> str:
-    """'W', 'B' ou '' (sem cor gravada). Aceita 'w'/'b' e 'white1'/'black1'."""
-    texto = str(value or "").strip().upper()
-    if texto in ("WHITE1", "WHITE"):
-        return "W"
-    if texto in ("BLACK1", "BLACK"):
-        return "B"
-    return texto if texto in INITIAL_COLORS else ""
-
-
-def draw_initial_color() -> str:
-    """Sorteio da cor inicial (RGS-14; C.04.3: a cor inicial e sorteada).
-
-    ALBERICUS_INITIAL_COLOR fixa o resultado — os testes usam para que o motor
-    reserva continue determinístico, como `default_pairing_system`.
-    """
-    fixa = normalize_initial_color(os.environ.get("ALBERICUS_INITIAL_COLOR"))
-    if fixa:
-        return fixa
-    return secrets.choice(INITIAL_COLORS)
-
-
-def default_tiebreak_engine() -> str:
-    """Motor de desempate/classificacao padrão para novos torneios.
-
-    Produção usa o Gacrux (motor FIDE oficial, tiebreakchecker.py). Lido em
-    runtime para que os testes possam forçar o motor próprio via
-    ALBERICUS_DEFAULT_TIEBREAK_ENGINE (ver tests/conftest.py) — suite rápida e
-    determinística, sem subprocesso.
-    """
-    return os.environ.get("ALBERICUS_DEFAULT_TIEBREAK_ENGINE", "gacrux")
-
 
 
 def _as_ints(*valores: Any) -> tuple[int, ...]:
@@ -277,10 +238,9 @@ class TournamentCoreMixin(_DatabaseInfra):
             # RG2-17: cópia por lista de EXCLUSÃO. A lista de inclusão escrita à
             # mão não acompanhou ORG-01..04 e perdia ajustes; coluna nova agora
             # entra na cópia sem ninguém lembrar.
-            copiar = [
-                coluna for coluna in sorted(self._table_columns(connection, "tournaments"))
-                if coluna not in DUPLICATE_RESET_TOURNAMENT_COLUMNS and coluna != "name"
-            ]
+            copiar = sorted(
+                self._table_columns(connection, "tournaments") - DUPLICATE_RESET_TOURNAMENT_COLUMNS - {"name"}
+            )
             colunas = ["name", "status", "created_at", *copiar]
             valores = [new_name.strip(), "draft", self.now(), *(source[coluna] for coluna in copiar)]
             cursor = connection.execute(
@@ -289,124 +249,42 @@ class TournamentCoreMixin(_DatabaseInfra):
             )
             new_tournament_id = int(cursor.lastrowid)
             self._ensure_tournament_settings(connection, source_tournament_id)
+            # A linha nasce pelo caminho normal (é ele que sorteia a cor inicial).
             self._ensure_tournament_settings(connection, new_tournament_id)
-            ajustes = [
-                coluna for coluna in sorted(self._table_columns(connection, "tournament_settings"))
-                if coluna not in DUPLICATE_RESET_SETTINGS_COLUMNS
-            ]
+            ajustes = sorted(self._table_columns(connection, "tournament_settings") - DUPLICATE_RESET_SETTINGS_COLUMNS)
             connection.execute(
                 f"""
                 UPDATE tournament_settings
                 SET {", ".join(f"{coluna} = src.{coluna}" for coluna in ajustes)}, updated_at = ?
                 FROM tournament_settings AS src
-                WHERE tournament_settings.tournament_id = ?
-                  AND src.tournament_id = ?
+                WHERE tournament_settings.tournament_id = ? AND src.tournament_id = ?
                 """,
                 (self.now(), new_tournament_id, source_tournament_id),
             )
-            categorias = [
-                coluna for coluna in sorted(self._table_columns(connection, "tournament_categories"))
-                if coluna not in {"id", "tournament_id", "created_at"}
-            ]
-            connection.execute(
-                f"""
-                INSERT INTO tournament_categories (tournament_id, created_at, {", ".join(categorias)})
-                SELECT ?, ?, {", ".join(categorias)}
-                FROM tournament_categories
-                WHERE tournament_id = ?
-                ORDER BY position, id
-                """,
-                (new_tournament_id, self.now(), source_tournament_id),
-            )
-            schedules = connection.execute(
-                """
-                SELECT round_number, date, time, venue, time_control, rest_day
-                FROM round_schedule
-                WHERE tournament_id = ?
-                ORDER BY round_number
-                """,
-                (source_tournament_id,),
-            ).fetchall()
-            connection.executemany(
-                """
-                INSERT INTO round_schedule (
-                    tournament_id, round_number, date, time, venue, time_control,
-                    rest_day, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        new_tournament_id,
-                        int(row["round_number"]),
-                        str(row["date"] or ""),
-                        str(row["time"] or ""),
-                        str(row["venue"] or ""),
-                        str(row["time_control"] or ""),
-                        int(row["rest_day"] or 0),
-                        self.now(),
-                    )
-                    for row in schedules
-                ],
-            )
-            prizes = connection.execute(
-                """
-                SELECT kind, label, category, rank_from, rank_to, amount,
-                       cumulative, currency, position
-                FROM tournament_prizes
-                WHERE tournament_id = ?
-                ORDER BY position, id
-                """,
-                (source_tournament_id,),
-            ).fetchall()
-            connection.executemany(
-                """
-                INSERT INTO tournament_prizes (
-                    tournament_id, kind, label, category, rank_from, rank_to,
-                    amount, cumulative, currency, position, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        new_tournament_id,
-                        str(row["kind"] or "overall"),
-                        str(row["label"] or ""),
-                        str(row["category"] or ""),
-                        int(row["rank_from"] or 1),
-                        int(row["rank_to"] or row["rank_from"] or 1),
-                        float(row["amount"] or 0.0),
-                        int(row["cumulative"] or 0),
-                        str(row["currency"] or ""),
-                        int(row["position"] or 0),
-                        self.now(),
-                    )
-                    for row in prizes
-                ],
-            )
-            layouts = connection.execute(
-                """
-                SELECT report_key, columns_json
-                FROM report_layouts
-                WHERE tournament_id = ?
-                """,
-                (source_tournament_id,),
-            ).fetchall()
-            connection.executemany(
-                """
-                INSERT INTO report_layouts (
-                    tournament_id, report_key, columns_json, updated_at
-                ) VALUES (?, ?, ?, ?)
-                """,
-                [
-                    (
-                        new_tournament_id,
-                        str(row["report_key"] or ""),
-                        str(row["columns_json"] or "[]"),
-                        self.now(),
-                    )
-                    for row in layouts
-                ],
-            )
+            for table, order in _DUPLICATED_TABLES.items():
+                self._copy_tournament_rows(connection, table, source_tournament_id, new_tournament_id, order)
             return new_tournament_id
+
+    def _copy_tournament_rows(
+        self,
+        connection: sqlite3.Connection,
+        table: str,
+        source_id: int,
+        target_id: int,
+        order: str,
+    ) -> None:
+        """Copia as linhas de ``table`` de um torneio para outro."""
+        columns = self._table_columns(connection, table)
+        stamps = sorted(columns & {"created_at", "updated_at"})
+        copied = sorted(columns - {"id", "tournament_id", *stamps})
+        connection.execute(
+            f"""
+            INSERT INTO {table} ({", ".join(["tournament_id", *stamps, *copied])})
+            SELECT {", ".join(["?"] * (1 + len(stamps)) + copied)}
+            FROM {table} WHERE tournament_id = ? ORDER BY {order}
+            """,
+            (target_id, *[self.now()] * len(stamps), source_id),
+        )
 
     def delete_tournament(self, tournament_id: int) -> None:
         with self.connect() as connection:
@@ -499,135 +377,22 @@ class TournamentCoreMixin(_DatabaseInfra):
         tournament_id: int,
         data: dict[str, Any],
     ) -> None:
+        """Grava os ajustes recebidos; o que não veio em ``data`` fica como está."""
+        values = settings_to_save(data)
         with self.connect() as connection:
             self._ensure_tournament_settings(connection, tournament_id)
-            incoming = dict(data)
-            current = connection.execute(
-                """
-                SELECT *
-                FROM tournament_settings
-                WHERE tournament_id = ?
-                """,
-                (tournament_id,),
-            ).fetchone()
-            merged = dict(current) if current else {}
-            referencia_antes = str(merged.get("category_reference_date") or "")
-            merged.update(incoming)
-            data = merged
+            reference_before = connection.execute(
+                "SELECT category_reference_date FROM tournament_settings WHERE tournament_id = ?", (tournament_id,)
+            ).fetchone()[0]
             connection.execute(
-                """
+                f"""
                 UPDATE tournament_settings
-                SET fide_event_id = ?, organizer = ?, website = ?, contact_email = ?,
-                    director = ?, chief_arbiter = ?, arbiters = ?, federation = ?,
-                    state = ?, categories = ?, cutoff_date = ?, comments = ?,
-                    prizes = ?, initial_order = ?, tournament_type = ?, tournament_profile = ?,
-                    allow_public_registration = ?, allow_player_result_edit = ?,
-                    allow_dangerous_changes = ?, disable_bye = ?,
-                    late_entry_points = ?, accelerated_system = ?,
-                    hide_standings = ?, calculate_performance = ?,
-                    pairing_system = ?, tiebreak_engine = ?, tiebreak_strict = ?,
-                    max_requested_byes = ?, last_requested_bye_round = ?,
-                    acceleration_method = ?, round_robin_double = ?,
-                    knockout_third_place = ?,
-                    hide_color_names = ?, show_opponents_in_standings = ?,
-                    tiebreak_sequence = ?, team_tiebreak_sequence = ?,
-                    prize_policy = ?, prize_tax_percent = ?,
-                    team_boards_count = ?, team_match_win_points = ?,
-                    team_match_draw_points = ?, team_match_loss_points = ?,
-                    team_pairing_method = ?, team_standing_primary = ?,
-                    team_standing_secondary = ?, team_fixed_board_order = ?,
-                    team_board_order_policy = ?, team_reserve_policy = ?,
-                    team_lineup_deadline = ?, team_rating_tolerance = ?,
-                    team_max_substitutions = ?,
-                    rating_fee_fide = ?, rating_fee_cbx = ?, rating_fee_lbx = ?,
-                    rating_speed = ?, rating_regulation = ?,
-                    category_reference_date = ?,
-                    prize_tie_split = ?, prize_exclude_withdrawn = ?,
-                    late_tolerance_minutes = ?, initial_color = ?,
-                    archived = ?, updated_at = ?
+                SET {"".join(f"{column} = ?, " for column in values)}updated_at = ?
                 WHERE tournament_id = ?
                 """,
-                (
-                    str(data.get("fide_event_id", "")).strip(),
-                    str(data.get("organizer", "")).strip(),
-                    str(data.get("website", "")).strip(),
-                    str(data.get("contact_email", "")).strip(),
-                    str(data.get("director", "")).strip(),
-                    str(data.get("chief_arbiter", "")).strip(),
-                    str(data.get("arbiters", "")).strip(),
-                    str(data.get("federation", "")).strip(),
-                    str(data.get("state", "")).strip(),
-                    str(data.get("categories", "")).strip(),
-                    str(data.get("cutoff_date", "")).strip(),
-                    str(data.get("comments", "")).strip(),
-                    str(data.get("prizes", "")).strip(),
-                    str(data.get("initial_order", "rating")).strip() or "rating",
-                    str(data.get("tournament_type", "real")).strip() or "real",
-                    str(data.get("tournament_profile", "free")).strip() or "free",
-                    int(data.get("allow_public_registration", 0) or 0),
-                    int(data.get("allow_player_result_edit", 0) or 0),
-                    int(data.get("allow_dangerous_changes", 0) or 0),
-                    int(data.get("disable_bye", 0) or 0),
-                    float(data.get("late_entry_points", 0.0) or 0.0),
-                    int(data.get("accelerated_system", 0) or 0),
-                    int(data.get("hide_standings", 0) or 0),
-                    int(data.get("calculate_performance", 0) or 0),
-                    str(data.get("pairing_system", default_pairing_system())).strip() or default_pairing_system(),
-                    str(data.get("tiebreak_engine", default_tiebreak_engine())).strip() or default_tiebreak_engine(),
-                    int(data.get("tiebreak_strict", 0) or 0),
-                    int(data.get("max_requested_byes", 0) or 0),
-                    int(data.get("last_requested_bye_round", 0) or 0),
-                    str(data.get("acceleration_method", "none")).strip() or "none",
-                    int(data.get("round_robin_double", 0) or 0),
-                    int(data.get("knockout_third_place", 0) or 0),
-                    int(data.get("hide_color_names", 0) or 0),
-                    int(data.get("show_opponents_in_standings", 0) or 0),
-                    str(data.get("tiebreak_sequence", "")),
-                    str(data.get("team_tiebreak_sequence", "")),
-                    str(data.get("prize_policy", "best_only")).strip() or "best_only",
-                    float(data.get("prize_tax_percent", 0.0) or 0.0),
-                    int(data.get("team_boards_count", 4) or 4),
-                    setting_number(data, "team_match_win_points", 2.0),
-                    setting_number(data, "team_match_draw_points", 1.0),
-                    float(data.get("team_match_loss_points", 0.0) or 0.0),
-                    str(data.get("team_pairing_method", "swiss")).strip() or "swiss",
-                    str(data.get("team_standing_primary", "match_points")).strip() or "match_points",
-                    str(data.get("team_standing_secondary", "game_points")).strip() or "game_points",
-                    int(data.get("team_fixed_board_order", 1) or 0),
-                    str(data.get("team_board_order_policy", "fixed")).strip() or "fixed",
-                    str(data.get("team_reserve_policy", "same_team")).strip() or "same_team",
-                    str(data.get("team_lineup_deadline", "")).strip(),
-                    int(data.get("team_rating_tolerance", 0) or 0),
-                    int(data.get("team_max_substitutions", 0) or 0),
-                    float(data.get("rating_fee_fide", 0.0) or 0.0),
-                    float(data.get("rating_fee_cbx", 0.0) or 0.0),
-                    float(data.get("rating_fee_lbx", 0.0) or 0.0),
-                    str(data.get("rating_speed", "")).strip(),
-                    str(data.get("rating_regulation", "")).strip(),
-                    str(data.get("category_reference_date", "")).strip(),
-                    str(data.get("prize_tie_split", "equal")).strip() or "equal",
-                    int(data.get("prize_exclude_withdrawn", 0) or 0),
-                    int(data.get("late_tolerance_minutes", 0) or 0),
-                    normalize_initial_color(data.get("initial_color")),
-                    int(data.get("archived", 0) or 0),
-                    self.now(),
-                    tournament_id,
-                ),
+                (*values.values(), self.now(), tournament_id),
             )
-            if "pairing_method" in incoming:
-                connection.execute(
-                    """
-                    UPDATE tournament_settings
-                    SET pairing_method = ?, updated_at = ?
-                    WHERE tournament_id = ?
-                    """,
-                    (
-                        str(data.get("pairing_method") or "swiss").strip() or "swiss",
-                        self.now(),
-                        tournament_id,
-                    ),
-                )
-        if str(incoming.get("category_reference_date", referencia_antes) or "") != referencia_antes:
+        if values.get("category_reference_date", reference_before) != reference_before:
             # RG2-15: a data de referência define a idade de todos os inscritos.
             self.refresh_player_categories(tournament_id)
 

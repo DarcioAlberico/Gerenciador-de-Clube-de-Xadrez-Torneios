@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Mapping
 
-from src.core.database_tournament_core import draw_initial_color, normalize_initial_color
+from src.core.tournament_defaults import draw_initial_color, normalize_initial_color
 from src.services.pairing.constraints import seeding_order
 
 logger = logging.getLogger(__name__)
