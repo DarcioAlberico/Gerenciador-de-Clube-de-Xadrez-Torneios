@@ -61,6 +61,8 @@ def unprotect(value: str) -> str:
 
 def _call(function: str, data: bytes) -> tuple[bool, bytes, int]:
     """Chama a DPAPI; devolve (deu certo, dados, código do erro)."""
+    if sys.platform != "win32":  # sem DPAPI; o mypy do CI (Linux) também lê esta linha
+        return False, b"", 0
     windll: Any = ctypes.windll
     buffer = ctypes.create_string_buffer(data)
     in_blob = _DataBlob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char)))
