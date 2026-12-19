@@ -55,6 +55,9 @@ class VariaveisTest(unittest.TestCase):
     def test_sem_valor_fica_em_branco_e_ponto_vale_zero(self) -> None:
         self.assertEqual("||0", fill_plain("{clube}|{posicao_numero}|{pontos}", self.ANA))
 
+    def test_aspas_saem_como_aspas(self) -> None:
+        self.assertEqual('O "Gambito" de "Ana"', fill_template('O "Gambito" de {nome}', {"name": '"Ana"'}))
+
     def test_tipo_prefere_o_rotulo(self) -> None:
         self.assertEqual("aluno", fill_plain("{tipo}", self.ANA))
         self.assertEqual("Aluno", fill_plain("{tipo}", {**self.ANA, "type_label": "Aluno"}))

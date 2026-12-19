@@ -38,6 +38,9 @@ class BibliotecaTest(CoreServiceTestCase):
     def test_partida_em_pgn_mostra_onde_ela_chegou(self) -> None:
         self.assertEqual("r1bqkbnr/1ppp1ppp/p1n5/1B2p3", board_of(PARTIDA).board_fen()[:28])
 
+    def test_lances_sem_cabecalho_tambem_sao_pgn(self) -> None:
+        self.assertEqual("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR", board_of("1. e4").board_fen())
+
     def test_item_em_pgn_sai_com_tabuleiro(self) -> None:
         item = self.biblioteca.save_item({"title": "Mate em 1", "fen_pgn": PROBLEMA})
         apostila = self._apostila(item)
@@ -70,6 +73,38 @@ class BibliotecaTest(CoreServiceTestCase):
         self.assertIn("Sem solução cadastrada.", professor.read_text(encoding="utf-8"))
         aluno = self.biblioteca.export_collection_html(apostila, self.pasta, for_student=True)
         self.assertNotIn("Gabarito", aluno.read_text(encoding="utf-8"))
+
+    def test_pdf_traz_descricao_enunciado_numero_e_gabarito(self) -> None:
+        item = self.biblioteca.save_item(
+            {"title": "Torre", "content": "Brancas jogam", "fen_pgn": MATE, "solution": "Ta8 mate"}
+        )
+        self.biblioteca.save_collection({"name": "Mates", "description": "Aula de terça", "items": [item]})
+        apostila = int(self.biblioteca.list_collections()[0]["id"])
+        paginas = PdfReader(self.biblioteca.export_collection_pdf(apostila, self.pasta, for_student=False)).pages
+        for trecho in ("Aula de terça", "1. Torre", "Brancas jogam"):
+            self.assertIn(trecho, paginas[0].extract_text())
+        self.assertIn("1. Torre", paginas[1].extract_text())
+        self.assertIn("Ta8 mate", paginas[1].extract_text())
+
+    def test_arquivo_diz_para_quem_e_e_de_qual_apostila(self) -> None:
+        apostila = self._apostila(self.biblioteca.save_item({"title": "Estudo"}), nome="Final: torre")
+        for exportar, extensao in (
+            (self.biblioteca.export_collection_html, "html"),
+            (self.biblioteca.export_collection_pdf, "pdf"),
+        ):
+            with self.subTest(extensao=extensao):
+                self.assertEqual(
+                    f"Apostila_Final__torre_Aluno_{apostila}.{extensao}", exportar(apostila, self.pasta).name
+                )
+                self.assertEqual(
+                    f"Apostila_Final__torre_Professor_{apostila}.{extensao}",
+                    exportar(apostila, self.pasta, for_student=False).name,
+                )
+
+    def test_salvar_de_novo_edita_o_mesmo_item(self) -> None:
+        item = self.biblioteca.save_item({"title": "Antes"})
+        self.assertEqual(item, self.biblioteca.save_item({"title": "Depois"}, item))
+        self.assertEqual(["Depois"], [linha["title"] for linha in self.biblioteca.list_items()])
 
     def test_itens_saem_na_ordem_da_apostila(self) -> None:
         b = self.biblioteca.save_item({"title": "B"})

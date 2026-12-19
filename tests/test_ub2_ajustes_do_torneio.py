@@ -24,7 +24,7 @@ class SalvarAjustesTest(CoreServiceTestCase):
             "prize_tie_split": "equal", "team_standing_primary": "match_points",
             "team_standing_secondary": "game_points", "team_board_order_policy": "fixed",
             "team_reserve_policy": "same_team", "team_boards_count": 4, "team_match_win_points": 2.0,
-            "team_match_draw_points": 1.0, "late_entry_points": 0.0, "archived": 0,
+            "team_match_draw_points": 1.0, "team_match_loss_points": 0.0, "late_entry_points": 0.0, "archived": 0,
         }
         for valor in (None, ""):
             with self.subTest(valor=valor):
