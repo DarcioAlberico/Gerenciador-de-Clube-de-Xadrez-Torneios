@@ -103,7 +103,7 @@ class PhotoAlbumService:
         if generate_gallery:
             gallery_path = directory / "index.html"
             if gallery_path.exists() and not is_our_gallery(
-                gallery_path.read_text(encoding="utf-8", errors="replace")
+                gallery_path.read_text(encoding="utf-8", errors="ignore")
             ):
                 raise AppError(
                     "A pasta já tem um index.html que não é de um álbum do Albericus, e ele seria substituído. "
