@@ -147,7 +147,7 @@ class ReportWritersMixin:
 
         workbook = Workbook()
         sheet = workbook.active
-        sheet.title = title[:31]
+        sheet.title = ReportWritersMixin._unique_sheet_name(title, set())
         sheet.append(headers)
         for cell in sheet[1]:
             cell.font = Font(bold=True)
