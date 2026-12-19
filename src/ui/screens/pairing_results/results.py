@@ -96,12 +96,12 @@ class ResultEntryMixin:
                 self.result_option.set((pairing_detail or {}).get("result") or "")
                 return False
             anterior = self._current_entry_result(int(pairing_id))
-            linha = self._selected_row_index()
+            seguinte = self._entry_after_selected()
             self.pairing_service.update_result(
                 self.current_tournament_id, pairing_id, result, ""
             )
             self._load_selected_round_pairings()
-            self._select_row_after(linha)
+            self._select_entry(seguinte)
             self._offer_result_undo(int(pairing_id), pairing_detail, applied=result, previous=anterior)
             return True
         except Exception as exc:
@@ -236,12 +236,7 @@ class ResultEntryMixin:
         if not hasattr(self, "pairing_tree") or not self.pairing_tree.winfo_exists():
             return
         self._load_selected_round_pairings()
-        for item, pairing_id in getattr(self, "pairing_row_map", {}).items():
-            if pairing_id == entry_id:
-                self.pairing_tree.selection_set(item)
-                self.pairing_tree.focus(item)
-                self.pairing_tree.see(item)
-                break
+        self._select_entry(entry_id)
 
     def _prompt_bye_edit_warning(self, default_result: str, chosen_result: str) -> str:
         """Aviso de editar um BYE — o diálogo de cores contraditórias do P3-10.
@@ -284,24 +279,29 @@ class ResultEntryMixin:
             self._show_error(exc)
             return "break"
 
-    def _selected_row_index(self) -> int:
-        """Posição da mesa selecionada na tabela; ``-1`` sem seleção."""
-        selecionadas = self.pairing_tree.selection()
-        linhas = list(self.pairing_tree.get_children())
-        return linhas.index(selecionadas[0]) if selecionadas and selecionadas[0] in linhas else -1
-
-    def _select_row_after(self, index: int) -> None:
-        """Depois de gravar, o cursor vai para a linha SEGUINTE (RG2-36.7).
+    def _entry_after_selected(self) -> int | None:
+        """A mesa para onde o cursor vai depois de gravar: a da linha SEGUINTE (RG2-36.7).
 
         Uma regra só para o botão, o Enter e as teclas de resultado: o botão
         mandava para a primeira pendente e o teclado para a linha de baixo, e o
-        árbitro não sabia onde o cursor ia cair. Na última linha fica a
-        primeira pendente, que a recarga já escolheu.
+        árbitro não sabia onde o cursor ia cair. ``None`` na última linha: fica
+        a primeira pendente, que a recarga já escolheu.
+
+        É a mesa, e não a posição: com a tabela ordenada por resultado, a linha
+        recém-lançada muda de lugar e a posição seguinte passa a ser de outra.
         """
-        linhas = list(self.pairing_tree.get_children())
-        if index < 0 or index + 1 >= len(linhas):
-            return
-        alvo = linhas[index + 1]
-        self.pairing_tree.selection_set(alvo)
-        self.pairing_tree.focus(alvo)
-        self.pairing_tree.see(alvo)
+        selecionadas = self.pairing_tree.selection()
+        if not selecionadas:
+            return None
+        linhas = self.pairing_tree.get_children()
+        seguintes = linhas[linhas.index(selecionadas[0]) + 1:]
+        return next((self.pairing_row_map[i] for i in seguintes if i in self.pairing_row_map), None)
+
+    def _select_entry(self, entry_id: int | None) -> None:
+        """Põe o cursor na mesa (ou tabuleiro) indicada, se ela está na tabela."""
+        for item, mesa in getattr(self, "pairing_row_map", {}).items():
+            if mesa == entry_id:
+                self.pairing_tree.selection_set(item)
+                self.pairing_tree.focus(item)
+                self.pairing_tree.see(item)
+                return

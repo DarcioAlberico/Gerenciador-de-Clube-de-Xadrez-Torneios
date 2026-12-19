@@ -391,8 +391,7 @@ class CertificatesView:
     def reload_recipients(self) -> None:
         self.tree.delete(*self.tree.get_children())
         self.state.recipients = {}
-        for coluna, titulo in zip(RECIPIENT_COLUMNS, table_headings(self.context()), strict=True):
-            self.tree.heading(coluna, text=titulo)
+        self.tree.rename_headings(dict(zip(RECIPIENT_COLUMNS, table_headings(self.context()), strict=True)))
         try:
             linhas = self.controller.recipient_rows(self.context(), self.source_id())
         except Exception as exc:

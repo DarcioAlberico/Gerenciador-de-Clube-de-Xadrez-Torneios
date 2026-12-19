@@ -120,12 +120,7 @@ class RoundFlowMixin:
         if not mesa or not hasattr(self, "pairing_tree"):
             return
         self._show_round(int(mesa["round_id"]))
-        for item, pid in getattr(self, "pairing_row_map", {}).items():
-            if pid == int(pairing_id):
-                self.pairing_tree.selection_set(item)
-                self.pairing_tree.focus(item)
-                self.pairing_tree.see(item)
-                return
+        self._select_entry(int(pairing_id))
 
     def _confirm_and_close_round(self, rodada: dict[str, Any]) -> None:
         """Fechar rodada com a lista de pendencias na frente (RGS-25)."""
@@ -199,12 +194,7 @@ class RoundFlowMixin:
             return
         anterior = self._selected_pairing_id()
         self._load_selected_round_pairings()
-        for item, pairing_id in getattr(self, "pairing_row_map", {}).items():
-            if pairing_id == anterior:
-                self.pairing_tree.selection_set(item)
-                self.pairing_tree.focus(item)
-                self.pairing_tree.see(item)
-                break
+        self._select_entry(anterior)
 
     # ---- Reconciliação dos retratos em segundo plano (RGS-10) ------------- #
 
