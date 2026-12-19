@@ -24,6 +24,7 @@ from src.services.federation_exporters.trf16_records import (
     arbiter_text as _trf16_arbiter_text,
     tournament_type_text as _trf16_tournament_type_text,
 )
+from src.services.export_renderers import PAIRING_HEADERS, TEAM_PAIRING_HEADERS
 from src.services.fide_norms import build_norm_report
 from src.domain.fide_player import effective_federation, fide_ascii, fide_rating, seed_rating, trf_sex
 from src.services.fide_rating import build_fide_report_rows
@@ -274,12 +275,11 @@ class FederationReportsMixin:
             [list(row) for row in standings_rows],
         )
 
-        pairing_headers: list[str] | None = None
         pairing_rows: list[list[Any]] = []
         warnings: list[str] = []
         for round_data in sorted(self.db.list_rounds(tournament_id), key=lambda item: item["number"]):
             try:
-                _, headers, rows = self._pairings_section(round_data["id"])
+                _, _headers, rows = self._pairings_section(round_data["id"])
             except AppError as exc:
                 # A rodada fica fora do pacote, mas quem exporta fica sabendo.
                 logger.warning(
@@ -290,12 +290,12 @@ class FederationReportsMixin:
                 )
                 warnings.append(f"Rodada {round_data['number']} ficou fora do pacote: {exc}")
                 continue
-            if pairing_headers is None:
-                pairing_headers = ["Rodada", *headers]
             for row in rows:
                 pairing_rows.append([round_data["number"], *list(row)])
-        if pairing_headers is not None:
-            tables["Emparceiramentos"] = (headers_to_ascii(pairing_headers), pairing_rows)
+        # A tabela sai mesmo sem rodadas: na mesma pasta, o arquivo do torneio
+        # exportado antes ficava lá, como se fosse deste.
+        pairing_headers = TEAM_PAIRING_HEADERS if tournament.get("competition_type") == "team" else PAIRING_HEADERS
+        tables["Emparceiramentos"] = (headers_to_ascii(["Rodada", *pairing_headers]), pairing_rows)
 
         bundle = write_csv_bundle(tables, directory)
 

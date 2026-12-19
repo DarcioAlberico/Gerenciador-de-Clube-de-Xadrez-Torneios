@@ -50,6 +50,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+PAIRING_HEADERS = ["Mesa", "Brancas", "Rating", "Resultado", "Pretas", "Rating", QR_LINK_HEADER]
+TEAM_PAIRING_HEADERS = [
+    "Confronto", "Equipe A", "MP A", "Placar", "MP B", "Equipe B", "Tabuleiro", "Brancas", "Resultado", "Pretas",
+]
+
 
 class ReportRenderersMixin:
     def _pairings_section(self, round_id: int) -> tuple[str, list[str], list[list[Any]]]:
@@ -78,7 +83,7 @@ class ReportRenderersMixin:
             )
         return (
             f"Rodada {round_data['number']}",
-            ["Mesa", "Brancas", "Rating", "Resultado", "Pretas", "Rating", QR_LINK_HEADER],
+            PAIRING_HEADERS,
             rows,
         )
 
@@ -579,18 +584,7 @@ class ReportRenderersMixin:
                 )
         return (
             f"Rodada {round_data['number']}",
-            [
-                "Confronto",
-                "Equipe A",
-                "MP A",
-                "Placar",
-                "MP B",
-                "Equipe B",
-                "Tabuleiro",
-                "Brancas",
-                "Resultado",
-                "Pretas",
-            ],
+            TEAM_PAIRING_HEADERS,
             rows,
         )
 
