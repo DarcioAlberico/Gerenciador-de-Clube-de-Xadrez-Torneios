@@ -165,11 +165,11 @@ def build_pendencies(snapshot: HomeSnapshot) -> list[Pendency]:
             )
 
     if snapshot.defaulters:
-        rotulo = _plural(snapshot.defaulters, "mensalidade", "mensalidades")
+        rotulo = _plural(snapshot.defaulters, "membro", "membros")
         itens.append(
             Pendency(
                 "financeiro",
-                f"{snapshot.defaulters} {rotulo} em atraso",
+                f"{snapshot.defaulters} {rotulo} com mensalidade em atraso",
                 "Cobranças vencidas e ainda em aberto.",
                 "finance",
                 ATTENTION,

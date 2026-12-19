@@ -36,7 +36,7 @@ class DashboardService:
         self.db = db
 
     def overview(self) -> dict[str, Any]:
-        finance_summary = __import__('src.services.finance_service', fromlist=['FinanceService']).FinanceService(self.db).finance_summary()
+        finance_service = __import__('src.services.finance_service', fromlist=['FinanceService']).FinanceService(self.db)
         ranking = __import__('src.services.rating_service', fromlist=['InternalRatingService']).InternalRatingService(self.db).ranking(active_only=True)
         recent_tournaments = []
         for tournament in self.db.list_tournaments()[:5]:
@@ -52,14 +52,17 @@ class DashboardService:
         # New additions for Phase 4
         active_announcements = CommunicationService(self.db).get_active_announcements()
         
-        # Find defaulters (members with overdue payments)
-        all_payments = self.db._fetch_all("SELECT member_id, status FROM payments WHERE status = 'open' AND due_date < ?", (self.db.now()[:10],))
-        defaulters = list(set(p["member_id"] for p in all_payments))
-        
+        # Inadimplente é o membro com algo atrasado, pela regra do financeiro.
+        defaulters = {
+            payment["member_id"]
+            for payment in finance_service.payments_report()
+            if payment["effective_status"] == "late"
+        }
+
         return {
             "summary": self.db.club_summary(),
             "upcoming_events": __import__('src.services.event_service', fromlist=['EventService']).EventService(self.db).upcoming_events(limit=5),
-            "finance_summary": finance_summary,
+            "finance_summary": finance_service.finance_summary(),
             "ranking_leaders": ranking[:5],
             "recent_tournaments": recent_tournaments,
             "recent_sessions": self.db.list_training_sessions()[:5],

@@ -99,7 +99,7 @@ class ClubeTest(unittest.TestCase):
     def test_inadimplencia(self) -> None:
         itens = build_pendencies(HomeSnapshot(has_tournament=True, defaulters=1))
         financeiro = [p for p in itens if p.key == "financeiro"][0]
-        self.assertIn("1 mensalidade em atraso", financeiro.title)
+        self.assertIn("1 membro com mensalidade em atraso", financeiro.title)
         self.assertEqual("finance", financeiro.destination)
 
     def test_proximo_evento_com_contagem_dos_demais(self) -> None:
