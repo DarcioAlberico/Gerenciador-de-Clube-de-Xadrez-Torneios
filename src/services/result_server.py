@@ -10,6 +10,7 @@ Sem ``from __future__ import annotations`` de propósito: o FastAPI lê a
 anotação ``Request`` das rotas, importada dentro de ``build_app``.
 """
 
+import errno
 import socket
 from html import escape
 import threading
@@ -43,6 +44,30 @@ def lan_addresses() -> list[str]:
         if endereco not in vistos and not endereco.startswith(("127.", "169.254.", "0.")):
             vistos.append(endereco)
     return vistos
+
+
+def _reserve_port(host: str, port: int) -> socket.socket:
+    """O socket já preso à porta, para a recusa chegar a quem ligou o servidor.
+
+    Aberta só dentro da thread do uvicorn, a porta ocupada matava a thread
+    calada e o endereço morto ia impresso no QR. No Windows, o uso exclusivo
+    pega também o programa que ocupa a porta só em 127.0.0.1.
+    """
+    reserva = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM)
+    exclusivo = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+    try:
+        if exclusivo is not None:
+            reserva.setsockopt(socket.SOL_SOCKET, exclusivo, 1)
+        reserva.bind((host, port))
+    except OSError as exc:
+        reserva.close()
+        if exc.errno == errno.EADDRINUSE:
+            raise AppError(
+                f"Não foi possível ligar o servidor: a porta {port} já está em uso por outro programa "
+                "(talvez outro Albericus aberto). Feche-o e tente de novo."
+            ) from exc
+        raise AppError(f"Não foi possível ligar o servidor na porta {port}: {exc}") from exc
+    return reserva
 
 
 class LocalResultServer:
@@ -86,18 +111,22 @@ class LocalResultServer:
         except ImportError as exc:
             raise AppError("Instale fastapi e uvicorn para ativar o servidor local de resultados.") from exc
         app = build_app(self)
+        reserva = _reserve_port(self.host, self.port)
         config = uvicorn.Config(app, host=self.host, port=self.port, log_level="warning")
         self._server = uvicorn.Server(config)
-        self._thread = threading.Thread(target=self._server.run, daemon=True)
+        self._thread = threading.Thread(
+            target=self._server.run, kwargs={"sockets": [reserva]}, daemon=True
+        )
         self._thread.start()
         return self.url
 
     def publish_tournament(self, tournament_id: int, export_service: Any, mode: str = "publico") -> str:
         """Publica UM torneio, num modo fixo: é só ele que o portal serve (RG2-19)."""
+        url = self.start()
         self._published_tournament_id = int(tournament_id)
         self._export_service = export_service
         self._portal_mode = mode or "publico"
-        return f"{self.start()}/portal/{int(tournament_id)}"
+        return f"{url}/portal/{int(tournament_id)}"
 
     def stop(self) -> None:
         if self._server is not None:
