@@ -42,6 +42,22 @@ def _refuse_open_loans(item: Mapping[str, Any]) -> None:
         raise AppError("Não inative item com empréstimos em aberto.")
 
 
+def _over_saved(saved: Mapping[str, Any] | None, data: Mapping[str, Any], closing_date: str) -> dict[str, Any]:
+    """O que a tela não mandou (as datas, por exemplo) fica como está gravado.
+
+    Menos a data de encerramento quando a situação muda: ela era da anterior.
+    """
+    kept = dict(saved or {})
+    if data.get("status", kept.get("status")) != kept.get("status"):
+        kept.pop(closing_date, None)
+    return {**kept, **data}
+
+
+def _already_lent(saved: Mapping[str, Any] | None, item_id: int, status: str) -> bool:
+    """O item já saiu neste empréstimo: editar ou devolver não é emprestar de novo."""
+    return saved is not None and saved["item_id"] == item_id and (status != "open" or saved["status"] == "open")
+
+
 class InventoryService:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -49,6 +65,10 @@ class InventoryService:
     @requires("finance_write")
     def save_item(self, data: dict[str, Any], item_id: int | None = None) -> int:
         payload = self._validated_item_payload(data, item_id=item_id)
+        saved = self.db.get_inventory_item(item_id) if item_id else None
+        # A mesma trava do botão: só na passagem de ativo para inativo.
+        if saved and saved["active"] and not payload["active"]:
+            _refuse_open_loans(saved)
         return save_record(
             payload, item_id,
             get=self.db.get_inventory_item, create=self.db.create_inventory_item, update=self.db.update_inventory_item,
@@ -65,7 +85,8 @@ class InventoryService:
 
     @requires("finance_write")
     def save_loan(self, data: dict[str, Any], loan_id: int | None = None) -> int:
-        payload = self._validated_loan_payload(data, loan_id=loan_id)
+        saved = self.db.get_inventory_loan(loan_id) if loan_id else None
+        payload = self._validated_loan_payload(_over_saved(saved, data, "return_date"), saved)
         return save_record(
             payload, loan_id,
             get=self.db.get_inventory_loan, create=self.db.create_inventory_loan, update=self.db.update_inventory_loan,
@@ -85,7 +106,8 @@ class InventoryService:
 
     @requires("finance_write")
     def save_maintenance(self, data: dict[str, Any], maintenance_id: int | None = None) -> int:
-        payload = self._validated_maintenance_payload(data)
+        saved = self.db.get_inventory_maintenance(maintenance_id) if maintenance_id else None
+        payload = self._validated_maintenance_payload(_over_saved(saved, data, "resolved_date"))
         return save_record(
             payload, maintenance_id,
             get=self.db.get_inventory_maintenance, create=self.db.create_inventory_maintenance, update=self.db.update_inventory_maintenance,
@@ -183,7 +205,9 @@ class InventoryService:
             "notes": str(data.get("notes", "")),
         }
 
-    def _validated_loan_payload(self, data: dict[str, Any], loan_id: int | None = None) -> dict[str, Any]:
+    def _validated_loan_payload(
+        self, data: dict[str, Any], saved: Mapping[str, Any] | None
+    ) -> dict[str, Any]:
         try:
             item_id = int(data.get("item_id") or 0)
         except ValueError as exc:
@@ -191,7 +215,8 @@ class InventoryService:
         item = self.db.get_inventory_item(item_id)
         if not item:
             raise AppError("Item do empréstimo não encontrado.")
-        if not item.get("active"):
+        status = str(data.get("status", "open")).strip() or "open"
+        if not item.get("active") and not _already_lent(saved, item_id, status):
             raise AppError("Item inativo não pode ser emprestado.")
 
         try:
@@ -208,7 +233,6 @@ class InventoryService:
         if quantity <= 0:
             raise AppError("Quantidade do empréstimo deve ser maior que zero.")
 
-        status = str(data.get("status", "open")).strip() or "open"
         if status not in INVENTORY_LOAN_STATUSES:
             raise AppError("Status do empréstimo inválido.")
 
@@ -225,7 +249,9 @@ class InventoryService:
             return_date = ""
 
         if status == "open":
-            borrowed_other = self.db.inventory_item_open_loan_quantity(item_id, exclude_loan_id=loan_id)
+            borrowed_other = self.db.inventory_item_open_loan_quantity(
+                item_id, exclude_loan_id=saved["id"] if saved else None
+            )
             available = int(item.get("quantity_total") or 0) - borrowed_other
             if quantity > available:
                 raise AppError("Quantidade indisponível para empréstimo.")
