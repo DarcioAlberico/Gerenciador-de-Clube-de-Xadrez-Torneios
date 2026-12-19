@@ -14,7 +14,9 @@ seguinte). Cada teste limpa os próprios ``after`` e diálogos remanescentes.
 """
 from __future__ import annotations
 
+import time
 import unittest
+from collections.abc import Callable
 from tkinter import TclError
 
 import customtkinter as ctk
@@ -441,31 +443,33 @@ class DialogCanonicoTest(unittest.TestCase):
                     pass
         release_dead_ctk_windows()
 
+    def _esperar(self, condicao: Callable[[], bool], timeout: float = 5.0) -> bool:
+        """Espera em tempo de relógio: voltas de ``update()`` não medem tempo."""
+        prazo = time.monotonic() + timeout
+        while time.monotonic() < prazo:
+            self.root.update()
+            if condicao():
+                return True
+            time.sleep(0.02)
+        return False
+
     def test_escape_fecha_o_dialogo(self) -> None:
         # ~16 dos 21 diálogos ad-hoc não tinham este binding (P3-10).
         dialogo = Dialog(self.root, "Teste", size=(400, 300))
-        # O Tk **não entrega evento de teclado a janela ainda não mapeada**, e
-        # um `update()` solto não garante o mapeamento: sozinho o teste passa,
-        # na suite inteira (máquina ocupada) falha. `wait_visibility()` seria a
-        # espera certa, mas **bloqueia para sempre** se o gerenciador de
-        # janelas não mapear — trocar uma falha intermitente por um travamento
-        # e pior. Daí a espera limitada.
-        for _ in range(50):
-            if dialogo.winfo_ismapped():
-                break
-            dialogo.update()
-        # Até dez tentativas: com várias janelas abertas na mesma sessão de
-        # testes o primeiro Esc as vezes chega antes de o foco assentar, e o Tk
-        # o descarta em silêncio. Repetir e barato e limitado — `wait_visibility`
-        # ou um laço sem teto trocariam a intermitência por travamento.
-        for _ in range(10):
-            if not dialogo.winfo_exists():
-                break
-            dialogo.focus_force()
-            dialogo.update()
-            dialogo.event_generate("<Escape>")
-            self.root.update()
-        self.assertFalse(dialogo.winfo_exists())
+        self.assertTrue(dialogo.bind("<Escape>"), "o diálogo nasceu sem o binding de <Escape>")
+        # O Tk não entrega tecla a janela fora da tela, e o CTkToplevel se retira
+        # no próprio __init__ e só volta num after(5, ...). `wait_visibility()`
+        # travaria para sempre se a janela nunca aparecesse.
+        self.assertTrue(self._esperar(lambda: bool(dialogo.winfo_ismapped())), "o diálogo nunca apareceu")
+
+        def escapar() -> bool:
+            # O primeiro Esc pode se perder enquanto o foco assenta: repete.
+            if dialogo.winfo_exists():
+                dialogo.focus_force()
+                dialogo.event_generate("<Escape>")
+            return not dialogo.winfo_exists()
+
+        self.assertTrue(self._esperar(escapar), "o <Escape> não fechou o diálogo")
 
     def test_fechar_devolve_o_grab_ao_modal_pai(self) -> None:
         pai = Dialog(self.root, "Pai", size=(400, 300))

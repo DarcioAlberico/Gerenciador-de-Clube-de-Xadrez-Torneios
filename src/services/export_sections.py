@@ -1043,11 +1043,12 @@ class ReportSectionsMixin:
             sections.append(incidents)
         if tournament.get("competition_type") != "team":
             sections.append(self._category_winners_section(tournament_id))
-        # Premiação e taxas são opcionais: AppError quando não se aplicam.
-        try:
             sections.extend(self._prize_sections(tournament_id))
-        except AppError:
-            logger.debug("Secao de premiacao omitida do relatorio", exc_info=True)
+        else:
+            # A distribuição automática depende da classificação individual; por
+            # equipes a ata lista os prêmios anunciados, com espaço para quem recebeu.
+            sections.extend(self._announced_prizes_sections(tournament_id))
+        # As taxas são opcionais: AppError quando não se aplicam.
         try:
             sections.extend(self._rating_fee_sections(tournament_id))
         except AppError:
@@ -1056,6 +1057,28 @@ class ReportSectionsMixin:
             ("Árbitros e assinaturas", ["Nome", "Função", "FIDE ID", "Categoria", "Assinatura"], arbiter_rows)
         )
         return sections
+
+    def _announced_prizes_sections(self, tournament_id: int) -> list[tuple[str, list[str], list[list[Any]]]]:
+        """Prêmios cadastrados, sem vencedor: o que a ata por equipes pode afirmar."""
+        prizes = self.db.list_tournament_prizes(tournament_id)
+        if not prizes:
+            return []
+        rows = [
+            [
+                PRIZE_KINDS.get(str(prize["kind"]), str(prize["kind"])),
+                str(prize["label"] or ""),
+                str(prize["category"] or "-"),
+                f"{prize['rank_from']}-{prize['rank_to']}",
+                self._format_currency(prize["amount"]),
+                "",
+            ]
+            for prize in prizes
+        ]
+        total = sum(float(prize["amount"]) for prize in prizes)
+        rows.append(["", "Total anunciado", "", "", self._format_currency(total), ""])
+        return [
+            ("Premiação cadastrada", ["Tipo", "Prêmio", "Categoria", "Colocação", "Valor", "Recebido por"], rows)
+        ]
 
     def _incidents_section(
         self, tournament_id: int

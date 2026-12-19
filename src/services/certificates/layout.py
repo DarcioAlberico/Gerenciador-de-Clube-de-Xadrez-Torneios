@@ -67,11 +67,13 @@ def compute_zones(width: float, height: float, preset_key: str = "classic") -> P
     )
 
 
-def fit_font_size(text: str, max_width: float, base_size: float, char_factor: float = 0.5) -> float:
+def fit_font_size(
+    text: str, max_width: float, base_size: float, char_factor: float = 0.5, min_size: float = 10.0
+) -> float:
     """Reduz o corpo da fonte para o texto caber em ``max_width`` (estimativa)."""
     if not text:
         return base_size
     estimated = len(text) * base_size * char_factor
     if estimated <= max_width:
         return base_size
-    return max(10.0, base_size * (max_width / estimated))
+    return max(min_size, base_size * (max_width / estimated))

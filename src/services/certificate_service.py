@@ -20,6 +20,7 @@ from src.domain.dates import Data, parse_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.access_export import access_driver_available, write_accdb, write_csv_bundle
 from src.services.constants import *
+from src.services.categories import category_names, category_standings
 from src.services.fide_norms import build_norm_report
 from src.services.fide_rating import build_fide_report_rows
 from src.services.list_layouts import STANDINGS_COLUMNS, resolve_column_specs, resolve_columns
@@ -309,15 +310,21 @@ class CertificateService:
             return self._award_recipients(
                 tournament, standings, selected_ids, category_filter, top_limit
             )
-        category_positions = self._category_positions(standings)
+        # A categoria pedida vem do motor de categorias (ORG-01): quem joga no
+        # Sub-12 e no Feminino concorre nas duas, com posição própria em cada.
+        in_category = {
+            int(item["player_id"]): int(item["position"])
+            for item in category_standings(standings, category_filter)
+        }
+        category_positions = in_category if category_filter else self._category_positions(standings)
         recipients = []
         for standing in standings:
-            recipient = self._recipient_payload(tournament, standing, category_positions)
+            recipient = self._recipient_payload(tournament, standing, category_positions, category_filter)
             if selected_ids is not None:
                 if int(recipient["player_id"]) not in selected_ids:
                     continue
             else:
-                if category_filter and recipient["category"] != category_filter:
+                if category_filter and int(recipient["player_id"]) not in in_category:
                     continue
                 if use_category_ranking:
                     if top_limit and int(recipient["category_position"]) > top_limit:
@@ -371,15 +378,9 @@ class CertificateService:
         return sorted(recipients, key=lambda item: (item["category"].casefold(), item["category_position"]))
 
     def tournament_categories(self, tournament_id: int) -> list[str]:
+        """Todas as categorias em disputa, não só a principal de cada jogador."""
         tournament = self._individual_tournament(tournament_id)
-        return sorted(
-            {
-                str(item.get("category") or "").strip()
-                for item in self.pairing_service.standings(int(tournament["id"]))
-                if str(item.get("category") or "").strip()
-            },
-            key=lambda value: value.casefold(),
-        )
+        return category_names(self.pairing_service.standings(int(tournament["id"])))
 
     def member_recipients(
         self,
@@ -1068,11 +1069,13 @@ class CertificateService:
         tournament: dict[str, Any],
         standing: dict[str, Any],
         category_positions: dict[int, int],
+        category: str = "",
     ) -> dict[str, Any]:
+        """``category``: a disputa do diploma; vazia, vale a principal do jogador."""
         from src.services.export_service import ExportService  # lazy: evita ciclo com a fachada export_service
 
         player_id = int(standing["player_id"])
-        category = str(standing.get("category") or "Sem categoria").strip() or "Sem categoria"
+        category = category or str(standing.get("category") or "").strip() or "Sem categoria"
         return {
             "player_id": player_id,
             "name": str(standing.get("name") or ""),

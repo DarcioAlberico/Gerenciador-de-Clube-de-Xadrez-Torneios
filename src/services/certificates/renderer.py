@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from . import shapes
-from .layout import CM, compute_zones
+from .layout import CM, compute_zones, fit_font_size
 from .palettes import Palette
 from .styles import StylePreset
 from .surface import DrawingSurface
@@ -57,6 +57,7 @@ def render_certificate(surface: DrawingSurface, preset: StylePreset, palette: Pa
     if opts.seal_enabled and preset.seal_shape != "none":
         _draw_seal(surface, preset, palette, zones, content, opts)
     _draw_signatures(surface, preset, palette, zones, content)
+    _draw_footer(surface, preset, palette, zones, content)
     _draw_code(surface, preset, palette, zones, content)
 
 
@@ -238,7 +239,8 @@ def _draw_seal(surface, preset, palette, zones, content, opts):
 
 
 def _draw_signatures(surface, preset, palette, zones, content):
-    y = zones.footer_y
+    # Com a faixa de xadrez a última linha sobe; a assinatura sobe junto.
+    y = _bottom_line(preset, zones) + 1.1 * CM
     if preset.name_align == "left":
         x = zones.content_left
         surface.line(x, y, x + 4.0 * CM, y, stroke=palette.ink, line_width=1.0)
@@ -254,11 +256,37 @@ def _draw_signatures(surface, preset, palette, zones, content):
         surface.text(cx, y - 0.5 * CM, sig, font=preset.meta_font, size=11, fill=palette.ink, anchor="middle")
 
 
+# Largura reservada, à direita, para "Código XXXX · verificável" em corpo 8.
+_CODE_WIDTH = 4.2 * CM
+
+
+def _draw_footer(surface, preset, palette, zones, content):
+    """Rodapé do modelo (``footer_template``): local e período do evento.
+
+    Na mesma linha do código de verificação, que fica à direita.
+    """
+    if not content.footer:
+        return
+    surface.text(zones.center_x, _bottom_line(preset, zones), content.footer,
+                 font=preset.meta_font, size=footer_font_size(zones, content.footer),
+                 fill=palette.muted, anchor="middle")
+
+
+def footer_font_size(zones, footer: str) -> float:
+    """Encolhe o rodapé longo para não encostar no código de verificação."""
+    livre = zones.content_right - _CODE_WIDTH - zones.center_x
+    return fit_font_size(footer, 2 * livre, 9, min_size=5)
+
+
+def _bottom_line(preset, zones) -> float:
+    """Altura da última linha de texto, acima da faixa de xadrez quando há uma."""
+    return zones.margin + (0.9 * CM if preset.border_kind == "chess_strip" else 0.4 * CM)
+
+
 def _draw_code(surface, preset, palette, zones, content):
     if not content.verification_code:
         return
-    y = zones.margin + (0.9 * CM if preset.border_kind == "chess_strip" else 0.4 * CM)
-    surface.text(zones.content_right, y,
+    surface.text(zones.content_right, _bottom_line(preset, zones),
                  f"Código {content.verification_code} · verificável",
                  font="Helvetica", size=8, fill=palette.muted, anchor="end")
 

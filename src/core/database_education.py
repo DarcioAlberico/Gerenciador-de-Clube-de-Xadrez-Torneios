@@ -806,6 +806,7 @@ class EducationMixin(_DatabaseInfra):
                 SELECT
                     a.*,
                     m.name AS member_name,
+                    m.surname,
                     m.phone AS member_phone,
                     m.category AS member_category,
                     m.status AS member_status,
