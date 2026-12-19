@@ -1461,9 +1461,24 @@ class TeamService:
             raise AppError("Tabuleiro já ocupado nesta equipe.") from exc
         logger.info("Escalacao da equipe atualizada: %s", team_player_id)
 
+    @requires("tournament_write")
     def remove_player(self, team_player_id: int) -> None:
-        if not self.db.get_team_player(team_player_id):
+        """Tira do elenco quem ainda não apareceu em rodada.
+
+        O ponto do tabuleiro vai para a equipe do elenco do jogador: sem ele no
+        elenco, o ponto não somava para ninguém e o confronto mudava de dono.
+        """
+        assignment = self.db.get_team_player(team_player_id)
+        if not assignment:
             raise AppError("Jogador da equipe não encontrado.")
+        if self.db.count_player_participation(int(assignment["player_id"])):
+            raise AppError(
+                "Este jogador já foi escalado em rodada: tirá-lo do elenco apagaria os pontos dele do confronto.",
+                suggestion=(
+                    "Para ele não jogar mais, use “Retirar do torneio…” na lista de jogadores; para "
+                    "liberar o tabuleiro, mude a função dele para reserva."
+                ),
+            )
         self.db.remove_player_from_team(team_player_id)
         logger.info("Jogador removido da equipe: %s", team_player_id)
 
