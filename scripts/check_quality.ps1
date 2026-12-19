@@ -61,6 +61,7 @@ function Invoke-Step {
 Invoke-Step "Compilação" { uv run --extra dev python -m compileall -q .\src .\tests .\app.py }
 Invoke-Step "Lint (ruff)" { uv run --extra dev ruff check . }
 Invoke-Step "Tipos (mypy, src/core)" { uv run --extra dev mypy }
+Invoke-Step "Tipos no Linux (como o CI)" { uv run --extra dev mypy --platform linux }
 Invoke-Step "Convenções de UI (tokens e imports)" { uv run --extra dev python scripts/check_ui_conventions.py }
 Invoke-Step "Acentuação dos textos visíveis" { uv run --extra dev python scripts/check_ui_accents.py }
 
