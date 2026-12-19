@@ -38,6 +38,7 @@ from tests.support.ctk_cleanup import (
     create_tk_window,
     release_dead_ctk_windows,
 )
+from tests.support.modal import when_modal_opens
 
 # Esta suite abre janela: precisa de display real. Ver o marcador 'gui'
 # no pyproject — o gate sem display roda com -m 'not gui'.
@@ -108,28 +109,11 @@ class DialogsTest(unittest.TestCase):
         self.assertTrue(abertos, "nenhum dialogo aberto")
         return abertos[-1]
 
-    def _quando_abrir(self, acao, delay: int = 250) -> None:
-        """Agenda ``ação(diálogo)`` para rodar com o modal já na tela.
+    def _quando_abrir(self, acao: Callable[[ctk.CTkToplevel], None], delay: int = 250) -> None:
+        when_modal_opens(self.root, acao, jobs=self._agendados, on_error=self._anotar_falha, delay=delay)
 
-        Se ``ação`` levantar, o erro é guardado e o diálogo é fechado à força —
-        senão o teste ficaria pendurado no ``wait_window`` e o motivo real (um
-        botão que mudou de nome, um ``cget`` sem suporte) sumiria no stderr.
-        """
-
-        def executar() -> None:
-            dialog = None
-            try:
-                dialog = self._dialog()
-                acao(dialog)
-            except BaseException as exc:  # noqa: BLE001 - relançado no tearDown
-                self._falha_agendada = exc
-                if dialog is not None:
-                    try:
-                        dialog.destroy()
-                    except Exception:
-                        pass
-
-        self._agendados.append(self.root.after(delay, executar))
+    def _anotar_falha(self, erro: BaseException) -> None:
+        self._falha_agendada = erro
 
     def _clicar(self, texto: str, delay: int = 250) -> None:
         def acao(dialog: ctk.CTkToplevel) -> None:
