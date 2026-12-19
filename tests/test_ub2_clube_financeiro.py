@@ -1,0 +1,79 @@
+"""Financeiro do clube: caixa pela data do pagamento, valor digitado e cobrança única."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from src.services.report_engine import ReportEngine
+from src.ui.home import HomeSnapshot, build_pendencies
+from src.ui.screens.finance.state import PaymentForm, TransactionForm
+from tests.support.core_service_base import CoreServiceTestCase
+
+
+class _Financeiro(CoreServiceTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.membro = self.member_service.create_member({"name": "Ana", "member_type": "socio"})
+
+    def _lancar(self, *, plano: int | None = None, status: str = "paid", **textos: str) -> int:
+        return self.finance_service.save_payment(
+            PaymentForm(textos, member_id=self.membro, plan_id=plano, status=status).payload()
+        )
+
+    def _movimentar(self, tipo: str, **textos: str) -> int:
+        return self.finance_service.save_transaction(TransactionForm(textos, type=tipo).payload())
+
+
+class RegimeDeCaixaTest(_Financeiro):
+    """Pago entra no dia em que o dinheiro entrou; o que falta receber, no vencimento."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.atrasada = self._lancar(amount="100", due_date="2025-12-10", payment_date="2026-01-15")
+        self.adiantada = self._lancar(amount="70", due_date="2026-02-10", payment_date="2026-01-20")
+        self.avulsa = self._lancar(amount="50", payment_date="2026-01-18")
+        self.pendente = self._lancar(amount="30", due_date="2026-01-25", status="pending")
+        self._movimentar("expense", amount="80", transaction_date="2026-01-16", description="Luz")
+
+    def _dre(self, inicio: str, fim: str) -> tuple[float, float]:
+        dre = ReportEngine(self.db, self.finance_service).calculate_dre(inicio, fim)
+        return dre["total_income"], dre["net_balance"]
+
+    def test_dre_do_mes_soma_o_que_entrou_no_mes(self) -> None:
+        self.assertEqual((220.0, 140.0), self._dre("2026-01-01", "2026-01-31"))
+        self.assertEqual((0, 0), self._dre("2025-12-01", "2025-12-31"))
+        self.assertEqual((0, 0), self._dre("2026-02-01", "2026-02-28"))
+
+    def test_resumo_e_tabela_da_tela_fecham_com_o_dre(self) -> None:
+        resumo = self.finance_service.finance_summary("2026-01-01", "2026-01-31")
+        linhas = self.finance_service.payments_report("2026-01-01", "2026-01-31")
+        self.assertEqual((220.0, 140.0, 3), (resumo["paid_amount"], resumo["net_balance"], resumo["paid"]))
+        self.assertEqual(
+            {self.atrasada, self.adiantada, self.avulsa, self.pendente}, {linha["id"] for linha in linhas}
+        )
+
+    def test_pendente_continua_pelo_vencimento(self) -> None:
+        self.assertEqual([], self.finance_service.payments_report("2026-01-26", "2026-01-31"))
+        (linha,) = self.finance_service.payments_report("2026-01-25", "2026-01-25")
+        self.assertEqual(self.pendente, linha["id"])
+
+    def test_pago_antigo_sem_data_de_pagamento_usa_o_vencimento(self) -> None:
+        self.db.create_payment(self.membro, amount=10, status="paid", due_date="2024-03-10")
+        self.assertEqual((10.0, 10.0), self._dre("2024-03-01", "2024-03-31"))
+
+
+class InadimplentesDoPainelTest(_Financeiro):
+    def test_conta_cada_membro_atrasado_uma_vez(self) -> None:
+        vencida = (date.today() - timedelta(days=40)).isoformat()
+        self._lancar(amount="100", due_date=vencida, status="pending")
+        self._lancar(amount="100", due_date=vencida, status="pending")
+        em_dia = self.member_service.create_member({"name": "Bia"})
+        self.finance_service.save_payment(
+            {"member_id": em_dia, "amount": "100", "due_date": date.today().isoformat(), "status": "pending"}
+        )
+        self.finance_service.save_payment({"member_id": em_dia, "amount": "100", "status": "pending"})
+
+        atrasados = self.dashboard_service.overview()["defaulters_count"]
+
+        self.assertEqual(1, atrasados)
+        (aviso,) = [p for p in build_pendencies(HomeSnapshot(defaulters=atrasados)) if p.key == "financeiro"]
+        self.assertEqual("1 membro com mensalidade em atraso", aviso.title)

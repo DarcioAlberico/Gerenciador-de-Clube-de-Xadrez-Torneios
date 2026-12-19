@@ -10,6 +10,12 @@ from typing import Any
 
 from ._database_base import _DatabaseInfra
 
+# Regime de caixa: o pago conta no dia em que o dinheiro entrou; o que ainda se
+# espera receber, no vencimento. Pago antigo sem data de pagamento: vencimento.
+_PAYMENT_PERIOD_DATE = (
+    "CASE WHEN py.status = 'paid' AND py.payment_date <> '' THEN py.payment_date ELSE py.due_date END"
+)
+
 
 class FinanceMixin(_DatabaseInfra):
     def create_membership_plan(
@@ -266,10 +272,10 @@ class FinanceMixin(_DatabaseInfra):
         conditions = []
         params: list[Any] = []
         if start_date:
-            conditions.append("py.due_date >= ?")
+            conditions.append(f"{_PAYMENT_PERIOD_DATE} >= ?")
             params.append(start_date)
         if end_date:
-            conditions.append("py.due_date <= ?")
+            conditions.append(f"{_PAYMENT_PERIOD_DATE} <= ?")
             params.append(end_date)
         if member_id:
             conditions.append("py.member_id = ?")
