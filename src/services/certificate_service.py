@@ -1146,11 +1146,7 @@ class CertificateService:
 
     @staticmethod
     def _member_display_name(member: Mapping[str, Any]) -> str:
-        name = str(member.get("name") or "").strip()
-        surname = str(member.get("surname") or "").strip()
-        if surname and surname.casefold() not in name.casefold().split():
-            return f"{name} {surname}".strip()
-        return name or surname
+        return player_full_name(member)
 
     @staticmethod
     def _date_range_label(tournament: dict[str, Any]) -> str:

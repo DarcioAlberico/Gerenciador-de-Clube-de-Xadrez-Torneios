@@ -12,6 +12,7 @@ from ..support import (
     round_option_label,
 )
 from ..components import Dialog, WrapRow, actions_bar, primary_button, secondary_button
+from .shared.tables import reload_id_options
 
 
 class SettingsReportsMixin:
@@ -114,16 +115,8 @@ class SettingsReportsMixin:
             return class_map.get(class_option.get())
 
         def load_class_options(club_id: int | None = None) -> None:
-            current = class_option.get()
-            class_map.clear()
-            class_map["Todas turmas"] = None
-            values = ["Todas turmas"]
-            for class_data in self.db.list_classes(club_id=club_id, active_only=True):
-                label = f"{class_data['id']} - {class_data['name']}"
-                values.append(label)
-                class_map[label] = int(class_data["id"])
-            class_option.configure(values=values)
-            class_option.set(current if current in values else "Todas turmas")
+            turmas = self.db.list_classes(club_id=club_id, active_only=True)
+            reload_id_options(class_option, class_map, turmas, "Todas turmas")
 
         def update_fields(_value: str | None = None) -> None:
             report = report_option.get()

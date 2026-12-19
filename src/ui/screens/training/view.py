@@ -22,7 +22,7 @@ from ...support import (
     TRAINING_TYPE_VALUES,
 )
 from ..shared.options import OptionMenuState, club_label, id_name_label
-from ..shared.tables import select_row
+from ..shared.tables import make_tree, select_row
 from .controller import TrainingController
 from .state import (
     DATE_FIELDS,
@@ -134,7 +134,7 @@ class TrainingView:
         )
         controls.bind_to(host.content)
 
-        self.sessions_tree = self._tree(right, 1, session_columns(), pady=(0, 12))
+        self.sessions_tree = make_tree(host, right, 1, session_columns(), pady=(0, 12))
 
         attendance_panel = host._make_panel(right)
         attendance_panel.grid(row=2, column=0, sticky="ew", pady=(0, 12))
@@ -165,26 +165,12 @@ class TrainingView:
         )
         acoes.bind_to(host.content)
 
-        self.attendance_tree = self._tree(right, 3, attendance_columns())
+        self.attendance_tree = make_tree(host, right, 3, attendance_columns())
 
         self.sessions_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_session_select())
         self.attendance_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_attendance_select())
         for filtro in (self.search_entry, self.start_filter, self.end_filter):
             filtro.bind("<KeyRelease>", debounce(filtro, self.reload_sessions))
-
-    def _tree(
-        self, area: ctk.CTkFrame, row: int, columns: tuple[tuple[str, str, int], ...], pady: Any = 0
-    ) -> Any:
-        holder = self.host._make_panel(area)
-        holder.grid(row=row, column=0, sticky="nsew", pady=pady)
-        holder.grid_columnconfigure(0, weight=1)
-        holder.grid_rowconfigure(0, weight=1)
-        return self.host._make_tree(
-            holder,
-            [code for code, _, _ in columns],
-            {code: titulo for code, titulo, _ in columns},
-            {code: largura for code, _, largura in columns},
-        )
 
     # ---- Menus ------------------------------------------------------------ #
 

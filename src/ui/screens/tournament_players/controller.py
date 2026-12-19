@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from src.services.constants import PLAYER_STATUSES, player_full_name
+from src.services.constants import PLAYER_STATUSES, player_full_name, player_pairing_name
 
 from ...i18n import t
 from .state import (
@@ -24,13 +24,6 @@ from .state import (
 )
 
 logger = logging.getLogger("src.ui.screens.tournament_players")
-
-
-def _member_label(member: dict[str, Any]) -> str:
-    """"Sobrenome, Nome" — mesma forma que a lista de sócios usa."""
-    nome = str(member.get("name") or "").strip()
-    sobrenome = str(member.get("surname") or "").strip()
-    return f"{sobrenome}, {nome}" if sobrenome and nome else sobrenome or nome
 
 
 class TournamentPlayersController:
@@ -95,7 +88,7 @@ class TournamentPlayersController:
             clube = str(member.get("club_name") or t("players.member.no_club")).strip()
             turma = str(member.get("active_class_name") or "").strip()
             escopo = " / ".join([clube, turma]) if turma else clube
-            rotulo = f"{member['id']} - {_member_label(member)} ({member['rating']}) - {escopo}"
+            rotulo = f"{member['id']} - {player_pairing_name(member)} ({member['rating']}) - {escopo}"
             opcoes[rotulo] = int(member["id"])
         return opcoes
 

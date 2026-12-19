@@ -115,6 +115,7 @@ from .screens.audit import AuditPagesMixin
 from .screens.communication import CommunicationPagesMixin
 from .screens.integrations import IntegrationPagesMixin
 from src.core.version import APP_NAME, APP_SITE, APP_TAGLINE, app_title, version_label
+from src.services.constants import player_pairing_name
 from src.services.date_review import normalize_legacy_dates
 from src.services.report_engine import ReportEngine
 
@@ -1026,9 +1027,7 @@ class AlbericusApp(
 
     @staticmethod
     def _member_display_name(member: dict[str, Any]) -> str:
-        name = str(member.get("name") or "").strip()
-        surname = str(member.get("surname") or "").strip()
-        return f"{surname}, {name}" if surname and name else surname or name
+        return player_pairing_name(member)
 
     def _require_tournament(self) -> bool:
         if self.current_tournament_id:

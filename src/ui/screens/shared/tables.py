@@ -5,7 +5,7 @@ uma variação pequena; aqui ficam uma vez.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import customtkinter as ctk
@@ -13,10 +13,19 @@ import customtkinter as ctk
 from ...components import FormStack
 
 
-def make_tree(host: Any, area: Any, row: int, columns: tuple[tuple[str, str, int], ...], pady: Any = 0) -> Any:
-    """Painel + tabela na linha ``row`` da coluna ``area`` (as três abas usam)."""
+def make_tree(
+    host: Any,
+    area: Any,
+    row: int,
+    columns: tuple[tuple[str, str, int], ...],
+    pady: Any = 0,
+    *,
+    column: int = 0,
+    padx: Any = 0,
+) -> Any:
+    """Painel + tabela na linha ``row`` e coluna ``column`` de ``area``."""
     holder = host._make_panel(area)
-    holder.grid(row=row, column=0, sticky="nsew", pady=pady)
+    holder.grid(row=row, column=column, sticky="nsew", padx=padx, pady=pady)
     holder.grid_columnconfigure(0, weight=1)
     holder.grid_rowconfigure(0, weight=1)
     return host._make_tree(
@@ -68,3 +77,15 @@ def button_column(form: Any, pilha: FormStack) -> ctk.CTkFrame:
     coluna.grid_columnconfigure(0, weight=1)
     pilha.widget(coluna)
     return coluna
+
+
+def reload_id_options(
+    option: Any, ids: dict[str, int | None], rows: Iterable[Mapping[str, Any]], all_label: str
+) -> None:
+    """Refaz o menu "id - nome" de um filtro, com "todos" no topo, e mantém a escolha que ainda existe."""
+    current = option.get()
+    ids.clear()
+    ids[all_label] = None
+    ids.update({f"{row['id']} - {row['name']}": int(row["id"]) for row in rows})
+    option.configure(values=list(ids))
+    option.set(current if current in ids else all_label)

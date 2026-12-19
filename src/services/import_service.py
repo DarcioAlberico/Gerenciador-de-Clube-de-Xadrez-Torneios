@@ -842,7 +842,7 @@ class ImportService:
         return value
 
     def _online_registration_rows(self, tournament_id: int, file_path: str | Path) -> list[dict[str, Any]]:
-        source_rows = self._online_registration_source_rows(file_path)
+        source_rows = self._read_tabular(file_path)["rows"]
         return self._build_registration_rows(tournament_id, source_rows)
 
     def _build_registration_rows(
@@ -894,26 +894,10 @@ class ImportService:
             )
         return rows
 
-    def _online_registration_source_rows(self, source: str | Path) -> list[tuple[int, dict[str, Any]]]:
-        source_text = str(source).strip()
-        if self._is_url(source_text):
-            return self._player_rows_from_csv_url(source_text)
-
-        path = Path(source)
-        extension = path.suffix.lower()
-        if extension == ".csv":
-            return self._player_rows_from_csv(path)
-        if extension in {".xls", ".xlsx"}:
-            return self._player_rows_from_spreadsheet(path)
-        raise AppError("Formato não suportado. Use .csv, .xls, .xlsx ou link CSV do Google Sheets.")
-
     @staticmethod
     def _is_url(value: str) -> bool:
         parsed = urlparse(value)
         return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
-
-    def _player_rows_from_csv_url(self, url: str) -> list[tuple[int, dict[str, Any]]]:
-        return self._tabular_from_url(url)["rows"]
 
     @staticmethod
     def _google_sheets_csv_url(url: str) -> str:

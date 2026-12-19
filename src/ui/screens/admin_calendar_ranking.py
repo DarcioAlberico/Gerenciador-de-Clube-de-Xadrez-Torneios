@@ -17,7 +17,7 @@ from ..support import (
 from src.services.rating.history import rating_history_lines
 from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce, while_alive
 from .shared.options import OptionMenuState, club_label
-from .shared.tables import select_row
+from .shared.tables import reload_id_options, select_row
 
 
 # Sub-mixin de Admin: calendário, ranking interno e comunicações.
@@ -419,28 +419,11 @@ class CalendarRankingMixin:
             return class_option_map.get(class_option.get())
 
         def load_class_options(club_id: int | None = None) -> None:
-            current = class_option.get()
-            class_option_map.clear()
-            class_option_map["Todas turmas"] = None
-            values = ["Todas turmas"]
-            for class_data in self.db.list_classes(club_id=club_id, active_only=True):
-                label = f"{class_data['id']} - {class_data['name']}"
-                values.append(label)
-                class_option_map[label] = int(class_data["id"])
-            class_option.configure(values=values)
-            class_option.set(current if current in values else "Todas turmas")
+            turmas = self.db.list_classes(club_id=club_id, active_only=True)
+            reload_id_options(class_option, class_option_map, turmas, "Todas turmas")
 
         def load_club_options() -> None:
-            current = club_option.get()
-            club_option_map.clear()
-            club_option_map["Todos clubes"] = None
-            values = ["Todos clubes"]
-            for club in self.db.list_clubs(active_only=True):
-                label = f"{club['id']} - {club['name']}"
-                values.append(label)
-                club_option_map[label] = int(club["id"])
-            club_option.configure(values=values)
-            club_option.set(current if current in values else "Todos clubes")
+            reload_id_options(club_option, club_option_map, self.db.list_clubs(active_only=True), "Todos clubes")
             load_class_options(selected_club_id())
 
         def on_club_change(_value: str) -> None:

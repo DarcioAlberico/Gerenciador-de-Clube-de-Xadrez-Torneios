@@ -160,24 +160,12 @@ class InventoryView:
         tabelas.grid_columnconfigure(0, weight=1)
         tabelas.grid_columnconfigure(1, weight=1)
         tabelas.grid_rowconfigure(0, weight=1)
-        self.loans_tree = self._side_tree(tabelas, 0, loan_columns(), padx=(0, 8))
-        self.maintenance_tree = self._side_tree(tabelas, 1, maintenance_columns(), padx=(8, 0))
+        self.loans_tree = make_tree(host, tabelas, 0, loan_columns(), padx=(0, 8))
+        self.maintenance_tree = make_tree(host, tabelas, 0, maintenance_columns(), column=1, padx=(8, 0))
         self.details.bind_trees(self.loans_tree, self.maintenance_tree)
 
         self.items_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_item_select())
         self.search_entry.bind("<KeyRelease>", debounce(self.search_entry, self.refresh_all))
-
-    def _side_tree(self, area: Any, column: int, columns: tuple[tuple[str, str, int], ...], padx: Any) -> Any:
-        holder = self.host._make_panel(area)
-        holder.grid(row=0, column=column, sticky="nsew", padx=padx)
-        holder.grid_columnconfigure(0, weight=1)
-        holder.grid_rowconfigure(0, weight=1)
-        return self.host._make_tree(
-            holder,
-            [code for code, _, _ in columns],
-            {code: titulo for code, titulo, _ in columns},
-            {code: largura for code, _, largura in columns},
-        )
 
     # ---- Leitura ---------------------------------------------------------- #
 
