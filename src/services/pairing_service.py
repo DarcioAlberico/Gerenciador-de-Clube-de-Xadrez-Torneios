@@ -69,8 +69,6 @@ from src.services.pairing import (
     swiss_pairings as _swiss_pairings,
     swiss_team_matches as _swiss_team_matches,
     team_bye_payload as _team_bye_payload,
-    team_bye_summary as _team_bye_summary,
-    team_match_summary as _team_match_summary,
     TeamWithoutPlayersError as _TeamWithoutPlayersError,
     assign_team_pairing_numbers as _assign_team_pairing_numbers,
     pairing_strengths as _team_pairing_strengths,
@@ -213,6 +211,12 @@ from src.services.pairing.tiebreak_engine import (
     report_engine_fallback as _report_engine_fallback,
     report_engine_ok as _report_engine_ok,
     strict_block_message as _strict_block_message,
+)
+from src.services.team_match_results import (
+    repair_corrected_matches as _repair_corrected_matches,
+    resave_match_of_board as _resave_match_of_board,
+    round_summaries as _team_round_summaries,
+    save_summary as _save_team_summary,
 )
 
 if TYPE_CHECKING:
@@ -3036,7 +3040,7 @@ class PairingService:
 
         team = tournament.get("competition_type") == "team"
         if team:
-            summaries = self._team_close_summaries(tournament_id, round_id)
+            summaries = _team_round_summaries(self.db, tournament_id, round_id)
         else:
             self._check_individual_round_complete(round_id)
             summaries = []
@@ -3075,14 +3079,7 @@ class PairingService:
                     "(um resultado foi lançado ou corrigido). Feche a rodada de novo."
                 )
             for summary in summaries:
-                self.db.update_team_match_summary(
-                    int(summary["team_match_id"]),
-                    str(summary["result"]),
-                    float(summary["white_match_points"]),
-                    float(summary["black_match_points"]),
-                    float(summary["white_game_points"]),
-                    float(summary["black_game_points"]),
-                )
+                _save_team_summary(self.db, summary)
             self.db.close_round(round_id)
             self.db.create_standings_snapshot(
                 tournament_id=tournament_id,
@@ -3225,6 +3222,8 @@ class PairingService:
             if is_correction and unlock_minutes is not None:
                 self._create_correction_unlock(tournament_id, round_id, reason, unlock_minutes)
             update(entity_id, result)
+            if is_correction and entity_type == "team_board":
+                _resave_match_of_board(self.db, tournament_id, row)
             self.db.create_audit_event(
                 action=action,
                 tournament_id=tournament_id,
@@ -3645,6 +3644,7 @@ class PairingService:
         outra correção chegou no meio, o retrato calculado esta velho, não e
         gravado, e a volta seguinte o refaz.
         """
+        _repair_corrected_matches(self.db, tournament_id)
         gravados = 0
         # Cada volta só deixa para a seguinte o retrato que MUDOU enquanto era
         # calculado; o limite só existe para correções chegando sem parar — o
@@ -3725,67 +3725,6 @@ class PairingService:
                 after={"snapshot_hash": depois, "superseded": bool(antes)},
             )
         return True
-
-    def _team_close_summaries(self, tournament_id: int, round_id: int) -> list[dict[str, Any]]:
-        """O passo de equipes do fechamento: confere os tabuleiros e calcula o resumo
-        de cada confronto. Só lê; quem grava é ``close_round``, na transação."""
-        matches = self.db.list_team_matches_for_round(round_id)
-        if not matches:
-            raise AppError("A rodada não possui confrontos por equipes.")
-
-        pending: list[dict[str, Any]] = []
-        summaries: list[dict[str, Any]] = []
-        settings = self.db.get_tournament_settings(tournament_id) or {}
-        for match in matches:
-            if match["is_bye"]:
-                summaries.append(
-                    _team_bye_summary(
-                        match,
-                        win_points=setting_number(settings, "team_match_win_points", 2.0),
-                        boards_count=int(settings.get("team_boards_count", 4) or 4),
-                        draw_points=setting_number(settings, "team_match_draw_points", 1.0),
-                        loss_points=float(settings.get("team_match_loss_points", 0.0) or 0.0),
-                    )
-                )
-                continue
-
-            boards = self.db.list_team_boards(int(match["id"]))
-            # Pendência DESTE confronto, e não da lista acumulada (PAR-04): com o
-            # `pending` global, um tabuleiro em branco no primeiro confronto fazia
-            # todos os seguintes pularem o sumario, mesmo os completos.
-            faltando = [
-                board
-                for board in boards
-                if not board["result"] or board["result"] not in RESULT_POINTS
-            ]
-            pending.extend(faltando)
-            if faltando:
-                continue
-
-            white_team_player_ids = {
-                int(player["player_id"])
-                for player in self.db.list_team_players(int(match["white_team_id"]), active_only=False)
-            }
-            black_team_player_ids = {
-                int(player["player_id"])
-                for player in self.db.list_team_players(int(match["black_team_id"]), active_only=False)
-            }
-            summaries.append(
-                _team_match_summary(
-                    match,
-                    boards,
-                    white_team_player_ids,
-                    black_team_player_ids,
-                    RESULT_POINTS,
-                    win_points=setting_number(settings, "team_match_win_points", 2.0),
-                    loss_points=float(settings.get("team_match_loss_points", 0.0) or 0.0),
-                    draw_points=setting_number(settings, "team_match_draw_points", 1.0),
-                )
-            )
-
-        if pending:
-            raise AppError("Preencha todos os resultados dos tabuleiros antes de fechar a rodada.")
-        return summaries
 
     def _round_results_to_delete(self, round_id: int) -> list[dict[str, Any]]:
         """Resultados que a exclusão da rodada apagaria (RGS-34).
