@@ -3204,6 +3204,11 @@ class PairingService:
         key = f"{entity_type}_id"
         round_status = row.get("round_status", "")
         is_correction = row["round_status"] == "closed"
+        if is_correction and not result:
+            raise AppError(
+                "A rodada está fechada: a mesa não pode ficar sem resultado.",
+                suggestion="Escolha o resultado certo; se ninguém compareceu, lance a dupla ausência (0F-0F).",
+            )
         round_id = int(row["round_id"])
         if is_correction:
             reason = self._authorize_correction(
