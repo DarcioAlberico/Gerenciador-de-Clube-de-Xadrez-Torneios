@@ -329,9 +329,7 @@ class TournamentListView:
                 return
             self.controller.delete(tournament_id)
             if self.host.current_tournament_id == tournament_id:
-                self.host.current_tournament_id = None
-                self.host.current_round_id = None
-                self.host.tournament_label.configure(text="Nenhum torneio selecionado")
+                self.host._clear_current_tournament()
             self.reload()
             self.host._show_toast("Torneio excluído.", kind="success")
         except Exception as exc:

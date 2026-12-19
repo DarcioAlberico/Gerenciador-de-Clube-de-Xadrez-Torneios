@@ -1051,13 +1051,20 @@ class AlbericusApp(
         self.current_tournament_id = tournament_id
         tournament = self.db.get_tournament(tournament_id)
         if not tournament:
-            self.tournament_label.configure(text="Nenhum torneio selecionado")
+            self._clear_current_tournament()
             return
         scope = self._tournament_scope_text(tournament)
         mode = friendly_mode.mode_label(self._is_free_mode(tournament_id))
         self.tournament_label.configure(
             text=f"{tournament['name']} | {scope} | {tournament['rounds_count']} rodadas | {tournament['status']} | {mode}"
         )
+        self._refresh_statusbar()
+
+    def _clear_current_tournament(self) -> None:
+        """Solta o torneio aberto: ele foi excluído ou o banco foi trocado."""
+        self.current_tournament_id = None
+        self.current_round_id = None
+        self.tournament_label.configure(text="Nenhum torneio selecionado")
         self._refresh_statusbar()
 
     @staticmethod

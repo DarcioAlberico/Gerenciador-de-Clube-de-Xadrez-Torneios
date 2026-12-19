@@ -418,8 +418,9 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                     return
                 def show_restore_result(safety_backup: Path) -> None:
                     self._apply_app_settings()
-                    load_backups()
-                    load_audit_logs()
+                    # O id aberto é do banco que saiu: no restaurado ele não
+                    # existe ou é de outro torneio.
+                    self._clear_current_tournament()
                     self._show_report(
                         "Backup restaurado",
                         f"Cópia de segurança criada em:\n{safety_backup}",
