@@ -161,6 +161,7 @@ class CalendarService:
     def __init__(self, db: Database) -> None:
         self.db = db
 
+    @requires("member_write")
     def save_event(self, data: dict[str, Any], event_id: int | None = None) -> int:
         payload = self._validated_event_payload(data)
         if event_id:
@@ -170,6 +171,7 @@ class CalendarService:
             "calendar_events", {**payload, "created_at": self.db.now(), "updated_at": self.db.now()}
         )
 
+    @requires("member_write")
     def delete_event(self, event_id: int) -> None:
         self.db._delete("calendar_events", event_id)
 
@@ -194,6 +196,7 @@ class CalendarService:
             "description": str(data.get("description", "")).strip(),
         }
 
+    @requires("member_write")
     def save_rsvp(self, data: dict[str, Any]) -> int:
         event_id = int(data.get("event_id", 0))
         member_id = int(data.get("member_id", 0))

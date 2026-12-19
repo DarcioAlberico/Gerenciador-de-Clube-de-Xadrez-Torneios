@@ -6,12 +6,13 @@ Logado como ``viewer``, a sonda da R4 lançou 1-0, adiou mesa e criou ajuste de
 +1 ponto.
 
 A varredura descobre por AST os métodos públicos de ``src/services`` que
-gravam (chamam ou passam adiante ``self.db.(create|update|delete|replace|save|add|close|set)_*``,
-abrem ``self.db.transaction()``, são ``@atomic`` ou trazem SQL de escrita —
+gravam (chamam ou passam adiante ``self.db.(create|update|delete|replace|save|add|close|set)_*``
+ou os genéricos ``self.db._insert/_update/_delete/_set_active``, abrem ``self.db.transaction()``, são ``@atomic`` ou trazem SQL de escrita —
 ``INSERT``/``UPDATE``/``DELETE``/``REPLACE`` — num literal) e reprova o que não
 tem ``@requires(...)``, não chama ``require_permission`` nem está isento com
 motivo. O SQL entrou depois: a biblioteca da apostila gravava pela conexão
-(``conn.execute``) e passava pela varredura sem ser vista.
+(``conn.execute``) e passava pela varredura sem ser vista. Os genéricos também:
+um ``viewer`` publicava aviso e agendava e-mail em massa.
 """
 from __future__ import annotations
 
@@ -25,9 +26,10 @@ from src.services.constants import AppError
 from tests.support.core_service_base import CoreServiceTestCase
 
 SERVICOS = Path(__file__).resolve().parents[1] / "src" / "services"
-VERBO = re.compile(r"^(create|update|delete|replace|save|add|close|set)_")
+VERBO = re.compile(r"^((create|update|delete|replace|save|add|close|set)_|_(insert|update|delete|set_active)$)")
 SQL_QUE_GRAVA = re.compile(r"^\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
 ISENTOS = {
+    "dashboard_service.py::CommunicationService.dispatch_due_scheduled_messages": "fila do relógio do app: quem autorizou foi quem agendou",
     "column_layout_service.py::ColumnLayoutService.remember": "largura de coluna: preferência de tela do próprio usuário",
     "security_service.py::SecurityService.audit": "é a própria trilha de auditoria (inclusive da recusa)",
     "security_service.py::SecurityService.login": "vem antes do operador: é o login que o define",
@@ -107,6 +109,8 @@ class VarreduraTest(unittest.TestCase):
             "    return save_record(data, plan_id, get=self.db.get_plan,\n"
             "                       create=self.db.create_plan, update=self.db.update_plan)\n"
         )
+        generico = "def save_aviso(self, data):\n    return self.db._insert('announcements', data)\n"
+        self.assertTrue(_grava(ast.parse(generico).body[0]))
         so_leitura = "def ver(self, plan_id):\n    return mostrar(self.db.get_plan, plan_id)\n"
         self.assertTrue(_grava(ast.parse(fonte).body[0]))
         self.assertFalse(_grava(ast.parse(so_leitura).body[0]))

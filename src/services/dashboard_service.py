@@ -14,6 +14,7 @@ from typing import Any, Mapping, TYPE_CHECKING
 
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
+from src.services.permissions import requires
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -75,6 +76,7 @@ class CommunicationService:
     def __init__(self, db: Database) -> None:
         self.db = db
 
+    @requires("member_write")
     def save_announcement(self, data: dict[str, Any], announcement_id: int | None = None) -> int:
         title = str(data.get("title", "")).strip()
         content = str(data.get("content", "")).strip()
@@ -96,6 +98,7 @@ class CommunicationService:
             "announcements", {**payload, "created_at": self.db.now(), "updated_at": self.db.now()}
         )
 
+    @requires("member_write")
     def delete_announcement(self, announcement_id: int) -> None:
         self.db._delete("announcements", announcement_id)
 
@@ -106,7 +109,11 @@ class CommunicationService:
             (now_date,)
         )
 
+    @requires("member_write")
     def log_communication(self, member_id: int, subject: str, content: str = "") -> int:
+        return self._log_communication(member_id, subject, content)
+
+    def _log_communication(self, member_id: int, subject: str, content: str) -> int:
         if member_id <= 0 or not subject.strip():
             raise ValueError("Membro e Assunto são obrigatórios.")
         return self.db._insert(
@@ -125,7 +132,25 @@ class CommunicationService:
             (member_id,)
         )
 
+    @requires("member_write")
     def bulk_email_members(
+        self,
+        message_service: Any,
+        subject: str,
+        body: str,
+        *,
+        active_only: bool = True,
+        club_id: int | None = None,
+        class_id: int | None = None,
+        member_type: str = "",
+    ) -> dict[str, Any]:
+        """Disparo pedido na tela. Ver `_send_to_members`, que devolve o resumo."""
+        return self._send_to_members(
+            message_service, subject, body,
+            active_only=active_only, club_id=club_id, class_id=class_id, member_type=member_type,
+        )
+
+    def _send_to_members(
         self,
         message_service: Any,
         subject: str,
@@ -177,7 +202,7 @@ class CommunicationService:
 
         result = message_service.send_bulk_email(recipients, subject, body)
         for recipient in result["sent"]:
-            self.log_communication(int(recipient["member_id"]), subject, body)
+            self._log_communication(int(recipient["member_id"]), subject, body)
 
         return {
             "sent_count": result["sent_count"],
@@ -204,6 +229,7 @@ class CommunicationService:
                 continue
         raise ValueError("Data/hora inválida. Use o formato AAAA-MM-DD HH:MM.")
 
+    @requires("member_write")
     def schedule_email(
         self,
         subject: str,
@@ -248,6 +274,7 @@ class CommunicationService:
             "SELECT * FROM scheduled_messages ORDER BY scheduled_at ASC"
         )
 
+    @requires("member_write")
     def cancel_scheduled_message(self, message_id: int) -> None:
         self.db._update("scheduled_messages", int(message_id), {"status": "cancelled"})
 
@@ -256,7 +283,11 @@ class CommunicationService:
     ) -> list[dict[str, Any]]:
         """Envia as mensagens pendentes cujo horário já chegou (`scheduled_at <=
         now`). Cada mensagem e marcada como `sent` (com resumo) ou `failed` (com
-        erro); uma falha numa mensagem não impede as demais."""
+        erro, inclusive quando nenhum destinatário recebeu); uma falha numa
+        mensagem não impede as demais.
+
+        Sem `@requires`: quem chama é o relógio do app, não o operador logado —
+        a permissão foi conferida em `schedule_email`."""
         now = now or self.db.now()
         due = self.db._fetch_all(
             "SELECT * FROM scheduled_messages "
@@ -273,14 +304,17 @@ class CommunicationService:
             elif kind == "member_type" and value:
                 kwargs["member_type"] = value
             try:
-                summary = self.bulk_email_members(
+                summary = self._send_to_members(
                     message_service, message["subject"], message["body"], **kwargs
                 )
+                nobody_got_it = summary["failed"] and not summary["sent_count"]
+                status = "failed" if nobody_got_it else "sent"
                 self.db._update(
                     "scheduled_messages",
                     int(message["id"]),
                     {
-                        "status": "sent",
+                        "status": status,
+                        "error": str(summary["failed"][0]["error"]) if nobody_got_it else "",
                         "sent_at": self.db.now(),
                         "result_summary": (
                             f"enviados={summary['sent_count']} "
@@ -289,7 +323,7 @@ class CommunicationService:
                         ),
                     },
                 )
-                dispatched.append({"id": int(message["id"]), "status": "sent", "summary": summary})
+                dispatched.append({"id": int(message["id"]), "status": status, "summary": summary})
             except Exception as exc:
                 self.db._update(
                     "scheduled_messages",
