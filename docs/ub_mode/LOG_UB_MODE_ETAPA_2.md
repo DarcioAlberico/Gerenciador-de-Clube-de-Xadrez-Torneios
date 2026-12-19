@@ -181,3 +181,24 @@ Depois dessa suíte entraram só 13 testes (backup, recibo, importação, placar
 3. **Dryer:** os pares que sobram são, na maioria, a mesma forma com conteúdo
    diferente (cada `save_X`, cada `reload`).
 4. **Seção 7**, que espera decisão do dono.
+
+## 10. Depois de abrir o PR
+
+O CI roda em Linux e achou três coisas que o Windows escondia:
+
+- `ctypes.windll` sem guarda de plataforma: o mypy do runner recusava. O gate
+  local passou a checar tipos também com `--platform linux`.
+- `fitz` usado nos testes de PDF sem estar no projeto: `pymupdf<2` no extra dev.
+- **Defeito do programa:** o servidor do QR devolvia o endereço antes de escutar a
+  porta. Quem abrisse o link nesse instante podia ser recusado. Agora a porta
+  escuta desde a reserva, e a conexão espera o servidor subir.
+
+Mutantes dos módulos das outras áreas, rodados por último:
+
+| Módulo | Resultado |
+|---|---|
+| `backup_files`, `import_headers`, `payment_receipt`, `team_match_closing` | os sobreviventes de regra ganharam teste, sem nova rodada do mutador |
+| `player_card` | 11 de 15 viviam; ganhou teste direto, sem nova rodada |
+| `arbiters` | 0 sobreviventes em 14 |
+| `prizes` | 0 sobreviventes nos 61 primeiros de 148 (parou no limite de 15 min) |
+| `shapes`, `pdf_tables` | sobrevivem medidas de desenho |
