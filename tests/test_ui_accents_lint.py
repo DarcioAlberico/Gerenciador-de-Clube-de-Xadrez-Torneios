@@ -15,6 +15,8 @@ import importlib.util
 import unittest
 from pathlib import Path
 
+from tests.support.ui_lint import copied_screens
+
 RAIZ = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location(
     "check_ui_accents", RAIZ / "scripts" / "check_ui_accents.py"
@@ -80,20 +82,14 @@ class ReprovaRegressaoTest(unittest.TestCase):
     """O ponto do lint: um rótulo já corrigido não pode voltar sem acento."""
 
     def test_rotulo_novo_sem_acento_reprova(self) -> None:
-        tela = lint.UI / "screens" / "home.py"
-        original = tela.read_text(encoding="utf-8")
-        try:
-            tela.write_text(
-                original + '\n_teste = ctk.CTkLabel(text="Configuracoes do torneio")\n',
-                encoding="utf-8",
-            )
+        with copied_screens(lint) as telas:
+            with (telas / "home.py").open("a", encoding="utf-8") as tela:
+                tela.write('\n_teste = ctk.CTkLabel(text="Configuracoes do torneio")\n')
             problemas = lint.checar_acentos()
-            self.assertTrue(
-                any("Configuracoes" in problema for problema in problemas),
-                f"deveria reprovar; veio {problemas}",
-            )
-        finally:
-            tela.write_text(original, encoding="utf-8")
+        self.assertTrue(
+            any("Configuracoes" in problema for problema in problemas),
+            f"deveria reprovar; veio {problemas}",
+        )
 
 
 if __name__ == "__main__":  # pragma: no cover
