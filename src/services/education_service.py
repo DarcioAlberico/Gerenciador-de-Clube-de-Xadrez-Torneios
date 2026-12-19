@@ -99,9 +99,7 @@ _RESULT_SCORES = {"correct": 1.0, "partial": 0.5}
 
 def _attempt_score(value: object, result: str) -> float:
     """Pontuação da tentativa: a digitada vale (de 0 a 1); em branco, sai do resultado."""
-    if value in (None, ""):
-        return _RESULT_SCORES.get(result, 0.0)
-    score = decimal_field(value, "Pontuação da tentativa inválida.", vazio=0.0)
+    score = decimal_field(value, "Pontuação da tentativa inválida.", vazio=_RESULT_SCORES.get(result, 0.0))
     if not 0 <= score <= 1:
         raise AppError("Pontuação da tentativa deve ficar entre 0 e 1.")
     return score

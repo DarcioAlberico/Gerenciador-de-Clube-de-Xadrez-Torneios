@@ -366,7 +366,7 @@ class MemberService:
             points: float | None = None
 
             if is_bye:
-                points = bye_points
+                points = REQUESTED_BYE_POINTS.get(str(row["result"] or "").strip().upper(), bye_points)
             elif is_white:
                 color = "Brancas"
                 opponent = player_full_name(

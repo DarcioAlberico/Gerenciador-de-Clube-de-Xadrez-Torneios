@@ -76,7 +76,7 @@ class ClubSectionsMixin:
                 item["absent_count"],
                 item["justified_count"],
             ]
-            for item in sessions[:100]
+            for item in sessions
         ]
         guardian_rows = [
             [
@@ -115,7 +115,7 @@ class ClubSectionsMixin:
                 PAYMENT_STATUSES.get(payment["effective_status"], payment["effective_status"]),
                 payment["method"],
             ]
-            for payment in payments[:100]
+            for payment in payments
         ]
         event_rows = [
             [
@@ -129,7 +129,7 @@ class ClubSectionsMixin:
                 event["location"],
                 EVENT_STATUSES.get(event["status"], event["status"]),
             ]
-            for event in events[:100]
+            for event in events
         ]
         indicator_rows = [
             ["Unidades ativas", summary.get("active_clubs", 0)],
@@ -341,7 +341,9 @@ class ClubSectionsMixin:
             players = self.db.list_players(tournament_id, active_only=False)
             rounds = self.db.list_rounds(tournament_id)
             closed_rounds = [round_data for round_data in rounds if round_data["status"] == "closed"]
-            standings = self.pairing_service.standings(tournament_id)
+            standings = self._standings_for_tournament(tournament_id, tournament)
+            # Equipe não tem rating nem performance, e pontua por match points.
+            points_key = "match_points" if tournament.get("competition_type") == "team" else "points"
             leader = standings[0] if standings else None
             tournament_rows.append(
                 [
@@ -358,7 +360,7 @@ class ClubSectionsMixin:
                     len(rounds),
                     len(closed_rounds),
                     leader["name"] if leader else "",
-                    leader["points"] if leader else "",
+                    leader[points_key] if leader else "",
                 ]
             )
             for item in standings[:10]:
@@ -367,9 +369,9 @@ class ClubSectionsMixin:
                         tournament["name"],
                         item["position"],
                         item["name"],
-                        item["points"],
-                        item["performance"],
-                        item["rating"],
+                        item[points_key],
+                        item.get("performance", ""),
+                        item.get("rating", ""),
                         item["club"],
                     ]
                 )
@@ -398,7 +400,7 @@ class ClubSectionsMixin:
             ),
             (
                 "Top 10 por torneio",
-                ["Torneio", "Pos", "Jogador", "Pontos", "Performance", "Rating", "Clube"],
+                ["Torneio", "Pos", "Jogador/Equipe", "Pontos", "Performance", "Rating", "Clube"],
                 standings_rows,
             ),
         ]
@@ -766,7 +768,7 @@ class ClubSectionsMixin:
         start_date = start_date.strip()
         end_date = end_date.strip()
         overview = __import__('src.services.dashboard_service', fromlist=['DashboardService']).DashboardService(self.db).overview()
-        finance = overview["finance_summary"]
+        finance = __import__('src.services.finance_service', fromlist=['FinanceService']).FinanceService(self.db).finance_summary(start_date, end_date)
         cover_rows = [
             ["Gerado em", Database.now()],
             ["Período inicial", start_date or "Sem filtro"],

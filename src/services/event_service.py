@@ -52,6 +52,21 @@ class EventService:
         if not tournament:
             raise AppError("Torneio não encontrado.")
         existing = self.db.get_club_event_by_tournament(tournament_id)
+        running = tournament.get("status") == "running"
+        if existing:
+            # O evento já é do usuário: horários, notas e situação são dele. O
+            # torneio só traz o nome, e a data e o local quando os tem.
+            planned = existing["status"] == "planned"
+            return self.save_event(
+                {
+                    **existing,
+                    "title": tournament["name"],
+                    "event_date": tournament.get("start_date") or existing["event_date"],
+                    "location": tournament.get("location") or existing["location"],
+                    "status": "confirmed" if running and planned else existing["status"],
+                },
+                int(existing["id"]),
+            )
         data = {
             "club_id": tournament.get("club_id") or 1,
             "tournament_id": tournament_id,
@@ -61,10 +76,10 @@ class EventService:
             "start_time": "",
             "end_time": "",
             "location": tournament.get("location") or "",
-            "status": "confirmed" if tournament.get("status") == "running" else "planned",
+            "status": "confirmed" if running else "planned",
             "notes": f"Torneio com {tournament.get('rounds_count') or ''} rodadas.".strip(),
         }
-        return self.save_event(data, int(existing["id"]) if existing else None)
+        return self.save_event(data)
 
     def events_report(
         self,
@@ -146,6 +161,7 @@ class CalendarService:
     def __init__(self, db: Database) -> None:
         self.db = db
 
+    @requires("member_write")
     def save_event(self, data: dict[str, Any], event_id: int | None = None) -> int:
         payload = self._validated_event_payload(data)
         if event_id:
@@ -155,6 +171,7 @@ class CalendarService:
             "calendar_events", {**payload, "created_at": self.db.now(), "updated_at": self.db.now()}
         )
 
+    @requires("member_write")
     def delete_event(self, event_id: int) -> None:
         self.db._delete("calendar_events", event_id)
 
@@ -179,6 +196,7 @@ class CalendarService:
             "description": str(data.get("description", "")).strip(),
         }
 
+    @requires("member_write")
     def save_rsvp(self, data: dict[str, Any]) -> int:
         event_id = int(data.get("event_id", 0))
         member_id = int(data.get("member_id", 0))
