@@ -65,8 +65,8 @@ class PortaDoServidorTest(_Base):
     def test_porta_reservada_ja_aceita_conexao_antes_do_servidor_subir(self) -> None:
         reserva = _reserve_port("127.0.0.1", 0)
         self.addCleanup(reserva.close)
-        with socket.create_connection(reserva.getsockname(), timeout=5):
-            pass
+        with socket.create_connection(reserva.getsockname(), timeout=5) as cliente:
+            self.assertEqual(reserva.getsockname(), cliente.getpeername())
 
     def test_endereco_devolvido_ja_responde_e_a_porta_liberada_serve(self) -> None:
         livre = socket.socket()
