@@ -216,6 +216,7 @@ from src.services.pairing.tiebreak_engine import (
 from src.services.pairing.tiebreak_engine_limits import engine_limits_note as _engine_limits_note
 from src.services.qr_result_service import QRResultService
 from src.services.round_deletion import undo_round_effects as _undo_round_effects
+from src.services.team_numbers import order_corrected_by_arbiter as _order_corrected_by_arbiter
 from src.services.team_match_results import (
     repair_corrected_matches as _repair_corrected_matches,
     resave_match_of_board as _resave_match_of_board,
@@ -2631,11 +2632,7 @@ class PairingService:
             pairing_numbers = _first_round_pairing_numbers(
                 teams,
                 seed_ratings,
-                keep_order=bool(
-                    self.db.list_audit_events(
-                        tournament_id, action="team_pairing_number_corrected", limit=1
-                    )
-                ),
+                keep_order=_order_corrected_by_arbiter(self.db, tournament_id),
             )
         else:
             pairing_numbers = _assign_team_pairing_numbers(numbered, seed_ratings)
