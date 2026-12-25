@@ -5,6 +5,8 @@ desfazer (RGS-21). Os métodos continuam no app com o mesmo nome.
 """
 from __future__ import annotations
 
+from src.services.pairing.bye_policy import bye_restore_error
+
 from ...components import (
     choice_dialog,
 )
@@ -159,6 +161,12 @@ class ResultEntryMixin:
         if applied == previous:
             return
         rotulo = self._entry_label(detail)
+        sem_volta = bye_restore_error(previous) if (detail or {}).get("is_bye") else ""
+        if sem_volta:
+            # Nem este lançamento nem o de antes dele: o Ctrl+Z mexeria noutra mesa.
+            self._last_result_entry = None
+            self._show_toast(f"{rotulo} → {applied or 'pendente'}. {sem_volta}", kind="success")
+            return
         entrada = {
             "entry_id": entry_id,
             "applied": applied,
