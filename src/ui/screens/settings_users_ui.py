@@ -180,7 +180,7 @@ class SettingsUsersMixin:
                 try:
                     self.security_service.create_user(
                         username=user_entry.get().strip(),
-                        password_raw=pwd_entry.get().strip(),
+                        password_raw=pwd_entry.get(),  # sem strip: o login compara como foi digitada (RG2-37)
                         role=OPERATOR_ROLE_VALUES.get(role_var.get(), "teacher")
                     )
                     load_users()
@@ -214,7 +214,7 @@ class SettingsUsersMixin:
 
             def save():
                 try:
-                    self.security_service.update_user_password(uid, pwd_entry.get().strip())
+                    self.security_service.update_user_password(uid, pwd_entry.get())  # sem strip (RG2-37)
                     pwd_dlg.close()
                     self._show_toast("Senha atualizada.", kind="success")
                 except Exception as e:

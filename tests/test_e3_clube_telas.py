@@ -1,10 +1,14 @@
 """As telas do clube, etapa 3, operadas como o usuário opera."""
 from __future__ import annotations
 
+from tkinter import ttk
+
 import customtkinter as ctk
 import pytest
 
-from tests.support.janela import JanelaTestCase
+from src.ui.components.dialogs import Dialog
+from tests.support.janela import JanelaTestCase, descendentes
+from tests.support.modal import open_dialogs
 from tests.support.ui_input import inner_entry
 
 
@@ -50,3 +54,36 @@ class FiltroDePeriodoTest(JanelaTestCase):
             tela.reload_payments()
         self.assertEqual([], self.erros)
         self.assertEqual(1, len(tela.payments_tree.get_children()))
+
+
+@pytest.mark.gui
+class SenhaComoFoiDigitadaTest(JanelaTestCase):
+    """A tela tirava o espaço da ponta e o login não: a senha criada nunca entrava."""
+
+    def _dialogo(self, botao: str) -> Dialog:
+        self.clica(botao, dentro=open_dialogs(self.app)[-1])
+        return open_dialogs(self.app)[-1]
+
+    @staticmethod
+    def _campos(dialogo: Dialog) -> list[ctk.CTkEntry]:
+        return [w for w in descendentes(dialogo) if isinstance(w, ctk.CTkEntry)]
+
+    def test_senha_com_espaco_na_ponta_entra(self) -> None:
+        self.app._show_users_manager()
+        novo = self._dialogo("Novo")
+        usuario, senha = self._campos(novo)
+        self.escreve(usuario, "arbitro01")
+        self.escreve(senha, "xeque mate ")
+        self.clica("Salvar", dentro=novo)
+        self.assertTrue(self.app.security_service.login("arbitro01", "xeque mate "))
+        self.assertFalse(self.app.security_service.login("arbitro01", "xeque mate"))
+
+        self.db.set_operator(None)
+        (gerente,) = open_dialogs(self.app)
+        (usuarios,) = [w for w in descendentes(gerente) if isinstance(w, ttk.Treeview)]
+        usuarios.selection_set(next(i for i in usuarios.get_children() if usuarios.item(i, "values")[0] == "arbitro01"))
+        troca = self._dialogo("Redefinir Senha")
+        self.escreve(self._campos(troca)[0], " roque")
+        self.clica("Salvar", dentro=troca)
+        self.assertEqual([], self.erros)
+        self.assertTrue(self.app.security_service.login("arbitro01", " roque"))
