@@ -21,6 +21,7 @@ from ...support import (
     TRAINING_STATUS_VALUES,
     TRAINING_TYPE_VALUES,
 )
+from ..shared.filters import add_date_filter
 from ..shared.options import OptionMenuState, club_label, id_name_label
 from ..shared.tables import make_tree, select_row
 from .controller import TrainingController
@@ -122,12 +123,8 @@ class TrainingView:
         self.search_entry = controls.add(
             ctk.CTkEntry(controls.frame, placeholder_text=t("training.filter.search")), width=240, grow=True
         )
-        self.start_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text=t("training.filter.start"), width=120), width=120
-        )
-        self.end_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text=t("training.filter.end"), width=120), width=120
-        )
+        self.start_filter = add_date_filter(host, controls, t("training.filter.start"))
+        self.end_filter = add_date_filter(host, controls, t("training.filter.end"))
         controls.add(
             secondary_button(controls.frame, t("training.action.filter"), self.reload_sessions, width=100),
             width=100,
