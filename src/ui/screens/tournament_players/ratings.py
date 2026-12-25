@@ -34,9 +34,13 @@ def comparison_columns() -> dict[str, tuple[str, int]]:
 
 
 def changes_text(row: dict[str, Any]) -> str:
-    """O que muda no inscrito e, se for o caso, o pedido para conferir o Elo FIDE gravado."""
+    """O que muda no inscrito; antes, se for o caso, o pedido para conferir o Elo FIDE gravado.
+
+    O pedido vem primeiro porque a coluna corta o fim do texto, e o que muda
+    também está em "Antes" e "Depois".
+    """
     aviso = t("players.official.fide_suspect") if row.get("fide_rating_suspect") else ""
-    return "; ".join(parte for parte in (row["changes_label"], aviso) if parte)
+    return "; ".join(parte for parte in (aviso, row["changes_label"]) if parte)
 
 
 def unmatched_columns() -> dict[str, tuple[str, int]]:

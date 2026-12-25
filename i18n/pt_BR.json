@@ -1212,7 +1212,7 @@
   "players.official.clear_selection": "Limpar seleção",
   "players.official.comparing": "Comparando ratings oficiais...",
   "players.official.confirm": "Confirmar alterações",
-  "players.official.fide_suspect": "confira o Elo FIDE (igual ao nacional)",
+  "players.official.fide_suspect": "confira o Elo FIDE (= nacional)",
   "players.official.import_title": "Importar lista {base}",
   "players.official.import_working": "Importando lista {base}...",
   "players.official.imported": "{quantidade} jogadores importados para a base {base}.",
