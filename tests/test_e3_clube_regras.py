@@ -116,6 +116,22 @@ class PortalSemAulaCanceladaTest(CoreServiceTestCase):
         self.assertNotIn("Aula cancelada", texto)
         self.assertIn("Aula mantida 11", texto)
 
+    def test_as_dez_vagas_sao_das_aulas_mais_proximas(self) -> None:
+        for dia in range(1, 13):
+            self.training_service.save_session(
+                {
+                    "title": f"Aula do dia {dia:02d}",
+                    "session_date": (HOJE + timedelta(days=dia)).isoformat(),
+                    "club_id": 1,
+                }
+            )
+        pagina = self.export_service.export_club_portal(self.backup_dir.parent / "portal", club_id=1)
+        tabela = pagina.read_text(encoding="utf-8")
+        # Só a tabela de aulas tem a célula com o título sozinho.
+        achados = [dia for dia in range(1, 13) if f"<td>Aula do dia {dia:02d}</td>" in tabela]
+        self.assertEqual(list(range(1, 11)), achados)
+        self.assertLess(tabela.index("<td>Aula do dia 01</td>"), tabela.index("<td>Aula do dia 02</td>"))
+
 
 class TodosPresentesTest(CoreServiceTestCase):
     def test_justificada_fica_e_a_nota_dos_outros_tambem(self) -> None:
