@@ -199,6 +199,14 @@ class SettingsUsersMixin:
             if not selected:
                 return
             uid = user_ids[selected[0]]
+            nome = users_tree.item(selected[0], "values")[0]
+            if not self._confirm_action(
+                "Excluir usuário",
+                f"Excluir o usuário {nome}?\n\nEle deixa de entrar no programa, e isso não se desfaz: "
+                "para voltar, é preciso criar outro com nova senha.",
+                danger=True,
+            ):
+                return
             try:
                 self.security_service.delete_user(uid)
                 load_users()

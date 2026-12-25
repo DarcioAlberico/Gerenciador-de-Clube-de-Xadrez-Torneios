@@ -113,3 +113,13 @@ def suspect_fide_rating(player: Mapping[str, Any], official: Mapping[str, Any]) 
     if not gravado or _number(official, "international_rating"):
         return False
     return gravado in (_number(player, "national_rating"), _number(official, "national_rating"))
+
+
+def official_import_text(source: str, result: Mapping[str, Any]) -> str:
+    """O que dizer depois de importar uma lista oficial: quantos entraram e que linhas não.
+
+    Linha recusada em silêncio faz um arquivo truncado parecer importação completa.
+    """
+    texto = f"{result['imported']} jogadores da {source} importados."
+    recusadas = result.get("errors") or []
+    return texto + ("\n\nLinhas ignoradas:\n" + "\n".join(recusadas) if recusadas else "")
