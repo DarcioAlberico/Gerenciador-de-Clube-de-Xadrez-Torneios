@@ -14,7 +14,7 @@ from dataclasses import dataclass, field as dataclass_field
 from typing import Any, Iterable, Mapping, Sequence, TYPE_CHECKING
 
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
-from src.core.tournament_defaults import default_pairing_system
+from src.core.tournament_defaults import default_pairing_system, default_tiebreak_engine
 from src.domain.dates import Data, DateError, normalize_date, parse_date
 from src.services.constants import *
 from src.domain.numbers import BYE_POINTS, setting_number
@@ -1140,6 +1140,13 @@ class TournamentService:
         if "pairing_method" in data:
             requested["pairing_method"] = _choice_setting(
                 data["pairing_method"] or "swiss", "swiss", PAIRING_METHODS, "Método de pareamento inválido."
+            )
+        if "tiebreak_engine" in data:
+            requested["tiebreak_engine"] = _choice_setting(
+                data["tiebreak_engine"] or default_tiebreak_engine(),
+                default_tiebreak_engine(),
+                TIEBREAK_ENGINES,
+                "Motor de desempate inválido.",
             )
         initial_color = _initial_color_setting(data)
         if initial_color:
