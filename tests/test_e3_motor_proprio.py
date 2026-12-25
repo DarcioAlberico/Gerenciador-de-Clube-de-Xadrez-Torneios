@@ -49,6 +49,21 @@ class ProgressivoTest(unittest.TestCase):
 
         self.assertEqual(0.5 + 1.0 + 2.0, valores[3]["cumulative"])
 
+    def test_falta_depois_de_entrar_nao_e_rodada_perdida(self) -> None:
+        """Perdidas são as anteriores à rodada de ENTRADA, não à primeira mesa."""
+        base = [_jogo(rodada, 1, 2, "1-0") for rodada in range(1, 6)]
+        for entrada, pontos, jogos, esperado in (
+            (3, 1.0, [_jogo(4, 3, 1, "1-0"), _jogo(5, 3, 1, "1-0")], 0.5 + 1 + 1 + 2 + 3),
+            (3, 1.0, [], 0.5 + 1 + 1 + 1 + 1),
+            (4, 3.0, [_jogo(5, 3, 1, "1-0")], 1 + 2 + 3 + 3 + 4),
+            # Inscrito depois da última rodada fechada: os pontos cabem nas que houve.
+            (7, 2.5, [], 0.5 + 1 + 1.5 + 2 + 2.5),
+        ):
+            with self.subTest(entrada=entrada, jogos=len(jogos)):
+                tardio = _jogador(3, starting_points=pontos, entry_round=entrada)
+                valores = _criterios([_jogador(1), _jogador(2), tardio], base + jogos)
+                self.assertAlmostEqual(esperado, valores[3]["cumulative"], places=2)
+
 
 class FolgaDeEquipeTest(unittest.TestCase):
     def test_so_a_folga_de_ponto_inteiro_conta_como_vitoria(self) -> None:

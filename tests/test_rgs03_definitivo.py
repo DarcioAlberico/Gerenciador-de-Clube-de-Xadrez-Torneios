@@ -25,9 +25,11 @@ from src.services.pairing.gacrux_trf import (
     declared_points,
     implied_points,
     pairing_score,
+    rebased_score_lines,
     reconcile_scores,
     score_system_record,
 )
+from src.services.trf_layout import cell_blocks
 from tests.support.gacrux_scores import gacrux_pairing_scores
 
 
@@ -151,6 +153,26 @@ class GacruxLeOPlacarTest(unittest.TestCase):
             trf.write_text("\r\n".join([*ajustadas, *score.records()]) + "\r\n", encoding="utf-8")
             pontos = gacrux_pairing_scores(trf, closed_rounds=1)
         self.assertEqual({1: 0.5, 2: 0.5, 3: 0.0, 4: 1.0, 5: 0.5}, pontos)
+
+
+class EntradaTardiaNoTrfDoDesempateTest(unittest.TestCase):
+    def test_pontos_de_entrada_ficam_nas_rodadas_anteriores_a_entrada(self) -> None:
+        """Entrou na R4 com 1 por rodada, faltou à R4 e ganhou a R5.
+
+        Os 3 pontos iam para as quatro rodadas sem jogo (F F H H), e o progressivo
+        do motor FIDE saía 12,5 em vez de 13.
+        """
+        linha = _linha_001(3, "0.0", ["0000 - Z  "] * 4 + ["   1 w 1  "])
+
+        def letras(entradas: dict[int, int] | None, pontos: float = 3.0) -> str:
+            ajustadas, avisos = rebased_score_lines([linha], PairingScore(), {3: pontos}, entradas)
+            self.assertEqual([], avisos)
+            return "".join(cell[7] for cell in cell_blocks(ajustadas[0]))
+
+        self.assertEqual("FFFZ1", letras({3: 4}))
+        self.assertEqual("FFHH1", letras(None))
+        # Pontos digitados à mão que não cabem antes da entrada: vale o prefixo, como antes.
+        self.assertEqual("FFFH1", letras({3: 4}, 3.5))
 
 
 if __name__ == "__main__":
