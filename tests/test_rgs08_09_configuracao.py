@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Any
 
 from src.services.constants import AppError
+from src.services.pairing import serialize_tiebreak_sequence
+from src.services.pairing.tiebreak_criteria import effective_player_sequence, effective_team_sequence
 from src.services.tournament_configuration import (
     TIPO_AGENDA_PERDIDA,
     TIPO_MUDANCA_ESTRUTURAL,
@@ -36,6 +38,10 @@ from src.services.tournament_configuration import (
     plan_tournament_configuration,
 )
 from tests.support.core_service_base import CoreServiceTestCase
+
+
+def _extenso(*codigos: str) -> str:
+    return serialize_tiebreak_sequence([{"code": codigo, "params": {}} for codigo in codigos])
 
 
 class _Falha(RuntimeError):
@@ -134,6 +140,50 @@ class PlanoPuroTest(unittest.TestCase):
             ajustes_validados={"initial_order": "national_rating", "allow_dangerous_changes": 0},
         )
         self.assertEqual([], plano)
+
+    def test_sequencia_vazia_e_o_padrao_por_extenso_sao_a_mesma(self) -> None:
+        """Torneio importado de TRF tem a sequência vazia, e a tela devolve a que vale."""
+
+        def plano(antes: dict[str, Any], depois: dict[str, Any]) -> list[str]:
+            return [
+                item.tipo
+                for item in self._plano(
+                    rodadas_geradas=1, ajustes_atuais=antes, ajustes_pedidos=depois, ajustes_validados=depois
+                )
+            ]
+
+        individual = {"tiebreak_sequence": _extenso("buchholz", "buchholz_median", "sonneborn_berger", "wins")}
+        equipes = {"team_tiebreak_sequence": _extenso("match_points", "game_points", "buchholz", "wins")}
+        invertida = {"team_tiebreak_sequence": _extenso("game_points", "match_points", "buchholz", "wins")}
+        por_game_points = {"team_standing_primary": "game_points", "team_standing_secondary": "match_points"}
+
+        self.assertEqual([], plano({"tiebreak_sequence": ""}, individual))
+        self.assertEqual([], plano({"team_tiebreak_sequence": ""}, equipes))
+        self.assertEqual([], plano(por_game_points, {**por_game_points, **invertida}))
+        # Mudança de verdade continua pedindo motivo: ordem, critério e parâmetro.
+        for antes, depois in (
+            ({}, {"tiebreak_sequence": _extenso("wins", "buchholz")}),
+            ({}, invertida),
+            (por_game_points, {**por_game_points, **equipes}),
+            (
+                {"tiebreak_sequence": _extenso("koya")},
+                {"tiebreak_sequence": serialize_tiebreak_sequence([{"code": "koya", "params": {"threshold": 60}}])},
+            ),
+        ):
+            with self.subTest(depois=depois):
+                self.assertEqual([TIPO_MUDANCA_ESTRUTURAL], plano(antes, depois))
+
+    def test_troca_do_motor_avisa_que_o_emparceiramento_de_equipes_pode_mudar(self) -> None:
+        def aviso(campo: str, valor: str) -> str:
+            (item,) = self._plano(rodadas_geradas=1, ajustes_pedidos={campo: valor}, ajustes_validados={campo: valor})
+            return item.mensagem
+
+        for campo, valor in (
+            ("tiebreak_engine", "albericus"),
+            ("team_tiebreak_sequence", _extenso("game_points", "wins")),
+        ):
+            self.assertIn("os confrontos da próxima rodada também podem mudar", aviso(campo, valor))
+        self.assertNotIn("confrontos", aviso("tiebreak_sequence", _extenso("wins")))
 
     def test_campo_que_a_tela_nao_enviou_nao_conta_como_mudanca(self) -> None:
         plano = self._plano(
@@ -490,6 +540,24 @@ class ImportacaoTrfAtomicaTest(CoreServiceTestCase):
             finally:
                 del self.db.close_round
         self.assertEqual(antes, _retrato(self.db.db_path))
+
+    def test_torneio_importado_salva_sem_mudar_nada_e_sem_motivo(self) -> None:
+        """A tela manda tudo o que mostra; nada mudou, nada a justificar."""
+        with tempfile.TemporaryDirectory() as pasta:
+            tid = int(self.import_service.import_trf(self._arquivo_trf(Path(pasta)))["tournament_id"])
+        ajustes = dict(self.db.get_tournament_settings(tid) or {})
+        self.assertTrue(self.db.list_rounds(tid), "o arquivo precisa trazer rodada")
+        self.tournament_service.save_profile(
+            tid,
+            dict(self.db.get_tournament(tid) or {}),
+            {
+                **ajustes,
+                "tiebreak_sequence": serialize_tiebreak_sequence(effective_player_sequence(ajustes)),
+                "team_tiebreak_sequence": serialize_tiebreak_sequence(effective_team_sequence(ajustes)),
+            },
+            [],
+        )
+        self.assertEqual([], self.db.list_audit_events(tid, action="tournament_structural_change"))
 
     def test_importacao_sem_falha_continua_criando_tudo(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

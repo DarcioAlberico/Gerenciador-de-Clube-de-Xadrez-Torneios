@@ -139,6 +139,7 @@ from src.services.pairing.acceleration import (
 )
 from src.services.pairing.standings_cut import teams_as_of_round
 from src.services.pairing.initial_color import normalize_initial_color
+from src.services.team_numbers import teams_with_current_numbers
 from src.domain.numbers import setting_number
 
 
@@ -662,11 +663,14 @@ class TRF25Exporter(TRF16Exporter):
         """Reúne e ordena os dados de equipe usados pelos 310/320.
 
         A ordem é o TPN que o motor usou (EQ-01): o gravado na R1 ou, antes
-        dela, o que a mesma regra daria (`assign_team_pairing_numbers`). O
+        dela, o que a mesma regra daria (`assign_team_pairing_numbers`). Com a
+        R1 excluída, o gravado é resto dela (`teams_with_current_numbers`). O
         strength factor é a semente da equipe — a gravada, ou `team_seed`, a
         mesma conta do motor."""
         if not teams:
             return []
+        current = {int(team["id"]): team for team in teams_with_current_numbers(self.db, tournament_id)}
+        teams = [current[int(team["id"])] for team in teams]
         boards_count = int(
             (self.db.get_tournament_settings(tournament_id) or {}).get("team_boards_count") or 4
         )

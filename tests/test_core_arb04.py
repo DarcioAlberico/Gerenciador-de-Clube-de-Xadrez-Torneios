@@ -218,6 +218,34 @@ class ByeNoServicoTest(CoreServiceTestCase):
             self.service.update_result(self.tournament_id, int(mesa["id"]), resultado)
             self.assertEqual(resultado, self.db.get_pairing(int(mesa["id"]))["result"])
 
+    def test_resultado_antigo_que_nao_cabe_no_bye_nao_volta(self) -> None:
+        """Banco antigo com 0-1 na mesa de bye: corrigir vale, desfazer a correção não."""
+        self.service.request_bye(self.tournament_id, self.player_ids[0], 1, "Z")
+        rodada = self.service.generate_next_round(self.tournament_id)
+        mesas = self.db.get_pairings_for_round(int(rodada["id"]))
+        mesa = next(int(m["id"]) for m in mesas if m["is_bye"] and m["result"] == "BYE")
+        self.db.update_pairing_result(mesa, "0-1")
+        self.service.update_result(self.tournament_id, mesa, "Z")
+        with self.assertRaisesRegex(AppError, r"voltar ao resultado anterior \(0-1\)"):
+            self.service.undo_result(self.tournament_id, mesa, applied="Z", previous="0-1")
+
+        self.db.update_pairing_result(mesa, "0-1")
+        for m in mesas:
+            if not m["is_bye"]:
+                self.service.update_result(self.tournament_id, int(m["id"]), "1-0")
+        self.service.close_round(self.tournament_id, int(rodada["id"]))
+        self.service.correct_result(self.tournament_id, mesa, "BYE", "engano na planilha da mesa")
+        ultima = self.service.pairing_correction_history(self.tournament_id, mesa)[0]
+        self.assertIn("não cabe em mesa de bye", ultima["revert_error"])
+        with self.assertRaisesRegex(AppError, "voltar ao resultado anterior"):
+            self.service.revert_correction(self.tournament_id, ultima["event_id"], "voltar atrás da correção")
+        # O que cabe na mesa continua voltando.
+        self.service.correct_result(self.tournament_id, mesa, "H", "bye de meio ponto pedido")
+        ultima = self.service.pairing_correction_history(self.tournament_id, mesa)[0]
+        self.assertEqual("", ultima["revert_error"])
+        self.service.revert_correction(self.tournament_id, ultima["event_id"], "voltar atrás da correção")
+        self.assertEqual("BYE", self.db.get_pairing(mesa)["result"])
+
     def test_bye_de_jogador_desativado_depois_do_pedido_avisa(self) -> None:
         """O pedido era válido quando entrou; o jogador saiu depois.
 

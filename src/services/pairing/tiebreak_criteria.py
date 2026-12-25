@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -373,6 +374,27 @@ def parse_player_tiebreak_sequence(raw: Any) -> list[dict[str, Any]]:
 
 def parse_team_tiebreak_sequence(raw: Any) -> list[dict[str, Any]]:
     return read_team_tiebreak_sequence(raw).sequence
+
+
+def effective_player_sequence(settings: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A sequência que classifica: a gravada ou, sem ela, o padrão."""
+    return parse_player_tiebreak_sequence(settings.get("tiebreak_sequence")) or parse_player_tiebreak_sequence(
+        list(DEFAULT_PLAYER_TIEBREAKS)
+    )
+
+
+def default_team_codes(settings: Mapping[str, Any]) -> list[str]:
+    """Critérios de equipes sem sequência gravada: o principal e o secundário dos ajustes à frente."""
+    primary = str(settings.get("team_standing_primary") or "match_points")
+    secondary = str(settings.get("team_standing_secondary") or "game_points")
+    return [code for code in dedup_codes([primary, secondary, "buchholz", "wins"]) if code in TEAM_TIEBREAKS]
+
+
+def effective_team_sequence(settings: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Como :func:`effective_player_sequence`, para equipes."""
+    return parse_team_tiebreak_sequence(settings.get("team_tiebreak_sequence")) or parse_team_tiebreak_sequence(
+        default_team_codes(settings)
+    )
 
 
 def serialize_tiebreak_sequence(sequence: list[dict[str, Any]]) -> str:

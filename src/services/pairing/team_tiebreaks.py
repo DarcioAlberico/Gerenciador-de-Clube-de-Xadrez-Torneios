@@ -27,7 +27,7 @@ from src.services.pairing.tiebreak_criteria import (
     DEFAULT_TEAM_TIEBREAKS,
     TEAM_TIEBREAKS,
     criterion_param,
-    dedup_codes,
+    default_team_codes,
     higher_is_better,
 )
 
@@ -270,13 +270,7 @@ def _resolve_team_codes(
                     vistos.add(code)
                     unicos.append((code, params))
             return unicos
-    primary = str(settings.get("team_standing_primary", "match_points") or "match_points")
-    secondary = str(settings.get("team_standing_secondary", "game_points") or "game_points")
-    return [
-        (code, {})
-        for code in dedup_codes([primary, secondary, "buchholz", "wins"])
-        if code in TEAM_TIEBREAKS
-    ]
+    return [(code, {}) for code in default_team_codes(settings)]
 
 
 _ADJUSTABLE_TEAM_CODES = ("match_points", "game_points")

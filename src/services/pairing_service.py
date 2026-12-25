@@ -155,7 +155,9 @@ from src.services.pairing.participation import (
     summarize as _participation_summarize,
 )
 from src.services.pairing.bye_policy import (
+    BYE_BOARD_SUGGESTION as _BYE_BOARD_SUGGESTION,
     bye_board_result_error as _bye_board_result_error,
+    bye_restore_error as _bye_restore_error,
     ByePolicy as _ByePolicy,
     discarded_warning as _bye_discarded_warning,
     request_error as _bye_request_error,
@@ -203,6 +205,7 @@ from src.services.pairing.standings_cut import (
     players_as_of_round as _players_as_of_round,
     teams_as_of_round as _teams_as_of_round,
 )
+from src.services.pairing.tiebreak_criteria import default_team_codes as _default_team_codes
 from src.services.pairing.tiebreak_engine import (
     ENGINE_GACRUX,
     EngineOutcome,
@@ -216,6 +219,7 @@ from src.services.pairing.tiebreak_engine import (
 from src.services.pairing.tiebreak_engine_limits import engine_limits_note as _engine_limits_note
 from src.services.qr_result_service import QRResultService
 from src.services.round_deletion import undo_round_effects as _undo_round_effects
+from src.services.team_numbers import order_corrected_by_arbiter as _order_corrected_by_arbiter
 from src.services.team_match_results import (
     repair_corrected_matches as _repair_corrected_matches,
     resave_match_of_board as _resave_match_of_board,
@@ -2631,11 +2635,7 @@ class PairingService:
             pairing_numbers = _first_round_pairing_numbers(
                 teams,
                 seed_ratings,
-                keep_order=bool(
-                    self.db.list_audit_events(
-                        tournament_id, action="team_pairing_number_corrected", limit=1
-                    )
-                ),
+                keep_order=_order_corrected_by_arbiter(self.db, tournament_id),
             )
         else:
             pairing_numbers = _assign_team_pairing_numbers(numbered, seed_ratings)
@@ -2939,10 +2939,7 @@ class PairingService:
             raise AppError("Resultado inválido.")
         erro = _bye_board_result_error(result) if pairing.get("is_bye") else ""
         if erro:
-            raise AppError(
-                erro,
-                suggestion="Mantenha BYE ou escolha a pontuação do bye: F (1 ponto), H (meio ponto) ou Z (zero).",
-            )
+            raise AppError(erro, suggestion=_BYE_BOARD_SUGGESTION)
         self._record_result(
             tournament_id,
             "pairing",
@@ -2990,6 +2987,9 @@ class PairingService:
                 f"O resultado da mesa {mesa} mudou depois do lançamento "
                 f"(agora: {atual or 'pendente'}); nada foi desfeito."
             )
+        erro = _bye_restore_error(previous) if linha.get("is_bye") else ""
+        if erro:
+            raise AppError(erro, suggestion=_BYE_BOARD_SUGGESTION)
         self.update_result(
             tournament_id,
             pairing_id,
@@ -3598,7 +3598,10 @@ class PairingService:
         }
 
     def pairing_correction_history(self, tournament_id: int, target_id: int) -> list[dict[str, Any]]:
-        """Correcoes desta mesa, da mais recente para a mais antiga (RGS-20)."""
+        """Correcoes desta mesa, da mais recente para a mais antiga (RGS-20).
+
+        ``revert_error`` diz por que aquela não pode ser revertida; ``""`` = pode.
+        """
         alvo = self.result_target(tournament_id, target_id)
         historico: list[dict[str, Any]] = []
         for evento in self.db.list_audit_events(
@@ -3617,6 +3620,9 @@ class PairingService:
                     "before": str(antes.get("result") or ""),
                     "after": str(depois.get("result") or ""),
                     "reverts_event_id": depois.get("reverts_event_id"),
+                    "revert_error": (
+                        _bye_restore_error(str(antes.get("result") or "")) if alvo.get("is_bye") else ""
+                    ),
                 }
             )
         return historico
@@ -3649,6 +3655,8 @@ class PairingService:
                 "Só a última correção desta mesa pode ser revertida.",
                 suggestion="Para voltar a um resultado mais antigo, use “Corrigir resultado…” com o motivo.",
             )
+        if historico[0]["revert_error"]:
+            raise AppError(historico[0]["revert_error"], suggestion=_BYE_BOARD_SUGGESTION)
         return self.correct_result(
             tournament_id,
             alvo_id,
@@ -5032,9 +5040,7 @@ class PairingService:
         # Sequência inteira, com parâmetros — ver `_gacrux_player_tiebreaks`.
         codes: list[Any] = [dict(item) for item in (sequence or []) if item.get("code")]
         if not codes:
-            primary = str(settings.get("team_standing_primary", "match_points") or "match_points")
-            secondary = str(settings.get("team_standing_secondary", "game_points") or "game_points")
-            codes = [primary, secondary, "buchholz", "wins"]
+            codes = list(_default_team_codes(settings))
 
         from src.services.pairing.gacrux_tiebreak_engine import GacruxTiebreakEngine
         engine = GacruxTiebreakEngine(self.db)

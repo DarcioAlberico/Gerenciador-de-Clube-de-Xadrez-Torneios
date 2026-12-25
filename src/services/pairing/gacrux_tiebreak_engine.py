@@ -225,7 +225,8 @@ class GacruxTiebreakEngine:
             rank_by_player[int(p["id"])]: float(p.get("starting_points") or 0.0)
             for p in players
         }
-        lines, problems = rebased_score_lines(trf.splitlines(), score, starting)
+        entries = {rank_by_player[int(p["id"])]: int(p.get("entry_round") or 0) for p in players}
+        lines, problems = rebased_score_lines(trf.splitlines(), score, starting, entries)
         if problems:
             for item in problems:
                 logger.warning("Desempate Gacrux recusado: %s", item)

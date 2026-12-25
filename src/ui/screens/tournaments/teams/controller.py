@@ -9,6 +9,7 @@ from typing import Any
 
 from src.services.constants import AppError
 from src.services.pairing.pairing_check import tpn_correction_reason_error
+from src.services.team_numbers import teams_with_current_numbers
 
 from ....i18n import t
 from .state import AssignmentForm, TeamForm, available_players, roster_row, team_row
@@ -23,7 +24,7 @@ class TeamsController:
     # ---- Leitura ---------------------------------------------------------- #
 
     def team_rows(self) -> list[tuple[Any, ...]]:
-        return [team_row(team) for team in self.db.list_teams(self.tournament_id, active_only=False)]
+        return [team_row(team) for team in teams_with_current_numbers(self.db, self.tournament_id)]
 
     def roster_rows(self, team_id: int | None) -> list[tuple[Any, ...]]:
         if not team_id:
@@ -84,13 +85,14 @@ class TeamsController:
         Levanta ``AppError`` quando não há o que trocar: antes da 1ª rodada não
         existe TPN, e sozinha a equipe não tem com quem trocar.
         """
-        equipe = self.db.get_team(team_id)
+        equipes = teams_with_current_numbers(self.db, self.tournament_id)
+        equipe = next((item for item in equipes if int(item["id"]) == int(team_id)), None)
         if not equipe or not equipe.get("pairing_number"):
             raise AppError(t("teams.tpn.error.not_assigned"))
         outras = {
             t("teams.tpn.option", tpn=int(item["pairing_number"]), name=item["name"]): int(item["id"])
             for item in sorted(
-                self.db.list_teams(int(equipe["tournament_id"]), active_only=False),
+                equipes,
                 key=lambda item: int(item.get("pairing_number") or 0),
             )
             if item.get("pairing_number") and int(item["id"]) != int(team_id)

@@ -34,6 +34,12 @@ from src.services.constants import REQUESTED_BYE_POINTS, RESULT_POINTS
 LIMITED_BYE_TYPES = frozenset({"F", "H"})
 
 
+# O que fazer quando a mesa de bye recusa um resultado.
+BYE_BOARD_SUGGESTION = (
+    "Mantenha BYE ou escolha a pontuação do bye: F (1 ponto), H (meio ponto) ou Z (zero)."
+)
+
+
 @dataclass(frozen=True)
 class ByePolicy:
     """Regras do torneio para bye solicitado. ``0`` significa "sem limite"."""
@@ -143,6 +149,20 @@ def bye_board_result_error(result: str) -> str:
         return ""
     return (
         "Esta mesa é de bye: não há adversário, então ela não aceita derrota, empate nem dupla ausência."
+    )
+
+
+def bye_restore_error(previous: str) -> str:
+    """Por que não se volta ao resultado ``previous`` numa mesa de bye. ``""`` quando se volta.
+
+    Banco antigo aceitava derrota e empate na mesa de bye: corrigi-los é o certo,
+    e desfazer a correção traria de volta o que a mesa não aceita mais.
+    """
+    if not bye_board_result_error(previous):
+        return ""
+    return (
+        f"Não dá para voltar ao resultado anterior ({previous}): "
+        "ele foi gravado por uma versão antiga e não cabe em mesa de bye."
     )
 
 

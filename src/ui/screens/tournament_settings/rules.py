@@ -17,10 +17,10 @@ from src.services.pairing import (
     PLAYER_TIEBREAKS,
     TEAM_TIEBREAKS,
     parse_player_tiebreak_sequence,
-    parse_team_tiebreak_sequence,
     serialize_tiebreak_sequence,
 )
 from src.services.pairing.acceleration import acceleration_spec
+from src.services.pairing.tiebreak_criteria import effective_team_sequence
 from src.services.pairing.tiebreak_engine import LEGACY_ENGINE_CHOICE_HINT
 from src.services.pairing.tiebreak_engine_limits import informative_notes
 
@@ -168,7 +168,7 @@ class RulesTab:
             tab, self.tiebreak_editor, label=t("tournament_settings.section.tiebreaks"), section=True,
             help_text=t("tournament_settings.help.tiebreaks"),
         )
-        equipes = parse_team_tiebreak_sequence(settings.get("team_tiebreak_sequence"))
+        equipes = effective_team_sequence(settings)
         self.team_tiebreak_editor = TiebreakSequenceEditor(
             tab, TEAM_TIEBREAKS, DEFAULT_TEAM_TIEBREAKS,
             [item["code"] for item in equipes], {item["code"]: item.get("params", {}) for item in equipes},

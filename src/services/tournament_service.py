@@ -55,6 +55,7 @@ from src.services.tournament_configuration import (
     mudancas_estruturais,
     plan_tournament_configuration,
 )
+from src.services.team_numbers import teams_with_current_numbers
 from src.services.tournament_split import copy_player_decisions
 
 if TYPE_CHECKING:
@@ -1521,7 +1522,9 @@ class TeamService:
         Só entre rodadas: a rodada aberta foi pareada com os números atuais, e
         corrigir no meio dela deixaria o gravado diferente do que o motor usou.
         No todos-contra-todos o calendário saiu dos TPN da R1: trocar depois
-        repetiria confrontos.
+        repetiria confrontos. Com a R1 excluída, a troca parte dos números que a
+        próxima geração usaria — os que a tela mostra —, e eles são gravados
+        junto: trocar A com D não pode mexer no lugar das outras.
         """
         motivo = " ".join(str(reason or "").split())
         erro_motivo = tpn_correction_reason_error(motivo)
@@ -1535,6 +1538,8 @@ class TeamService:
             raise AppError("Equipe não encontrada no torneio.")
         tournament_id = int(team_a["tournament_id"])
         self._require_team_tournament(tournament_id)
+        current = {int(team["id"]): team for team in teams_with_current_numbers(self.db, tournament_id)}
+        team_a, team_b = current[int(team_a_id)], current[int(team_b_id)]
         if not team_a.get("pairing_number") or not team_b.get("pairing_number"):
             raise AppError(
                 "O TPN é atribuído na geração da 1ª rodada; antes dela, a ordem "
@@ -1558,6 +1563,13 @@ class TeamService:
             int(team_b["id"]): int(team_b["pairing_number"]),
         }
         with self.db.transaction():
+            if not latest_round:
+                numbered = [team for team in current.values() if team.get("pairing_number")]
+                self.db.clear_team_pairing_numbers(tournament_id)
+                self.db.save_team_pairing_numbers(
+                    {int(team["id"]): int(team["pairing_number"]) for team in numbered},
+                    {int(team["id"]): int(team["seed_rating"] or 0) for team in numbered},
+                )
             self.db.swap_team_pairing_numbers(int(team_a["id"]), int(team_b["id"]))
             self.db.create_audit_event(
                 action="team_pairing_number_corrected",

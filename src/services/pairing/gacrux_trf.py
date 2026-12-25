@@ -269,6 +269,7 @@ def with_round_cells(line: str, letters_by_round: dict[int, str]) -> str:
 def reconcile_scores(
     lines: Sequence[str],
     score: PairingScore | None = None,
+    entry_rounds_by_rank: Mapping[int, int] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Faz o que o Gacrux soma bater com os pontos declarados na linha 001.
 
@@ -281,6 +282,10 @@ def reconcile_scores(
     Com o 162 no arquivo, o Gacrux confere o campo de pontos contra a soma das
     células e PARA se divergirem; por isso, quando há ajuste, o campo passa a
     declarar só a parte das células (o 299 leva o resto).
+
+    ``entry_rounds_by_rank`` diz a rodada de entrada: as células de bye ficam nas
+    rodadas anteriores a ela, e a ausência avisada DEPOIS de entrar continua `Z`.
+    Sem ela (ou se os pontos não couberem ali), vale todo o prefixo sem jogo.
 
     Devolve as linhas ajustadas e os avisos do que sobrou por representar —
     déficit negativo (o motor pareia com MAIS pontos do que a classificação
@@ -306,7 +311,9 @@ def reconcile_scores(
             patched.append(line)
             continue
         gaps = entry_gap_rounds(line)
-        letters = compensation_letters(deficit, len(gaps)) if deficit > 0 else None
+        entry_round = (entry_rounds_by_rank or {}).get(start_rank(line), 0)
+        missed = [number for number in gaps if number < entry_round]
+        letters = compensation_letters(deficit, len(missed)) or compensation_letters(deficit, len(gaps))
         if letters is None:
             warnings.append(_divergence_warning(line, deficit, score, adjustment))
             patched.append(line)
@@ -319,6 +326,7 @@ def rebased_score_lines(
     lines: Sequence[str],
     score: PairingScore,
     starting_points_by_rank: Mapping[int, float],
+    entry_rounds_by_rank: Mapping[int, int] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Linhas do TRF com o placar que a classificação conta, pelas CÉLULAS.
 
@@ -347,7 +355,7 @@ def rebased_score_lines(
             )
             line = with_declared_points(line, round(target, 2))
         rebased.append(line)
-    patched, warnings = reconcile_scores(rebased, score)
+    patched, warnings = reconcile_scores(rebased, score, entry_rounds_by_rank)
     return [*patched, *score.records()], warnings
 
 

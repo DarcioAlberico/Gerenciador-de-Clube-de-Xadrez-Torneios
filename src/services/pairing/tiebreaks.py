@@ -151,14 +151,19 @@ def _cumulative_score(player_stat: dict[str, Any], rounds_total: int) -> float:
     Quem saiu não tem linha nas rodadas seguintes, mas a pontuação dele continua
     lá: ½ na R1 e mais quatro rodadas fora são 2,5, não 0,5. Os pontos iniciais do
     entrante tardio são das rodadas que ele perdeu, em partes iguais — como o TRF
-    os diz ao motor FIDE.
+    os diz ao motor FIDE. Perdidas são as anteriores à rodada de ENTRADA: quem
+    entra na R3 e falta nela perdeu duas, e a falta não vale ponto.
     """
     earned: dict[int, float] = {}
     for game in player_stat["games"]:
         number = int(game.get("round") or 0)
         earned[number] = earned.get(number, 0.0) + float(game.get("earned") or 0.0)
     starting = float(player_stat.get("starting_points", 0.0) or 0.0)
+    # A mesa é prova de que ele já estava lá, mesmo antes da entrada gravada.
     missed = min(earned, default=rounds_total + 1) - 1
+    entry_round = int(player_stat.get("entry_round") or 0)
+    if entry_round > 1:
+        missed = min(missed, entry_round - 1)
     running = 0.0 if missed > 0 else starting
     total = 0.0
     for number in range(1, rounds_total + 1):
@@ -542,6 +547,7 @@ def calculate_player_standings(
             "active": int(player["active"]),
             "player_status": player.get("player_status", "active"),
             "starting_points": float(player.get("starting_points", 0.0) or 0.0),
+            "entry_round": int(player.get("entry_round") or 0),
             "points": float(player.get("starting_points", 0.0) or 0.0),
             "wins": 0,
             "buchholz": 0.0,

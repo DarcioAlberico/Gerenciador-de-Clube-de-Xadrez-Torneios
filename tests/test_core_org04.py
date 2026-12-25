@@ -170,4 +170,4 @@ class MudancaEstruturalTest(CoreServiceTestCase):
     def test_desempates_tambem_sao_estruturais(self) -> None:
         self._com_rodada()
         with self.assertRaises(AppError):
-            self._perfil(tiebreak_sequence="buchholz")
+            self._perfil(tiebreak_sequence='["wins", "buchholz"]')
