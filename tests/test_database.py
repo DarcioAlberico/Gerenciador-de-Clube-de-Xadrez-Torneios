@@ -97,7 +97,8 @@ class TestDatabaseSchema(DatabaseTestCase):
         # v61: a sincronização com dispositivos sai (RG2-38).
         # v62: categoria "aceita quem está abaixo" (RG2-18).
         # v63: um envio pendente de QR por mesa (RG2-40).
-        self.assertEqual(Database.SCHEMA_VERSION, 63)
+        # v64: quem já recebeu cada mensagem agendada.
+        self.assertEqual(Database.SCHEMA_VERSION, 64)
 
     def test_core_tables_exist(self) -> None:
         with self.db.connect() as conn:
