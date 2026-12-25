@@ -71,6 +71,7 @@ from src.services.pairing import (
     team_bye_payload as _team_bye_payload,
     TeamWithoutPlayersError as _TeamWithoutPlayersError,
     assign_team_pairing_numbers as _assign_team_pairing_numbers,
+    first_round_pairing_numbers as _first_round_pairing_numbers,
     pairing_strengths as _team_pairing_strengths,
     team_lineup as _team_lineup,
     team_lineup_warnings as _team_lineup_warnings,
@@ -2529,6 +2530,8 @@ class PairingService:
         self.db.backup_before("generate_team_round", tournament_id=tournament_id)
         with self.db.transaction():
             # EQ-01: o TPN nasce junto com a rodada que o usou (só grava o novo).
+            if next_number == 1:
+                self.db.clear_team_pairing_numbers(tournament_id)
             self.db.save_team_pairing_numbers(plan["pairing_numbers"], seed_ratings)
             round_id = self.db.create_round_with_team_matches(
                 tournament_id,
@@ -2618,7 +2621,19 @@ class PairingService:
                         formato="todos-contra-todos por equipes",
                     )
                 )
-        pairing_numbers = _assign_team_pairing_numbers(numbered, seed_ratings)
+        if next_number == 1:
+            numbered = teams
+            pairing_numbers = _first_round_pairing_numbers(
+                teams,
+                seed_ratings,
+                keep_order=bool(
+                    self.db.list_audit_events(
+                        tournament_id, action="team_pairing_number_corrected", limit=1
+                    )
+                ),
+            )
+        else:
+            pairing_numbers = _assign_team_pairing_numbers(numbered, seed_ratings)
         strengths = _team_pairing_strengths(pairing_numbers)
         field = to_pair
         acelerados, vp = self._team_acceleration(

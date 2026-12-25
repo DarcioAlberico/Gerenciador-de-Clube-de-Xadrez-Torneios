@@ -15,6 +15,7 @@ assign_tournament_referee
 backup
 backup_before
 clear_column_layouts
+clear_team_pairing_numbers
 close_round
 club_summary
 connect
