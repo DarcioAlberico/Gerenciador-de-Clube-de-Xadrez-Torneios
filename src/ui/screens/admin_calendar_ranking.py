@@ -439,32 +439,22 @@ class CalendarRankingMixin:
             value = category_option.get()
             return "" if value == "Todas" else value
 
+        def ranking_filters() -> dict[str, Any]:
+            """Os filtros da tela: os mesmos na tabela, no arquivo e na impressão."""
+            return {
+                "category": selected_category(),
+                "active_only": status_option.get() == "Ativos",
+                "club_id": selected_club_id(),
+                "class_id": selected_class_id(),
+                "start_date": start_filter.get(),
+                "end_date": end_filter.get(),
+                "query": search_entry.get(),
+            }
+
         def load_ranking() -> None:
             tree.delete(*tree.get_children())
             ranking_member_map.clear()
-            query = search_entry.get().strip().casefold()
-            ranking = self.internal_rating_service.ranking(
-                category=selected_category(),
-                active_only=status_option.get() == "Ativos",
-                club_id=selected_club_id(),
-                class_id=selected_class_id(),
-                start_date=start_filter.get(),
-                end_date=end_filter.get(),
-            )
-            for item in ranking:
-                searchable = " ".join(
-                    [
-                        str(item.get("name") or ""),
-                        str(item.get("club_name") or ""),
-                        str(item.get("class_name") or ""),
-                        str(item.get("category") or ""),
-                        str(item.get("age_category") or ""),
-                        str(item.get("rating_category") or ""),
-                        str(item.get("prize_tags") or ""),
-                    ]
-                ).casefold()
-                if query and query not in searchable:
-                    continue
+            for item in self.internal_rating_service.ranking(**ranking_filters()):
                 delta = int(item["last_delta"] or 0)
                 row_id = tree.insert(
                     "",
@@ -537,8 +527,8 @@ class CalendarRankingMixin:
 
         def export_ranking() -> None:
             try:
-                category = selected_category()
-                safe_category = self._safe_filename(category or "geral", "geral")
+                filters = ranking_filters()  # lidos aqui: a tarefa roda fora da thread da tela
+                safe_category = self._safe_filename(filters["category"] or "geral", "geral")
                 file_path = filedialog.asksaveasfilename(
                     title="Exportar ranking interno",
                     initialdir=str(self._default_export_dir()),
@@ -557,14 +547,7 @@ class CalendarRankingMixin:
                 if path.suffix.lower() not in {".csv", ".xlsx", ".pdf"}:
                     path = path.with_suffix(".xlsx")
                 self._run_background(
-                    lambda: self.export_service.export_internal_ranking_report(
-                        path,
-                        category=category,
-                        club_id=selected_club_id(),
-                        class_id=selected_class_id(),
-                        start_date=start_filter.get(),
-                        end_date=end_filter.get(),
-                    ),
+                    lambda: self.export_service.export_internal_ranking_report(path, **filters),
                     lambda _result: self._show_info(f"Relatório exportado:\n{path}"),
                     "Exportando ranking interno...",
                     busy_widget=ranking_buttons.get("export"),
@@ -576,20 +559,13 @@ class CalendarRankingMixin:
             try:
                 import tempfile
                 import os
-                category = selected_category()
+                filters = ranking_filters()  # lidos aqui: a tarefa roda fora da thread da tela
                 fd, temp_path_str = tempfile.mkstemp(suffix=".pdf")
                 os.close(fd)
                 path = Path(temp_path_str)
 
                 self._run_background(
-                    lambda: self.export_service.export_internal_ranking_report(
-                        path,
-                        category=category,
-                        club_id=selected_club_id(),
-                        class_id=selected_class_id(),
-                        start_date=start_filter.get(),
-                        end_date=end_filter.get(),
-                    ),
+                    lambda: self.export_service.export_internal_ranking_report(path, **filters),
                     lambda _result: self._print_document(path),
                     "Preparando impressão...",
                     busy_widget=ranking_buttons.get("print"),

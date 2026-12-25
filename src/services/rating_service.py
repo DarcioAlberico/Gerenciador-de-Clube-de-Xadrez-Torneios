@@ -28,6 +28,7 @@ from src.services.official_records import merge_official_records, suspect_fide_r
 from src.services.pairing.constraints import select_rating_for_order
 from src.services.transactions import atomic
 from src.services.permissions import requires
+from src.services.rating.search import matches_ranking_search
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -843,7 +844,9 @@ class InternalRatingService:
         class_id: int | None = None,
         start_date: str = "",
         end_date: str = "",
+        query: str = "",
     ) -> list[dict[str, Any]]:
+        """O ranking no recorte pedido. ``query`` só esconde linhas: a posição é a do recorte inteiro."""
         start_date = start_date.strip()
         end_date = end_date.strip()
         self._validate_optional_date(start_date, "Data inicial da temporada inválida.")
@@ -907,7 +910,7 @@ class InternalRatingService:
         )
         for position, row in enumerate(rows, start=1):
             row["position"] = position
-        return rows
+        return [row for row in rows if matches_ranking_search(row, query)]
 
     def category_rankings(
         self,
