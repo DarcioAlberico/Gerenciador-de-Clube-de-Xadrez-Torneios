@@ -37,7 +37,6 @@ def stops_the_batch(error: Exception) -> bool:
 _REASONS: tuple[tuple[type[Exception], str], ...] = (
     (smtplib.SMTPAuthenticationError, "o servidor recusou o usuário ou a senha"),
     (smtplib.SMTPSenderRefused, "o servidor recusou o remetente configurado"),
-    (smtplib.SMTPRecipientsRefused, "o servidor recusou este endereço"),
     (smtplib.SMTPServerDisconnected, "o servidor não respondeu ou encerrou a conexão"),
     (socket.gaierror, "servidor não encontrado (sem internet ou endereço errado)"),
     (TimeoutError, "o servidor não respondeu (sem internet ou porta errada)"),
@@ -47,4 +46,15 @@ _REASONS: tuple[tuple[type[Exception], str], ...] = (
 
 
 def failure_reason(error: Exception) -> str:
+    # A resposta do servidor vai junto: o mesmo 550 é caixa inexistente, cota ou bloqueio.
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        answer = next(iter(error.recipients.values()), (0, b""))
+        return f"o servidor recusou este endereço{_quoted(*answer)}; confira o e-mail no cadastro"
+    if isinstance(error, smtplib.SMTPDataError):
+        return f"o servidor recusou a mensagem{_quoted(error.smtp_code, error.smtp_error)}"
     return next((text for kind, text in _REASONS if isinstance(error, kind)), str(error))
+
+
+def _quoted(code: int, answer: bytes | str) -> str:
+    text = answer.decode("utf-8", "replace") if isinstance(answer, bytes) else answer
+    return f" ({' '.join(f'{code} {text}'.split())})" if code else ""
