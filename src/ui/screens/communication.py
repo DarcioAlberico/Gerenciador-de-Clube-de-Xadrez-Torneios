@@ -66,7 +66,7 @@ class CommunicationPagesMixin:
 
             servico = mail_service(self.db.get_app_settings())
             self._run_background(
-                lambda: servico.send_email(to_email, subject, body_text),
+                lambda: self.communication_service.send_single_email(servico, to_email, subject, body_text),
                 on_success=lambda _result: self._show_toast("E-mail enviado com sucesso!", kind="success"),
                 busy_message="Enviando e-mail...",
                 busy_widget=btn,
