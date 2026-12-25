@@ -350,6 +350,29 @@ class EditorDeDesempatesTest(unittest.TestCase):
         self.assertEqual({}, editor.get_sequence()[0]["params"])
         self.assertEqual({}, editor._param_widgets)
 
+    def test_a_ressalva_do_criterio_aparece_na_linha_dele(self) -> None:
+        """O progressivo dos adversários não ordena com o motor FIDE, e a escolha diz isso."""
+        from src.services.pairing import DEFAULT_PLAYER_TIEBREAKS, PLAYER_TIEBREAKS
+        from src.services.pairing.tiebreak_engine_limits import INFORMATIVE_NOTE, informative_notes
+        from src.ui.screens.tournament_widgets import TiebreakSequenceEditor
+
+        editor = TiebreakSequenceEditor(
+            self.root, PLAYER_TIEBREAKS, DEFAULT_PLAYER_TIEBREAKS, ["koya"], None, informative_notes()
+        )
+        self.addCleanup(editor.destroy)
+
+        def notas() -> int:
+            self.root.update()
+            return sum(
+                isinstance(widget, ctk.CTkLabel) and widget.cget("text") == INFORMATIVE_NOTE
+                for linha in editor.winfo_children()
+                for widget in linha.winfo_children()
+            )
+
+        self.assertEqual(0, notas())
+        editor._add("cumulative_opp")
+        self.assertEqual(1, notas())
+
     def _editor_equipes(self, codes, params=None):
         from src.services.pairing import DEFAULT_TEAM_TIEBREAKS, TEAM_TIEBREAKS
         from src.ui.screens.tournament_widgets import TiebreakSequenceEditor

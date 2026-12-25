@@ -122,7 +122,9 @@ BADGE_TONE_DANGER = "danger"
 LEGACY_ENGINE_NOTE = (
     "Motor legado, não homologável: em jogos não disputados (W.O., bye, ausência) "
     "ele não aplica o adversário virtual da FIDE, então Buchholz, Sonneborn-Berger, "
-    "ARO e performance podem divergir do resultado oficial. Serve para acompanhar "
+    "ARO e performance podem divergir do resultado oficial. O confronto direto só "
+    "conta se todos os empatados em pontos jogaram entre si, e não é refeito para os "
+    "que continuam empatados. Serve para acompanhar "
     "o torneio; para publicar ou enviar à federação, use o motor FIDE (Gacrux)."
 )
 
@@ -131,7 +133,8 @@ LEGACY_ENGINE_NOTE = (
 # está em uso.
 LEGACY_ENGINE_CHOICE_HINT = (
     "FIDE (Gacrux) é o motor homologado e o padrão. O Albericus (próprio) é "
-    "legado: não aplica o adversário virtual da FIDE em jogos não disputados, "
+    "legado: não aplica o adversário virtual da FIDE em jogos não disputados "
+    "nem as regras completas do confronto direto, "
     "então não serve para publicar classificação oficial nem para enviar à "
     "federação."
 )
@@ -147,8 +150,12 @@ def legacy_engine_note(engine: str) -> str:
     return LEGACY_ENGINE_NOTE if is_legacy_engine(engine) else ""
 
 
-def engine_badge(report: EngineReport) -> dict[str, str]:
+def engine_badge(report: EngineReport, limits: str = "") -> dict[str, str]:
     """Faixa permanente da tela: ``{"label", "tone", "detail"}``.
+
+    ``limits`` é o que o motor FIDE não faz da sequência escolhida
+    (`tiebreak_engine_limits.engine_limits_note`). Só interessa quando foi ele
+    quem calculou: o motor próprio faz todos os critérios e parâmetros.
 
     Permanente de propósito, inclusive no estado normal. Um aviso que só aparece
     quando algo deu errado ensina o árbitro a não olhar para aquele canto; uma
@@ -180,8 +187,8 @@ def engine_badge(report: EngineReport) -> dict[str, str]:
         }
     return {
         "label": f"Motor de desempate: {engine_label(report.used)}",
-        "tone": BADGE_TONE_OK,
-        "detail": "",
+        "tone": BADGE_TONE_WARNING if limits else BADGE_TONE_OK,
+        "detail": limits,
     }
 
 

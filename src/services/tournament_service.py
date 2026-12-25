@@ -28,6 +28,7 @@ from src.services.pairing import (
 from src.services.pairing.constraints import seeding_order
 from src.services.pairing.pairing_check import tpn_correction_reason_error
 from src.services.pairing.initial_color import normalize_initial_color, resolve_initial_color
+from src.services.pairing.tiebreak_engine_limits import params_refusal
 from src.services import friendly_mode
 from src.services.prizes import PRIZE_POLICIES, PRIZE_TIE_SPLITS
 from src.services.categories import from_row as category_from_row, normalize as normalize_category
@@ -295,6 +296,7 @@ class TournamentService:
     ) -> int:
         tournament_payload = self._validated_tournament_payload(tournament_data, {})
         settings_payload = self._validated_settings(settings_data)
+        self._refuse_unsupported_tiebreaks(tournament_payload, settings_payload, None)
         schedule_payload = self._validated_schedule(schedule, tournament_payload["rounds_count"])
         # Torneio, ajustes e agenda entram juntos: falha no meio não deixa
         # torneio sem ajustes nem agenda (RGS-08).
@@ -674,6 +676,7 @@ class TournamentService:
                 campo for campo in self.SETTINGS_DATE_FIELDS if campo not in settings_data
             ),
         )
+        self._refuse_unsupported_tiebreaks(tournament_payload, settings_payload, current_settings)
         # A perda de agenda não é mais recusa aqui: vira confirmação do plano.
         schedule_payload = self._validated_schedule(
             schedule,
@@ -1133,6 +1136,20 @@ class TournamentService:
         }
         payload.update(self._requested_only_settings(data, untouched_dates))
         return payload
+
+    @staticmethod
+    def _refuse_unsupported_tiebreaks(
+        tournament: dict[str, Any], settings: dict[str, Any], stored: dict[str, Any] | None
+    ) -> None:
+        """Recusa o desempate que o motor FIDE calcularia de outro jeito, calado."""
+        if tournament.get("competition_type") == "team":
+            return
+        recusa = params_refusal(settings, stored)
+        if recusa:
+            raise AppError(
+                recusa,
+                suggestion="Ajuste os descartes em \"Regras e desempates\" ou escolha o motor Albericus (próprio).",
+            )
 
     def _requested_only_settings(self, data: dict[str, Any], untouched_dates: frozenset[str]) -> dict[str, Any]:
         """Ajustes que só entram no payload quando o pedido os traz; sem eles, fica o gravado."""

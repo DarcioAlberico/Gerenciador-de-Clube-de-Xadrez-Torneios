@@ -22,6 +22,7 @@ from src.services.pairing import (
 )
 from src.services.pairing.acceleration import acceleration_spec
 from src.services.pairing.tiebreak_engine import LEGACY_ENGINE_CHOICE_HINT
+from src.services.pairing.tiebreak_engine_limits import informative_notes
 
 from ...components import form_of
 from ...i18n import t
@@ -162,6 +163,7 @@ class RulesTab:
         self.tiebreak_editor = TiebreakSequenceEditor(
             tab, PLAYER_TIEBREAKS, DEFAULT_PLAYER_TIEBREAKS,
             [item["code"] for item in individual], {item["code"]: item.get("params", {}) for item in individual},
+            informative_notes(),
         )
         self.host._settings_stack(
             tab, self.tiebreak_editor, label=t("tournament_settings.section.tiebreaks"), section=True,
@@ -171,6 +173,7 @@ class RulesTab:
         self.team_tiebreak_editor = TiebreakSequenceEditor(
             tab, TEAM_TIEBREAKS, DEFAULT_TEAM_TIEBREAKS,
             [item["code"] for item in equipes], {item["code"]: item.get("params", {}) for item in equipes},
+            informative_notes(team=True),
         )
         self.host._settings_stack(
             tab, self.team_tiebreak_editor, label=t("tournament_settings.section.team_tiebreaks"), section=True,

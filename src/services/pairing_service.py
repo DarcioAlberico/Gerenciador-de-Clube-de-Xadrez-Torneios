@@ -213,6 +213,7 @@ from src.services.pairing.tiebreak_engine import (
     report_engine_ok as _report_engine_ok,
     strict_block_message as _strict_block_message,
 )
+from src.services.pairing.tiebreak_engine_limits import engine_limits_note as _engine_limits_note
 from src.services.qr_result_service import QRResultService
 from src.services.round_deletion import undo_round_effects as _undo_round_effects
 from src.services.team_match_results import (
@@ -4657,7 +4658,9 @@ class PairingService:
 
     def tiebreak_engine_badge(self, tournament_id: int) -> dict[str, str]:
         """A faixa pronta para a tela: rotulo, tom e detalhe."""
-        return _engine_badge(self.tiebreak_engine_report(tournament_id))
+        team = (self.db.get_tournament(tournament_id) or {}).get("competition_type") == "team"
+        limits = _engine_limits_note(self.db.get_tournament_settings(tournament_id) or {}, team=team)
+        return _engine_badge(self.tiebreak_engine_report(tournament_id), limits)
 
     def reset_tiebreak_engine(self, tournament_id: int) -> None:
         """Esquece o cálculo cacheado deste torneio e tenta o motor de novo.
