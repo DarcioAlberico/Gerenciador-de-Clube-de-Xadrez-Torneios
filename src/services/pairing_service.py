@@ -3260,6 +3260,7 @@ class PairingService:
             dangerous_changes=bool(settings.get("allow_dangerous_changes")),
         )
 
+    @requires("tournament_write")
     def unlock_round_for_correction(
         self,
         tournament_id: int,

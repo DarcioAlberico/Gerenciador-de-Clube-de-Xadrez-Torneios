@@ -62,6 +62,7 @@ class GuardianService:
             not_found="Responsável não encontrado.", label="guardian",
         )
 
+    @requires("member_write")
     def link_guardian_to_member(self, data: dict[str, Any]) -> None:
         try:
             member_id = int(data.get("member_id") or 0)
@@ -88,6 +89,7 @@ class GuardianService:
         )
         logger.info("Responsavel %s vinculado ao membro %s", guardian_id, member_id)
 
+    @requires("member_write")
     def unlink_guardian_from_member(self, member_id: int, guardian_id: int) -> None:
         if not self.db.get_member(member_id):
             raise AppError("Membro não encontrado.")

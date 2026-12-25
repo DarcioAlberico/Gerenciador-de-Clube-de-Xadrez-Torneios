@@ -57,6 +57,7 @@ class CertificateService:
             raise AppError("Código de verificação não encontrado.")
         return issuance
 
+    @requires("settings_write")
     def revoke_issuance(self, issuance_id: int, notes: str = "") -> None:
         self.db.revoke_certificate_issuance(issuance_id, notes=notes)
 
@@ -403,6 +404,7 @@ class CertificateService:
             raise AppError("Nenhum membro encontrado no ranking interno.")
         return recipients
 
+    @requires("tournament_write")
     def export_tournament_certificates(
         self,
         tournament_id: int,
@@ -439,6 +441,7 @@ class CertificateService:
             source_id=tournament_id,
         )
 
+    @requires("member_write")
     def export_member_certificates(
         self,
         file_path: str | Path,
@@ -458,6 +461,7 @@ class CertificateService:
             source_id=class_id,
         )
 
+    @requires("education_write")
     def export_training_certificates(
         self,
         session_id: int,
@@ -479,6 +483,7 @@ class CertificateService:
             source_id=session_id,
         )
 
+    @requires("member_write")
     def export_event_certificates(
         self,
         event_id: int,
@@ -499,6 +504,7 @@ class CertificateService:
             source_id=event_id,
         )
 
+    @requires("member_write")
     def export_ranking_certificates(
         self,
         file_path: str | Path,

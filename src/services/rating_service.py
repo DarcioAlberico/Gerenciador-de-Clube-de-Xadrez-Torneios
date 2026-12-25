@@ -782,6 +782,7 @@ class InternalRatingService:
     def __init__(self, db: Database) -> None:
         self.db = db
 
+    @requires("tournament_write")
     def apply_tournament_ratings(
         self, tournament_id: int, *, friendly_confirmed: bool = False
     ) -> dict[str, Any]:

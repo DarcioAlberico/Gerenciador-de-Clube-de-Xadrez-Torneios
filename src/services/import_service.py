@@ -138,9 +138,11 @@ class ImportService:
         }
         return {"rows": rows, **summary}
 
+    @requires("tournament_write")
     def import_online_registrations_csv(self, tournament_id: int, file_path: str | Path) -> dict[str, Any]:
         return self.import_online_registrations(tournament_id, file_path)
 
+    @requires("tournament_write")
     def import_online_registrations(self, tournament_id: int, file_path: str | Path) -> dict[str, Any]:
         preview = self.preview_online_registrations(tournament_id, file_path)
         result = self._persist_ready_rows(tournament_id, preview)
@@ -260,6 +262,7 @@ class ImportService:
         }
         return {"rows": rows, **summary}
 
+    @requires("tournament_write")
     def import_mapped_registrations(
         self, tournament_id: int, source: str | Path, mapping: Mapping[str, str]
     ) -> dict[str, Any]:
@@ -331,6 +334,7 @@ class ImportService:
                 {self.MAPPING_PROFILES_SETTING: json.dumps(profiles, ensure_ascii=False)}
             )
 
+    @requires("tournament_write")
     def import_players_csv(self, tournament_id: int, file_path: str | Path) -> dict[str, Any]:
         path = Path(file_path)
         rows = self._player_rows_from_csv(path)
@@ -491,6 +495,7 @@ class ImportService:
             criadas += 1
         return criadas
 
+    @requires("tournament_write")
     def import_players(self, tournament_id: int, file_path: str | Path) -> dict[str, Any]:
         path = Path(file_path)
         extension = path.suffix.lower()
@@ -503,6 +508,7 @@ class ImportService:
             return result
         raise AppError("Formato não suportado. Use .csv, .xls ou .xlsx.")
 
+    @requires("member_write")
     def import_members(self, file_path: str | Path) -> dict[str, Any]:
         path = Path(file_path)
         extension = path.suffix.lower()
