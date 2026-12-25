@@ -80,6 +80,17 @@ class ResumoFinanceiroTest(CoreServiceTestCase):
         )
 
 
+class ManutencaoConcluidaTest(CoreServiceTestCase):
+    def test_concluir_de_novo_mantem_a_data(self) -> None:
+        item = self.inventory_service.save_item({"name": "Relógio"})
+        conserto = self.inventory_service.save_maintenance(
+            {"item_id": item, "description": "Bateria", "opened_date": "2026-05-01"}
+        )
+        self.inventory_service.close_maintenance(conserto, "2026-05-10")
+        self.inventory_service.close_maintenance(conserto)
+        self.assertEqual("2026-05-10", self.db.get_inventory_maintenance(conserto)["resolved_date"])
+
+
 class PortalSemAulaCanceladaTest(CoreServiceTestCase):
     def test_canceladas_nao_aparecem_nem_ocupam_vaga(self) -> None:
         for dia in range(1, 12):

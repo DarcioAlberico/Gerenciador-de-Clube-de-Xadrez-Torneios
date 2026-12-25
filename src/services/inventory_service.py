@@ -118,6 +118,8 @@ class InventoryService:
         maintenance = self.db.get_inventory_maintenance(maintenance_id)
         if not maintenance:
             raise AppError("Manutenção não encontrada.")
+        if maintenance.get("status") == "done":
+            return
         payload = dict(maintenance)
         payload["status"] = "done"
         payload["resolved_date"] = resolved_date.strip() or date.today().isoformat()
