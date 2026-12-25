@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
 
-from src.domain.dates import Data, parse_date
+from src.domain.dates import Data, normalize_date, parse_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.categories import normalized_sex
@@ -185,7 +185,7 @@ class MemberService:
 
     @requires("member_write")
     def register_presence(self, member_id: int, presence_date: str, event_type: str, notes: str = "") -> int:
-        return self.db.create_member_presence(member_id, presence_date, event_type, notes)
+        return self.db.create_member_presence(member_id, normalize_date(presence_date), event_type, notes)
 
     def list_presences(self, member_id: int) -> list[dict[str, Any]]:
         return self.db.list_member_presences(member_id)
@@ -196,7 +196,9 @@ class MemberService:
 
     @requires("member_write")
     def add_title(self, member_id: int, title_name: str, date_earned: str, issuer: str, notes: str = "") -> int:
-        return self.db.create_member_title(member_id, title_name, date_earned, issuer, notes)
+        return self.db.create_member_title(
+            member_id, title_name, normalize_date(date_earned, permite_ano=True), issuer, notes
+        )
 
     def list_titles(self, member_id: int) -> list[dict[str, Any]]:
         return self.db.list_member_titles(member_id)

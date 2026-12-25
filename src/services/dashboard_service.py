@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
 
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
+from src.domain.dates import normalize_date
 from src.services.constants import *
 from src.services.permissions import requires
 
@@ -88,7 +89,7 @@ class CommunicationService:
             "title": title,
             "content": content,
             "category": str(data.get("category", "general")).strip(),
-            "expiration_date": str(data.get("expiration_date", "")).strip()
+            "expiration_date": normalize_date(data.get("expiration_date"))
         }
 
         if announcement_id:
