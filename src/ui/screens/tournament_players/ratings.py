@@ -280,7 +280,12 @@ class OfficialRatingActions(ScreenActions):
                 self.changed()
                 self.host._show_info(
                     self.with_errors(
-                        t("players.official.applied", quantidade=resultado["updated"]),
+                        self.with_errors(
+                            t("players.official.applied", quantidade=resultado["updated"]),
+                            resultado["fide_rating_suspects"],
+                            limit=12,
+                            label=t("players.official.fide_suspects_label"),
+                        ),
                         resultado["unmatched"],
                         limit=12,
                         label=t("players.official.unmatched_label"),

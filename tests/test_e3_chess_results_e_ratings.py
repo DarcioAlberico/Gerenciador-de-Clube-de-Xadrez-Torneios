@@ -6,6 +6,7 @@ import pytest
 from src.services.chess_results import parse_entries_csv
 from src.services.constants import AppError
 from src.services.foreign_rating_lists import map_row
+from src.services.numeric_fields import rating_cell
 from src.services.rating_service import OfficialRatingService
 
 
@@ -67,3 +68,22 @@ def test_lista_estrangeira_le_o_ponto_de_milhar_e_recusa_so_a_linha_ilegivel() -
     payloads, erros = OfficialRatingService._map_foreign_rows(linhas, "POR", None)
     assert [(item["name"], item["national_rating"]) for item in payloads] == [("Zé", 1850), ("Xu", 1920)]
     assert len(erros) == 1 and erros[0].startswith("Linha 3: ") and '"1,900"' in erros[0]
+
+
+def test_numero_de_ordem_sozinho_nao_vira_id_fide() -> None:
+    assert _campos("No.;Name;FED;RtgNat\n1;Silva, Ana;BRA;1850\n", "fide_id") == [("",)]
+
+
+def test_inscrito_com_traco_no_rating_entra_sem_rating() -> None:
+    assert _campos("No.;Name;FED;Rtg\n1;Silva, Ana;BRA;-\n", "rating") == [(0,)]
+
+
+@pytest.mark.parametrize("vazio", ["", "-", "–", "n/a", "N/A"])
+def test_traco_no_rating_e_jogador_sem_rating(vazio: str) -> None:
+    assert rating_cell(vazio, "rating") == (0, "")
+
+
+def test_rating_ilegivel_continua_recusado() -> None:
+    assert rating_cell("1,850", "rating")[1]
+    assert rating_cell("-1850", "rating")[1]
+

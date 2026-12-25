@@ -63,6 +63,15 @@ class EstornoTest(CoreServiceTestCase):
                 self.assertEqual("", self._situacao(status))
                 self.assertEqual(HOJE.isoformat(), self._situacao("paid"))
 
+    def test_data_digitada_com_a_mensalidade_pendente_fica_gravada(self) -> None:
+        membro = self.member_service.create_member({"name": "Bia"})
+        dados = {"member_id": membro, "amount": "50", "status": "pending", "payment_date": "2026-12-24"}
+        lancamento = self.finance_service.save_payment(dados)
+        self.assertEqual("2026-12-24", self.db.get_payment(lancamento)["payment_date"])
+        # Editar o que segue pendente não é estorno.
+        self.finance_service.save_payment({**dados, "payment_date": "2026-12-23"}, lancamento)
+        self.assertEqual("2026-12-23", self.db.get_payment(lancamento)["payment_date"])
+
     def test_cancelado_e_isento_guardam_a_data(self) -> None:
         for status in ("canceled", "exempt"):
             self.assertEqual("2026-01-15", self._situacao(status))
@@ -106,6 +115,22 @@ class PortalSemAulaCanceladaTest(CoreServiceTestCase):
         texto = pagina.read_text(encoding="utf-8")
         self.assertNotIn("Aula cancelada", texto)
         self.assertIn("Aula mantida 11", texto)
+
+    def test_as_dez_vagas_sao_das_aulas_mais_proximas(self) -> None:
+        for dia in range(1, 13):
+            self.training_service.save_session(
+                {
+                    "title": f"Aula do dia {dia:02d}",
+                    "session_date": (HOJE + timedelta(days=dia)).isoformat(),
+                    "club_id": 1,
+                }
+            )
+        pagina = self.export_service.export_club_portal(self.backup_dir.parent / "portal", club_id=1)
+        tabela = pagina.read_text(encoding="utf-8")
+        # Só a tabela de aulas tem a célula com o título sozinho.
+        achados = [dia for dia in range(1, 13) if f"<td>Aula do dia {dia:02d}</td>" in tabela]
+        self.assertEqual(list(range(1, 11)), achados)
+        self.assertLess(tabela.index("<td>Aula do dia 01</td>"), tabela.index("<td>Aula do dia 02</td>"))
 
 
 class TodosPresentesTest(CoreServiceTestCase):

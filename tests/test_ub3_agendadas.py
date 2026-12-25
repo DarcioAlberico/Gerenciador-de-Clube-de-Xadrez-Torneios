@@ -6,11 +6,13 @@ abertura mandava tudo de novo. E a que falhava por falta de internet virava
 """
 from __future__ import annotations
 
+import smtplib
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 from src.core.database import Database
 from src.core.operator import Operator
@@ -20,6 +22,7 @@ from src.services.mail_failure import MailConnectionError
 from src.services.message_service import MessageService
 from src.services.scheduled_outcome import ScheduledOutcome, outcome_notices
 from tests.support.core_service_base import CoreServiceTestCase
+from tests.support.smtp_local import SmtpLocal
 
 
 class _Desligou(BaseException):
@@ -88,12 +91,65 @@ class AgendadasTest(CoreServiceTestCase):
         self.assertEqual((["beto@x.test", "caio@x.test"], "sent"), (volta.entregues, self._status()))
         self.assertEqual([], self.db.notices.drain())
 
+    def _dispara_por(self, servidor: SmtpLocal) -> dict:
+        self.addCleanup(servidor.close)
+        with (
+            mock.patch.object(smtplib.SMTP, "starttls", lambda _servidor: (220, b"ok")),
+            MessageService("127.0.0.1", servidor.port, "clube@x.test") as carteiro,
+        ):
+            (feito,) = self.comunicacao.dispatch_due_scheduled_messages(carteiro)
+        return feito
+
+    def test_cota_estourada_no_meio_fica_na_lista_com_o_motivo_e_se_retoma(self) -> None:
+        """Falhar para uma parte também é falhar: quem ficou sem receber não some da tela."""
+        servidor = SmtpLocal(cota=2)
+        self._dispara_por(servidor)
+        (falhou,) = self.comunicacao.list_scheduled_messages(status="failed")
+        self.assertEqual("enviados=2 falhas=1 sem_email=0", falhou["result_summary"])
+        self.assertIn("Não chegou a 1 de 3 destinatários: Caio.", falhou["error"])
+        (aviso,) = self.db.notices.drain()
+        for texto in (falhou["error"], aviso):
+            self.assertIn("o servidor recusou a mensagem (550 5.4.5 Daily user sending limit exceeded)", texto)
+            self.assertNotIn("cadastro", texto, "o endereço está certo; quem recusou foi a cota")
+        self.assertIn("dá para tentar de novo", aviso)
+
+        self.comunicacao.retry_scheduled_message(self.agendada)
+        amanha = SmtpLocal()
+        self._dispara_por(amanha)
+        self.assertEqual((["caio@x.test"], "sent"), (amanha.entregues, self._status()))
+
+    def test_endereco_recusado_manda_conferir_o_cadastro(self) -> None:
+        self._dispara_por(SmtpLocal(recusa=("beto@x.test",)))
+        (falhou,) = self.comunicacao.list_scheduled_messages(status="failed")
+        (aviso,) = self.db.notices.drain()
+        for texto in (falhou["error"], aviso):
+            self.assertIn("recusou este endereço (550 caixa inexistente); confira o e-mail no cadastro", texto)
+
+    def test_a_que_falhou_em_parte_pode_ser_descartada(self) -> None:
+        self.comunicacao.dispatch_due_scheduled_messages(_Carteiro({"beto@x.test": AppError("recusado")}))
+        self.comunicacao.cancel_scheduled_message(self.agendada)
+        self.assertEqual("cancelled", self._status())
+        with self.assertRaises(AppError):
+            self.comunicacao.retry_scheduled_message(self.agendada)
+
+    def test_a_que_chegou_a_todos_nao_se_reabre(self) -> None:
+        self.comunicacao.dispatch_due_scheduled_messages(_Carteiro())
+        with self.assertRaisesRegex(AppError, "não está mais entre as que falharam"):
+            self.comunicacao.retry_scheduled_message(self.agendada)
+        self.assertEqual("sent", self._status())
+
     def test_so_a_que_falhou_pode_ser_tentada_de_novo(self) -> None:
         with self.assertRaisesRegex(AppError, "não está mais entre as que falharam"):
             self.comunicacao.retry_scheduled_message(self.agendada)
         self.db.set_operator(Operator(9, "consulta", "viewer"))
         with self.assertRaisesRegex(AppError, "Permissão negada"):
             self.comunicacao.retry_scheduled_message(self.agendada)
+
+    def test_interrupcao_sem_texto_nao_passa_por_enviada(self) -> None:
+        with mock.patch.object(self.comunicacao, "_resolve_recipients", side_effect=RuntimeError()):
+            self.comunicacao.dispatch_due_scheduled_messages(_Carteiro())
+        (falhou,) = self.comunicacao.list_scheduled_messages(status="failed")
+        self.assertEqual("RuntimeError()", falhou["error"])
 
     def test_cancelar_no_meio_do_disparo_para_e_continua_cancelada(self) -> None:
         """O disparo roda em segundo plano: a tela pode cancelar enquanto ele anda."""
@@ -113,10 +169,10 @@ class AgendadasTest(CoreServiceTestCase):
             carteiro, keep_going=lambda: len(carteiro.entregues) < 2
         )
         self.assertEqual(([], 2, "pending"), (feitos, len(carteiro.entregues), self._status()))
-        self.assertTrue(self.comunicacao.has_due_scheduled_messages())
+        self.assertEqual({self.agendada}, self.comunicacao.due_scheduled_message_ids())
         self.comunicacao.dispatch_due_scheduled_messages(carteiro)
         self.assertEqual(["ana@x.test", "beto@x.test", "caio@x.test"], carteiro.entregues)
-        self.assertFalse(self.comunicacao.has_due_scheduled_messages())
+        self.assertEqual(set(), self.comunicacao.due_scheduled_message_ids())
 
     def test_disparo_imediato_registra_quem_recebeu_antes_de_cair(self) -> None:
         with self.assertRaises(_Desligou):
@@ -136,7 +192,13 @@ class AvisoTest(unittest.TestCase):
     def test_falha_parcial_diz_a_quem_nao_chegou(self) -> None:
         falhas = [{"recipient": {"name": n, "email": "x"}, "error": "recusado"} for n in ("Ana", "Bia", "Caio", "Davi")]
         (aviso,) = outcome_notices([ScheduledOutcome("Aula", 6, failed=falhas)])
-        self.assertIn("não chegou a 4 de 10 destinatários: Ana, Bia, Caio e mais 1.", aviso)
+        self.assertIn("Não chegou a 4 de 10 destinatários: Ana, Bia, Caio e mais 1. recusado. Em", aviso)
+
+    def test_cada_motivo_da_falha_parcial_aparece_uma_vez(self) -> None:
+        falhas = [{"recipient": {"name": n, "email": "x"}, "error": e} for n, e in (("Ana", "cota"), ("Bia", "recusado"), ("Caio", "cota"))]
+        self.assertEqual(
+            "Não chegou a 3 de 4 destinatários: Ana, Bia, Caio. cota. recusado", ScheduledOutcome("Aula", 1, failed=falhas).error
+        )
 
     def test_tudo_certo_nao_avisa(self) -> None:
         self.assertEqual([], outcome_notices([ScheduledOutcome("A", 3), ScheduledOutcome("B", 0)]))

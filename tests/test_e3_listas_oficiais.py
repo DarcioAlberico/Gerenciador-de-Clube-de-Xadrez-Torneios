@@ -115,6 +115,11 @@ def test_inscrito_contaminado_fica_como_esta_e_a_previa_avisa(cenario: Cenario) 
     assert "confira o Elo FIDE" in changes_text(linha)
     assert int(cenario.atualizado(jogador)["international_rating"]) == 1950
 
+    # Aplicar troca o nacional, e com ele some o sinal: o resultado tem de dizer quem conferir.
+    cenario.lista(POR_CSV.replace("1950", "1960"), "POR")
+    resultado = cenario.ratings.apply_tournament_player_updates(cenario.torneio)
+    assert resultado["fide_rating_suspects"] == ["Rui Costa"]
+
     cenario.lista(FIDE_CSV, "FIDE")
     (linha,) = cenario.ratings.preview_tournament_player_updates(cenario.torneio)["rows"]
     assert linha["fide_rating_suspect"] is False

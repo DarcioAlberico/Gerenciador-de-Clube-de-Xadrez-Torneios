@@ -175,6 +175,16 @@ class ClubReportsMixin:
         sections = self._administrative_package_sections(start_date, end_date)
         self._write_multi_report(file_path, sections)
 
+    def _next_sessions(self, club_id: int | None, class_id: int | None) -> list[dict[str, Any]]:
+        """Aulas que vão acontecer, da mais próxima em diante (o banco lista da mais distante)."""
+        sessions = self.db.list_training_sessions(
+            start_date=date.today().isoformat(), club_id=club_id, class_id=class_id
+        )
+        return sorted(
+            (session for session in sessions if session["status"] != "canceled"),
+            key=lambda session: (session["session_date"], session["start_time"] or ""),
+        )
+
     def export_club_portal(
         self,
         output_dir: str | Path,
@@ -198,15 +208,7 @@ class ClubReportsMixin:
                 club_id=resolved_club_id,
                 include_canceled=False,
             )[:10],
-            sessions=[
-                session
-                for session in self.db.list_training_sessions(
-                    start_date=date.today().isoformat(),
-                    club_id=resolved_club_id,
-                    class_id=resolved_class_id,
-                )
-                if session["status"] != "canceled"
-            ][:10],
+            sessions=self._next_sessions(resolved_club_id, resolved_class_id)[:10],
             tournaments=[
                 tournament
                 for tournament in self.db.list_tournaments()

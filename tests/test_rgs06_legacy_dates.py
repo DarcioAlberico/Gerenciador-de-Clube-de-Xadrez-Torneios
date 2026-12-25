@@ -101,6 +101,10 @@ class DatasLegadasTest(CoreServiceTestCase):
         self.assertEqual("", format_report(resultado.to_review))
 
 
+# Aulas e Exercícios estão fora do menu; a data deles não tem para onde levar.
+SEM_TELA_NO_MENU = {"training_lists", "training_sessions", "exercise_attempts"}
+
+
 class PendenciaNaAberturaTest(unittest.TestCase):
     """O relatório aparece na tela inicial, com atalho para o cadastro."""
 
@@ -131,3 +135,6 @@ class PendenciaNaAberturaTest(unittest.TestCase):
                 itens = build_pendencies(HomeSnapshot(dates_to_review=(coluna.table,)))
                 pendencia = next(item for item in itens if item.key == "datas_a_revisar")
                 self.assertIsNotNone(find(pendencia.destination))
+                if coluna.reviewable and coluna.table not in SEM_TELA_NO_MENU:
+                    # "Abrir cadastro" que volta à própria tela inicial não abre nada.
+                    self.assertNotEqual("home", pendencia.destination)

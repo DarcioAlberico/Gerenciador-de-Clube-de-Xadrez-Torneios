@@ -6,6 +6,11 @@ from typing import Any
 
 # Num aviso de poucos segundos, uma lista longa de nomes ninguém lê.
 MAX_NAMES_IN_NOTICE = 3
+MAX_REASONS = 2
+
+HOW_TO_RETRY = (
+    "Em Comunicação, aba Disparo em massa, dá para tentar de novo: quem já recebeu não recebe outra vez."
+)
 
 
 @dataclass(frozen=True)
@@ -18,15 +23,31 @@ class ScheduledOutcome:
 
     @property
     def status(self) -> str:
-        """Falhou a que não chegou a ninguém, ou parou no meio."""
-        nobody_got_it = bool(self.failed) and not self.sent_count
-        return "failed" if self.stopped_by or nobody_got_it else "sent"
+        """Só é enviada a que não deixou ninguém para trás; a que falhou se retoma."""
+        return "failed" if self.stopped_by or self.failed else "sent"
+
+    @property
+    def partial(self) -> bool:
+        """O lote foi até o fim, mas parte dos destinatários ficou sem receber."""
+        return bool(self.failed and self.sent_count and not self.stopped_by)
 
     @property
     def error(self) -> str:
-        if self.status != "failed":
-            return ""
-        return self.stopped_by or str(self.failed[0]["error"])
+        if self.partial:
+            return f"Não chegou a {self._who_missed_it()}. {self._reasons()}"
+        return self.stopped_by or self._reasons()
+
+    def _who_missed_it(self) -> str:
+        names = [str(item["recipient"].get("name") or item["recipient"]["email"]) for item in self.failed]
+        shown = ", ".join(names[:MAX_NAMES_IN_NOTICE])
+        if len(names) > MAX_NAMES_IN_NOTICE:
+            shown += f" e mais {len(names) - MAX_NAMES_IN_NOTICE}"
+        return f"{len(names)} de {self.sent_count + len(names)} destinatários: {shown}"
+
+    def _reasons(self) -> str:
+        """Os motivos diferentes, sem repetir; o servidor pode variar o texto a cada recusa."""
+        distinct = list(dict.fromkeys(str(item["error"]).rstrip(".") for item in self.failed))
+        return ". ".join(distinct[:MAX_REASONS])
 
     @property
     def summary(self) -> str:
@@ -35,8 +56,10 @@ class ScheduledOutcome:
 
 def outcome_notices(outcomes: list[ScheduledOutcome]) -> list[str]:
     """O que o operador precisa saber: ele não pediu o disparo agora, e não está olhando para ele."""
-    notices = [_partial_notice(item) for item in outcomes if item.status == "sent" and item.failed]
-    failed = [item for item in outcomes if item.status == "failed"]
+    notices = [
+        f"Mensagem agendada “{item.subject}”: {item.error}. {HOW_TO_RETRY}" for item in outcomes if item.partial
+    ]
+    failed = [item for item in outcomes if item.status == "failed" and not item.partial]
     if failed:
         first = failed[0]
         what = (
@@ -49,20 +72,5 @@ def outcome_notices(outcomes: list[ScheduledOutcome]) -> list[str]:
                 f"A mensagem agendada “{first.subject}” parou no meio "
                 f"(entregues: {first.sent_count}; faltam: {len(first.failed)})"
             )
-        notices.append(
-            f"{what}. {first.error.rstrip('.')}. Em Comunicação, aba Disparo em massa, dá para tentar de novo: "
-            "quem já recebeu não recebe outra vez."
-        )
+        notices.append(f"{what}. {first.error.rstrip('.')}. {HOW_TO_RETRY}")
     return notices
-
-
-def _partial_notice(outcome: ScheduledOutcome) -> str:
-    names = [str(item["recipient"].get("name") or item["recipient"]["email"]) for item in outcome.failed]
-    shown = ", ".join(names[:MAX_NAMES_IN_NOTICE])
-    if len(names) > MAX_NAMES_IN_NOTICE:
-        shown += f" e mais {len(names) - MAX_NAMES_IN_NOTICE}"
-    total = outcome.sent_count + len(names)
-    return (
-        f"A mensagem agendada “{outcome.subject}” não chegou a {len(names)} de {total} destinatários: {shown}. "
-        "Confira o e-mail no cadastro."
-    )

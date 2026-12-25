@@ -6,6 +6,7 @@ janela pelo tempo de espera de cada destinatário.
 from __future__ import annotations
 
 import smtplib
+import sqlite3
 import tempfile
 import threading
 import time
@@ -76,6 +77,44 @@ class SegundoPlanoTest(unittest.TestCase):
         (mensagem,) = self.comunicacao.list_scheduled_messages(status="pending")
         self.assertEqual(1, len(self.db.list_scheduled_deliveries(mensagem["id"])))
         self.assertFalse(self.disparo.start_if_due(), "fechando, não começa outro")
+
+    def test_a_que_entra_na_fila_durante_o_disparo_sai_em_seguida(self) -> None:
+        """"Tentar de novo" em duas seguidas: a segunda encontra o disparo rodando."""
+        self.disparo.start_if_due()
+        self.assertTrue(self.no_meio.wait(10))
+        self.comunicacao.schedule_email("Segunda", "Oi", "2000-01-02 08:00")
+        self.assertFalse(self.disparo.start_if_due())
+        self.pode_seguir.set()
+        self.assertTrue(self.disparo.wait(10))
+        self.assertEqual(["sent", "sent"], [m["status"] for m in self.comunicacao.list_scheduled_messages()])
+
+    def test_cancelar_a_da_vez_nao_para_a_que_entrou_depois(self) -> None:
+        self.disparo.start_if_due()
+        self.assertTrue(self.no_meio.wait(10))
+        self.comunicacao.schedule_email("Segunda", "Oi", "2000-01-02 08:00")
+        (primeira, _segunda) = self.comunicacao.list_scheduled_messages()
+        self.comunicacao.cancel_scheduled_message(primeira["id"])
+        self.pode_seguir.set()
+        self.assertTrue(self.disparo.wait(10))
+        self.assertEqual(["cancelled", "sent"], [m["status"] for m in self.comunicacao.list_scheduled_messages()])
+
+    def test_a_que_nao_sai_de_pendente_nao_prende_o_disparo_num_laco(self) -> None:
+        self.pode_seguir.set()
+        with mock.patch.object(self.db, "close_scheduled_message", return_value=False) as encerra:
+            self.disparo.start_if_due()
+            self.assertTrue(self.disparo.wait(10))
+        self.assertEqual(1, encerra.call_count)
+        self.assertEqual(3, len(self.entregues))
+        self.assertTrue(self.disparo.start_if_due(), "o próximo tique tenta de novo")
+
+    def test_erro_no_banco_nao_impede_o_proximo_tique(self) -> None:
+        self.pode_seguir.set()
+        with mock.patch.object(self.db, "get_app_settings", side_effect=sqlite3.OperationalError("locked")):
+            self.disparo.start_if_due()
+            self.assertTrue(self.disparo.wait(10))
+        self.assertTrue(self.disparo.start_if_due())
+        self.assertTrue(self.disparo.wait(10))
+        self.assertEqual(3, len(self.entregues))
 
 
 @pytest.mark.gui

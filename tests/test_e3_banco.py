@@ -120,6 +120,22 @@ class AvisoDoMuralTest(_Caso):
         self.assertEqual([], self.mural.get_active_announcements())
 
 
+    def test_validade_antiga_em_iso_e_a_ilegivel_nao_vira_pendencia_sem_saida(self) -> None:
+        with self.db.connect() as conexao:
+            for validade in ("05/11/2026", "10/2026"):
+                conexao.execute(
+                    "INSERT INTO announcements (title, content, expiration_date, created_at, updated_at) "
+                    "VALUES ('Aviso', '', ?, '', '')",
+                    (validade,),
+                )
+        # O mural não edita aviso: pedir a correção seria uma cobrança eterna.
+        self.assertEqual([], dates_to_review(self.db))
+        normalize_legacy_dates(self.db)
+        with self.db.connect() as conexao:
+            validades = {linha[0] for linha in conexao.execute("SELECT expiration_date FROM announcements")}
+        self.assertEqual({"2026-11-05", "10/2026"}, validades)
+
+
 class ApagarApostilaTest(_Caso):
     def test_a_turma_continua_com_o_registro_do_que_recebeu(self) -> None:
         biblioteca = LibraryService(self.db)

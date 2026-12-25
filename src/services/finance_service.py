@@ -59,10 +59,22 @@ class FinanceService:
     @requires("finance_write")
     def save_payment(self, data: dict[str, Any], payment_id: int | None = None) -> int:
         payload = self._validated_payment_payload(data)
+        if payment_id and self._is_reversal(self.db.get_payment(payment_id), payload):
+            payload["payment_date"] = ""
         return save_record(
             payload, payment_id,
             get=self.db.get_payment, create=self.db.create_payment, update=self.db.update_payment,
             not_found="Pagamento não encontrado.", label="payment",
+        )
+
+    @staticmethod
+    def _is_reversal(saved: dict[str, Any] | None, payload: dict[str, Any]) -> bool:
+        """Pago que volta a dever com a mesma data: ela era do pagamento desfeito, e pagar de novo a repetiria."""
+        return bool(
+            saved
+            and saved["status"] == "paid"
+            and payload["status"] in {"pending", "late"}
+            and payload["payment_date"] == saved["payment_date"]
         )
 
     def mark_payment_paid(
@@ -413,9 +425,6 @@ class FinanceService:
 
         if status == "paid" and not payment_date:
             payment_date = date.today().isoformat()
-        elif status in {"pending", "late"}:
-            # Pagamento estornado: a data era dele, e pagar de novo a repetiria.
-            payment_date = ""
 
         return {
             "member_id": member_id,

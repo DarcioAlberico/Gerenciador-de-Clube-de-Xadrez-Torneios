@@ -36,6 +36,7 @@ from src.services.rating import SPEED_CHOICES, serialize_regulation_overrides
 from src.services.list_layout_service import validated_columns
 from src.services.prize_service import known_categories, refuse_unknown_categories, validated_prizes
 from src.services.permissions import requires
+from src.services.security_service import SecurityService
 from src.services.tournament_configuration import (
     STRUCTURAL_SETTINGS,
     TIPO_AGENDA_PERDIDA,
@@ -63,7 +64,6 @@ if TYPE_CHECKING:
     from src.services.event_service import EventService, CalendarService
     from src.services.education_service import TrainingService, ExerciseService, LibraryService, LearningLevelService
     from src.services.inventory_service import InventoryService
-    from src.services.security_service import SecurityService
     from src.services.export_service import ExportService, ImportService, CertificateService
     from src.services.rating_service import OfficialRatingService, InternalRatingService
     from src.services.dashboard_service import DashboardService, CommunicationService
@@ -469,12 +469,12 @@ class TournamentService:
         resumo = self.deletion_summary(tournament_id)
         backup_path = self.db.backup_before("delete_tournament", tournament_id=tournament_id)
         with self.db.transaction():
-            self.db.create_audit_log(
-                action="tournament_deleted",
+            SecurityService(self.db).audit(
+                "tournament_deleted",
                 entity_type="tournament",
                 entity_id=int(tournament_id),
                 description=f"Torneio excluído: {resumo['name']}",
-                metadata_json=json.dumps({**resumo, "backup": str(backup_path)}, ensure_ascii=False, sort_keys=True),
+                metadata={**resumo, "backup": str(backup_path)},
             )
             self.db.delete_tournament(tournament_id)
         logger.info("Torneio excluido: %s (backup %s)", tournament_id, backup_path)

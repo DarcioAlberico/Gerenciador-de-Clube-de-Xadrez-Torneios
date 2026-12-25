@@ -590,6 +590,8 @@ class OfficialRatingService:
             "updated": updated,
             "skipped": skipped,
             "unmatched": [row["name"] for row in preview["unmatched"]],
+            # Aplicar troca o nacional, e a próxima prévia já não teria com que comparar.
+            "fide_rating_suspects": [row["name"] for row in preview["rows"] if row["fide_rating_suspect"]],
         }
 
     def update_tournament_players(self, tournament_id: int) -> dict[str, Any]:
