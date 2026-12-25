@@ -12,6 +12,7 @@ import logging
 from typing import Any
 
 from src.services.constants import PLAYER_STATUSES, player_full_name, player_pairing_name
+from src.services.official_records import merge_official_records
 
 from ...i18n import t
 from .state import (
@@ -106,11 +107,11 @@ class TournamentPlayersController:
         return t("players.member.source.any")
 
     def official_match(self, source_key: str, value: str) -> dict[str, Any] | None:
-        """Registro mais recente da base oficial para um ID digitado."""
+        """O jogador nas listas oficiais, pelo ID digitado."""
         limpo = (value or "").strip()
         if not limpo:
             return None
-        return self.db.find_latest_official_player(**{source_key: limpo})
+        return merge_official_records(self.db.list_official_matches(**{source_key: limpo}))
 
     # ---- Escrita ---------------------------------------------------------- #
 

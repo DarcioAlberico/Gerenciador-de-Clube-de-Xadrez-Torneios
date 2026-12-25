@@ -72,9 +72,10 @@ class BancoFalso:
     def list_members_for_tournament(self, tournament_id: int, **kwargs: Any) -> list[dict[str, Any]]:
         return self.socios
 
-    def find_latest_official_player(self, **params: Any) -> dict[str, Any] | None:
+    def list_official_matches(self, **params: Any) -> list[dict[str, Any]]:
         (chave, valor), = params.items()
-        return self.oficiais.get((chave, valor))
+        achado = self.oficiais.get((chave, valor))
+        return [achado] if achado else []
 
     def create_player(self, tournament_id: int, **payload: Any) -> int:
         self.criados.append({"tournament_id": tournament_id, **payload})
@@ -167,7 +168,7 @@ class AutofillTest(unittest.TestCase):
         "name": "Ana Oficial",
         "surname": "Oficial",
         "title": "WFM",
-        "standard_rating": 1900,
+        "international_rating": 1900,
         "national_rating": 1850,
         "cbx_id": "C1",
         "lbx_id": "L1",
@@ -177,7 +178,7 @@ class AutofillTest(unittest.TestCase):
     def test_preenche_o_que_esta_vazio(self) -> None:
         atualizacoes = autofill_updates(self.OFICIAL, "fide_id", list(PLAYER_FIELDS))
         self.assertEqual("Ana Oficial", atualizacoes["name"])
-        self.assertEqual("1900", atualizacoes["rating"], "rating padrao tem precedencia")
+        self.assertEqual("1900", atualizacoes["rating"], "o Elo FIDE tem precedencia")
         self.assertEqual("C1", atualizacoes["cbx_id"])
 
     def test_autofill_nao_sobrescreve_o_que_o_operador_digitou(self) -> None:

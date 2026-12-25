@@ -33,6 +33,12 @@ def comparison_columns() -> dict[str, tuple[str, int]]:
     }
 
 
+def changes_text(row: dict[str, Any]) -> str:
+    """O que muda no inscrito e, se for o caso, o pedido para conferir o Elo FIDE gravado."""
+    aviso = t("players.official.fide_suspect") if row.get("fide_rating_suspect") else ""
+    return "; ".join(parte for parte in (row["changes_label"], aviso) if parte)
+
+
 def unmatched_columns() -> dict[str, tuple[str, int]]:
     """Quem a base oficial não encontrou, com os três IDs para conferência."""
     return {
@@ -222,7 +228,7 @@ class OfficialRatingActions(ScreenActions):
                 values=(
                     linha["status_label"],
                     linha["name"],
-                    linha["changes_label"],
+                    changes_text(linha),
                     self._comparison_text(linha["before"]),
                     self._comparison_text(linha["after"]),
                 ),

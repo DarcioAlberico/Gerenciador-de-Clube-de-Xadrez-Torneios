@@ -856,6 +856,17 @@ class TournamentCoreMixin(_DatabaseInfra):
         cbx_id: str = "",
         lbx_id: str = "",
     ) -> dict[str, Any] | None:
+        """O registro mais novo, seja de que lista for (para ler ratings, use ``official_records``)."""
+        achados = self.list_official_matches(fide_id=fide_id, cbx_id=cbx_id, lbx_id=lbx_id)
+        return achados[0] if achados else None
+
+    def list_official_matches(
+        self,
+        fide_id: str = "",
+        cbx_id: str = "",
+        lbx_id: str = "",
+    ) -> list[dict[str, Any]]:
+        """Os registros das listas oficiais com um desses IDs, do mais novo para o mais velho."""
         conditions = []
         params: list[Any] = []
         if fide_id:
@@ -869,9 +880,9 @@ class TournamentCoreMixin(_DatabaseInfra):
             conditions.append("(op.source = 'LBX' AND op.external_id = ?)")
             params.append(lbx_id.strip())
         if not conditions:
-            return None
+            return []
         with self.connect() as connection:
-            row = connection.execute(
+            rows = connection.execute(
                 f"""
                 SELECT
                     op.*,
@@ -882,11 +893,10 @@ class TournamentCoreMixin(_DatabaseInfra):
                 JOIN official_rating_snapshots ors ON ors.id = op.snapshot_id
                 WHERE {" OR ".join(conditions)}
                 ORDER BY ors.imported_at DESC, op.id DESC
-                LIMIT 1
                 """,
                 params,
-            ).fetchone()
-            return dict(row) if row else None
+            ).fetchall()
+            return self.rows_to_dicts(rows)
 
     def search_official_players(
         self,

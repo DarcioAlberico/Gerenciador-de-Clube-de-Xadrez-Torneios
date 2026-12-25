@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 import customtkinter as ctk
 
+from src.services.official_records import working_rating
 from src.services.pairing.player_round import LATE_ENTRY_CELL_POINTS
 
 from ...components import Dialog, actions_bar, secondary_button
@@ -161,12 +162,7 @@ class LateEntryDialog:
             self.lookup_label.configure(text=t("late_entry.lookup.none"))
             return
         nome = str(achado.get("name") or achado.get("surname") or "").strip()
-        rating = (
-            achado.get("standard_rating")
-            or achado.get("international_rating")
-            or achado.get("national_rating")
-            or 0
-        )
+        rating = working_rating(achado)
         if nome:
             self.name.delete(0, "end")
             self.name.insert(0, nome)
