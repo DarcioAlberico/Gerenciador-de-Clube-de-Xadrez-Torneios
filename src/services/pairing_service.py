@@ -207,8 +207,7 @@ from src.services.pairing.tiebreak_engine import (
     EngineReport,
     engine_badge as _engine_badge,
     fallback_audit_reason as _fallback_audit_reason,
-    report_engine_blocked as _report_engine_blocked,
-    report_engine_fallback as _report_engine_fallback,
+    report_engine_failure as _report_engine_failure,
     report_engine_ok as _report_engine_ok,
     strict_block_message as _strict_block_message,
 )
@@ -4482,7 +4481,7 @@ class PairingService:
             cached = self._cached_engine_outcome(cache_key)
             if cached is not None:
                 return self._replay_engine_outcome(
-                    tournament_id, engine_name, cached, honor_strict=honor_strict
+                    tournament_id, engine_name, strict, cache_key, cached, honor_strict=honor_strict
                 )
             try:
                 tiebreaks = run(job)
@@ -4513,13 +4512,9 @@ class PairingService:
         if cached is not None:
             # Mesma falha no mesmo estado: sem evento novo na trilha.
             return self._replay_engine_outcome(
-                tournament_id, engine_name, cached, honor_strict=honor_strict
+                tournament_id, engine_name, strict, cache_key, cached, honor_strict=honor_strict
             )
-        report = (
-            _report_engine_blocked(engine_name, str(exc))
-            if strict
-            else _report_engine_fallback(engine_name, str(exc))
-        )
+        report = _report_engine_failure(engine_name, str(exc), strict)
         self._store_engine_outcome(tournament_id, cache_key, report, None)
         self._audit_engine_failure(tournament_id, report)
         if report.blocked:
@@ -4545,13 +4540,27 @@ class PairingService:
         self,
         tournament_id: int,
         engine_name: str,
+        strict: bool,
+        cache_key: tuple,
         cached: EngineOutcome,
         *,
         honor_strict: bool,
     ) -> dict[int, dict[str, Any]] | None:
-        self._remember_engine(tournament_id, cached.report)
-        if cached.report.blocked and honor_strict:
-            raise AppError(_strict_block_message(engine_name, cached.report.error))
+        """Reaproveita o cálculo guardado, sem rodar o motor de novo.
+
+        A falha guardada vale; se ela bloqueia, quem diz é o modo estrito de
+        AGORA. Ligá-lo ou desligá-lo depois da falha não valia até alguém usar
+        o "Recalcular". A troca é um fato novo para o árbitro: vai à trilha.
+        """
+        report = cached.report
+        if not report.healthy:
+            report = _report_engine_failure(report.configured, report.error, strict)
+        if report != cached.report:
+            self._store_engine_outcome(tournament_id, cache_key, report, None)
+            self._audit_engine_failure(tournament_id, report)
+        self._remember_engine(tournament_id, report)
+        if report.blocked and honor_strict:
+            raise AppError(_strict_block_message(engine_name, report.error))
         return cached.tiebreaks
 
     @staticmethod

@@ -72,6 +72,13 @@ def report_engine_blocked(configured: str, error: str) -> EngineReport:
     return EngineReport(configured=configured, used="", error=str(error or ""))
 
 
+def report_engine_failure(configured: str, error: str, strict: bool) -> EngineReport:
+    """Retrato da falha: quem diz se ela bloqueia é o modo estrito do torneio."""
+    if strict:
+        return report_engine_blocked(configured, error)
+    return report_engine_fallback(configured, error)
+
+
 @dataclass(frozen=True)
 class EngineOutcome:
     """O que o cache guarda: os desempates **e** o retrato de quem os produziu.
@@ -81,6 +88,10 @@ class EngineOutcome:
     subprocessos por tela — e cada execução era um evento de auditoria novo. Com
     a falha cacheada, o motor roda uma vez por estado do torneio, e o árbitro
     recebe um aviso por estado, não uma enxurrada.
+
+    O que se reaproveita é a FALHA, não a consequência dela: o modo estrito não
+    entra na chave, e quem relê decide o bloqueio pelo ajuste de agora
+    (`report_engine_failure`).
     """
 
     report: EngineReport
