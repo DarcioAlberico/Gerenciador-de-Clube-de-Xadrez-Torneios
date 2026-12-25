@@ -1213,6 +1213,7 @@
   "players.official.comparing": "Comparando ratings oficiais...",
   "players.official.confirm": "Confirmar alterações",
   "players.official.fide_suspect": "confira o Elo FIDE (= nacional)",
+  "players.official.fide_suspects_label": "Confira o Elo FIDE no cadastro (era igual ao nacional):",
   "players.official.import_title": "Importar lista {base}",
   "players.official.import_working": "Importando lista {base}...",
   "players.official.imported": "{quantidade} jogadores importados para a base {base}.",
