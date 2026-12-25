@@ -206,6 +206,13 @@ class TestClockEventIssue(unittest.TestCase):
     def test_time_warning_at_threshold_is_issue(self):
         self.assertIsNotNone(clock_event_issue({"event_type": "time_warning", "seconds_remaining": 60}))
 
+    def test_zero_seconds_is_the_most_critical_warning(self):
+        self.assertIsNotNone(clock_event_issue({"event_type": "time_warning", "seconds_remaining": 0}))
+
+    def test_time_warning_without_reading_is_not_issue(self):
+        for evento in ({}, {"seconds_remaining": None}, {"seconds_remaining": ""}):
+            self.assertIsNone(clock_event_issue({"event_type": "time_warning", **evento}))
+
     def test_unknown_event_is_not_issue(self):
         self.assertIsNone(clock_event_issue({"event_type": "move_made"}))
 

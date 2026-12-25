@@ -8,6 +8,8 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+CRITICAL_SECONDS = 60
+
 
 def result_submission_issue(submission: dict[str, Any]) -> dict[str, Any]:
     return {
@@ -71,6 +73,18 @@ def clock_issue(event: dict[str, Any], title: str) -> dict[str, Any]:
     }
 
 
+def is_critical_time_warning(event: dict[str, Any]) -> bool:
+    """O aviso de tempo pede atenção: a leitura existe e está no limite ou abaixo.
+
+    Zero é a leitura mais grave, não a falta dela: ausente é só ``None`` (ou
+    vazio). É a mesma regra para o painel do árbitro e para a tela de Integrações.
+    """
+    seconds = event.get("seconds_remaining")
+    if str(event.get("event_type") or "") != "time_warning" or seconds in (None, ""):
+        return False
+    return int(seconds) <= CRITICAL_SECONDS
+
+
 def clock_event_issue(event: dict[str, Any]) -> dict[str, Any] | None:
     """Classifica um evento de relógio como pendência de arbitragem, se aplicável.
 
@@ -78,12 +92,11 @@ def clock_event_issue(event: dict[str, Any]) -> dict[str, Any] | None:
     do limite crítico de 60s).
     """
     event_type = str(event.get("event_type") or "")
-    seconds = int(event.get("seconds_remaining") or 999999)
     if event_type == "flag_fall":
         return clock_issue(event, "Queda de seta registrada")
     if event_type == "absence":
         return clock_issue(event, "Ausência registrada")
-    if event_type == "time_warning" and seconds <= 60:
+    if is_critical_time_warning(event):
         return clock_issue(event, "Alerta de tempo crítico")
     return None
 
