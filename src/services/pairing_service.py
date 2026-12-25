@@ -3474,7 +3474,7 @@ class PairingService:
     # "Corrigir resultado…" na mesa (RGS-20): um diálogo, um motivo
     # ------------------------------------------------------------------ #
 
-    def _result_target(self, tournament_id: int, target_id: int) -> dict[str, Any]:
+    def result_target(self, tournament_id: int, target_id: int) -> dict[str, Any]:
         """Mesa (individual) ou tabuleiro (equipes) com rodada e resultado atual."""
         tournament = self.db.get_tournament(tournament_id) or {}
         if tournament.get("competition_type") == "team":
@@ -3508,7 +3508,7 @@ class PairingService:
         Devolve o que a tela precisa para o passo seguinte: se desbloqueou e a
         cascata (rodada seguinte já pareada).
         """
-        alvo = self._result_target(tournament_id, target_id)
+        alvo = self.result_target(tournament_id, target_id)
         if str(alvo.get("result") or "") == str(result or ""):
             raise AppError(
                 "A mesa já tem este resultado.",
@@ -3574,7 +3574,7 @@ class PairingService:
 
     def pairing_correction_history(self, tournament_id: int, target_id: int) -> list[dict[str, Any]]:
         """Correcoes desta mesa, da mais recente para a mais antiga (RGS-20)."""
-        alvo = self._result_target(tournament_id, target_id)
+        alvo = self.result_target(tournament_id, target_id)
         historico: list[dict[str, Any]] = []
         for evento in self.db.list_audit_events(
             tournament_id, action=alvo["audit_action"], entity_type=alvo["entity_type"], limit=5000

@@ -436,7 +436,7 @@ class ResultCorrectionActions:
     ) -> CorrectionContext:
         host = self.host
         servico = host.pairing_service
-        alvo = servico._result_target(self.tournament_id, int(target_id))
+        alvo = servico.result_target(self.tournament_id, int(target_id))
         round_id = int(alvo["round_id"])
         rodada = host.db.get_round(round_id) or {}
         numero = int(rodada.get("number") or 0)
