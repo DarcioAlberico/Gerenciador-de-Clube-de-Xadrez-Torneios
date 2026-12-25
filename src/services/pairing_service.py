@@ -203,6 +203,7 @@ from src.services.pairing.standings_cut import (
     players_as_of_round as _players_as_of_round,
     teams_as_of_round as _teams_as_of_round,
 )
+from src.services.pairing.tiebreak_criteria import default_team_codes as _default_team_codes
 from src.services.pairing.tiebreak_engine import (
     ENGINE_GACRUX,
     EngineOutcome,
@@ -5029,9 +5030,7 @@ class PairingService:
         # Sequência inteira, com parâmetros — ver `_gacrux_player_tiebreaks`.
         codes: list[Any] = [dict(item) for item in (sequence or []) if item.get("code")]
         if not codes:
-            primary = str(settings.get("team_standing_primary", "match_points") or "match_points")
-            secondary = str(settings.get("team_standing_secondary", "game_points") or "game_points")
-            codes = [primary, secondary, "buchholz", "wins"]
+            codes = list(_default_team_codes(settings))
 
         from src.services.pairing.gacrux_tiebreak_engine import GacruxTiebreakEngine
         engine = GacruxTiebreakEngine(self.db)
