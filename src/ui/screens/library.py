@@ -356,7 +356,12 @@ class LibraryMixin:
             clear_form()
 
         def del_col() -> None:
-            if selected_col_id["value"]:
+            if not selected_col_id["value"]:
+                return
+            if self._confirm_action(
+                "Apagar apostila",
+                "Apagar esta apostila? Os itens continuam no acervo e o histórico das turmas é mantido.",
+            ):
                 self.library_service.delete_collection(selected_col_id["value"])
                 load_cols()
                 clear_form()
