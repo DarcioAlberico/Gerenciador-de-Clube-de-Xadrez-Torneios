@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from src.services.pdf_fonts import fit_line
+
 from . import shapes
 from .layout import CM, compute_zones, fit_font_size
 from .palettes import Palette
@@ -152,34 +154,51 @@ def _est_text_width(text: str, size: float, char_space: float = 0.0) -> float:
     return len(text) * size * 0.62 + char_space * max(0, len(text) - 1)
 
 
+# Corpo mínimo do nome e do título: abaixo disto, o fim vira reticências.
+MIN_NAME_SIZE = 10.0
+_MIN_TITLE_SIZE = 6.0
+
+
+def _fit_title(preset, content, max_width: float, char_space: float = 0.0) -> tuple[str, float, float]:
+    """``(título, corpo, espaço entre letras)`` que cabem em ``max_width``."""
+    title, size = fit_line(content.title.upper(), max_width, preset.title_font, preset.title_size,
+                           min_size=_MIN_TITLE_SIZE, char_space=char_space)
+    return title, size, char_space * size / preset.title_size
+
+
 def _draw_header(surface, preset, palette, zones, content):
     cx = zones.center_x
     top = zones.height - zones.margin
-    title = content.title.upper()
     if preset.banner == "bar":
         bh = 0.95 * CM
-        bw = max(10.0 * CM, _est_text_width(title, preset.title_size, 1.5) + 1.8 * CM)
+        padding = 1.8 * CM
+        title, size, char_space = _fit_title(preset, content, zones.safe_width - padding, 1.5)
+        bw = min(zones.safe_width, max(10.0 * CM, _est_text_width(title, size, char_space) + padding))
         shapes.banner_bar(surface, cx, top - bh + 0.3 * CM, bw, bh, palette.ink,
-                          title, palette.accent, preset.title_font, preset.title_size)
+                          title, palette.accent, preset.title_font, size, char_space)
     elif preset.banner == "pill":
         bh = 0.9 * CM
-        bw = max(7.0 * CM, _est_text_width(title, preset.title_size) + 1.6 * CM)
+        padding = 1.6 * CM
+        max_bw = zones.safe_width - 2 * CM  # sobra lugar para os brilhos dos lados
+        title, size, _ = _fit_title(preset, content, max_bw - padding)
+        bw = min(max_bw, max(7.0 * CM, _est_text_width(title, size) + padding))
         ty = top - bh + 0.2 * CM
         shapes.banner_pill(surface, cx, ty, bw, bh, palette.accent,
-                           title, palette.accent_dark, preset.title_font, preset.title_size)
+                           title, palette.accent_dark, preset.title_font, size)
         sx = bw / 2.0 + 0.7 * CM
         shapes.sparkle(surface, cx - sx, ty + bh * 0.5, 5.0, palette.accent)
         shapes.sparkle(surface, cx + sx, ty + bh * 0.5, 5.0, palette.accent)
     else:  # label_caps — alinhado à esquerda
         lx = zones.content_left
         ty = zones.banner_y + 0.2 * CM
+        title, size, char_space = _fit_title(preset, content, zones.safe_right - lx - 0.7 * CM, 4.0)
         if preset.border_kind == "chess_strip":  # limpa a faixa de casas atrás do rótulo
-            tw = _est_text_width(title, preset.title_size, 4.0) + 1.1 * CM
+            tw = min(zones.safe_right - lx + 0.2 * CM, _est_text_width(title, size, char_space) + 1.1 * CM)
             surface.rect(lx - 0.2 * CM, ty - 0.22 * CM, tw, preset.title_size + 10, fill=palette.paper)
         surface.rect(lx, ty, 10.0, 10.0, fill=palette.accent)
         surface.text(lx + 0.7 * CM, ty, title,
-                     font=preset.title_font, size=preset.title_size, fill=palette.muted,
-                     anchor="start", char_space=4.0)
+                     font=preset.title_font, size=size, fill=palette.muted,
+                     anchor="start", char_space=char_space)
 
     if content.intro:
         if preset.name_align == "left":
@@ -194,8 +213,9 @@ def _draw_hero(surface, preset, palette, zones, content):
     left = preset.name_align == "left"
     x = zones.content_left if left else zones.center_x
     anchor = "start" if left else "middle"
-    surface.text(x, zones.hero_y, content.name, font=preset.name_font, size=preset.name_size,
-                 fill=palette.ink, anchor=anchor)
+    max_width = zones.safe_right - x if left else zones.safe_width
+    name, size = fit_line(content.name, max_width, preset.name_font, preset.name_size, min_size=MIN_NAME_SIZE)
+    surface.text(x, zones.hero_y, name, font=preset.name_font, size=size, fill=palette.ink, anchor=anchor)
     rule_y = zones.hero_y - 0.55 * CM
     if left:
         surface.line(x, rule_y, x + 9.0 * CM, rule_y, stroke=palette.accent, line_width=1.0)

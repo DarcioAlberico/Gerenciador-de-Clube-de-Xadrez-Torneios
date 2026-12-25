@@ -10,7 +10,7 @@ em branco — ela degrada para o que conseguiu apurar.
 """
 from __future__ import annotations
 
-from src.domain.dates import Data, parse_date
+from src.domain.dates import date_text_br
 from src.services.date_review import dates_to_review, format_report
 
 from ..components import EmptyState, primary_button, secondary_button
@@ -34,15 +34,6 @@ _COR_SEVERIDADE = {
     URGENT: THEME_DANGER,
     ATTENTION: THEME_WARNING_TEXT,
 }
-
-
-def _data_br(valor: object) -> str:
-    """ISO do banco -> dd/mm/aaaa, como o resto do app mostra data."""
-    texto = str(valor or "").strip()
-    lido = parse_date(texto)
-    if isinstance(lido, Data):
-        return lido.valor.strftime("%d/%m/%Y")
-    return texto
 
 
 class HomePagesMixin:
@@ -165,7 +156,7 @@ class HomePagesMixin:
             dados["defaulters"] = int(visao.get("defaulters_count") or 0)
             dados["open_announcements"] = len(visao.get("active_announcements") or [])
             dados["upcoming_events"] = tuple(
-                (_data_br(evento.get("event_date")), str(evento.get("title") or "Evento"))
+                (date_text_br(evento.get("event_date")), str(evento.get("title") or "Evento"))
                 for evento in (visao.get("upcoming_events") or [])
             )
         except Exception:

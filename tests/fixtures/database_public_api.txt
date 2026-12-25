@@ -156,6 +156,7 @@ list_members
 list_members_for_tournament
 list_members_without_guardians
 list_membership_plans
+list_official_matches
 list_pairing_snapshots
 list_payments
 list_pending_standings_snapshots

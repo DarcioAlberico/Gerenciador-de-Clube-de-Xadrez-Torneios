@@ -10,7 +10,6 @@ from src.domain.arbiters import split_arbiters
 from src.domain.fide_player import fide_rating, seed_rating
 from src.services.fide_norms import build_norm_report
 from src.services.categories import group_by_category
-from src.services.pdf_fonts import install_pdf_fonts
 from src.services.rating import build_report_rows, regulation_from_settings, resolve_speed
 from src.services.time_control import SPEED_LABELS, below_blitz_minimum
 from src.services.pairing.incidents import (
@@ -22,6 +21,7 @@ from src.services.pairing.constraints import seeding_order
 from src.services.player_card import card_steps
 from src.services.prize_service import PrizeService
 from src.services.prizes import PRIZE_KINDS, PRIZE_POLICIES, PRIZE_TIE_SPLITS, allocate_prizes
+from src.services.results_registry import played_outcome
 from src.services.export_federation import FederationReportsMixin
 
 logger = logging.getLogger(__name__)
@@ -537,26 +537,19 @@ class ReportSectionsMixin:
         tournament = self._individual_tournament(tournament_id, "Estatística de partidas")
         closed = self.db.get_pairings_for_tournament(tournament_id, closed_only=True)
 
-        white_wins = draws = black_wins = walkovers = byes = 0
+        walkovers = byes = 0
+        outcomes = {"white": 0, "draw": 0, "black": 0}
         for pairing in closed:
             if pairing.get("is_bye"):
                 byes += 1
                 continue
-            result = pairing.get("result")
-            # Pelos PONTOS, e não pelo código: desde a ARB-02 uma vitória das
-            # brancas pode ser `1-0` ou `1U-0U` (decisão do árbitro), e as duas
-            # são vitória das brancas numa distribuição de resultados.
+            result = str(pairing.get("result") or "")
             if result in WALKOVER_RESULTS:
                 walkovers += 1
-            elif result in RESULT_POINTS:
-                brancas, pretas = RESULT_POINTS[result]
-                if brancas > pretas:
-                    white_wins += 1
-                elif pretas > brancas:
-                    black_wins += 1
-                else:
-                    draws += 1
+            elif outcome := played_outcome(result):
+                outcomes[outcome] += 1
 
+        white_wins, draws, black_wins = outcomes["white"], outcomes["draw"], outcomes["black"]
         played = white_wins + draws + black_wins
 
         def percent(value: int) -> str:
@@ -851,22 +844,22 @@ class ReportSectionsMixin:
     ) -> tuple[str, list[str], list[list[Any]]]:
         """Destaques da rodada (individual): líder, decisivas/empates e maior zebra."""
         pairings = [item for item in self.db.get_pairings_for_round(int(round_data["id"])) if not item.get("is_bye")]
-        decisive = sum(1 for item in pairings if item.get("result") in ("1-0", "0-1"))
-        draws = sum(1 for item in pairings if item.get("result") == "1/2-1/2")
+        outcomes = [played_outcome(str(item.get("result") or "")) for item in pairings]
+        decisive = outcomes.count("white") + outcomes.count("black")
+        draws = outcomes.count("draw")
         standings = self._standings_for_tournament(
             int(round_data["tournament_id"]), up_to_round=int(round_data["number"])
         )
 
         best_upset: tuple[str, str, int] | None = None
-        for item in pairings:
-            result = item.get("result")
+        for item, outcome in zip(pairings, outcomes):
             white_rating = int(item.get("white_rating") or 0)
             black_rating = int(item.get("black_rating") or 0)
             if not white_rating or not black_rating:
                 continue
-            if result == "1-0" and black_rating > white_rating:
+            if outcome == "white" and black_rating > white_rating:
                 diff, winner, loser = black_rating - white_rating, pairing_player_name(item, "white"), pairing_player_name(item, "black")
-            elif result == "0-1" and white_rating > black_rating:
+            elif outcome == "black" and white_rating > black_rating:
                 diff, winner, loser = white_rating - black_rating, pairing_player_name(item, "black"), pairing_player_name(item, "white")
             else:
                 continue
@@ -921,61 +914,6 @@ class ReportSectionsMixin:
                 if rows
             ]
         return {"tournament": tournament, "top": top, "categories": categories, "is_team": is_team}
-
-    def _write_podium_poster_pdf(self, path: Path, data: dict[str, Any]) -> None:
-        try:
-            from reportlab.lib.pagesizes import A4
-            from reportlab.pdfgen import canvas
-        except ImportError as exc:
-            raise AppError("Instale reportlab para gerar o pôster do pódio (pip install reportlab).") from exc
-
-        tournament = data["tournament"]
-        width, height = A4
-        center = width / 2
-        install_pdf_fonts()
-        document = canvas.Canvas(str(path), pagesize=A4)
-        document.setLineWidth(2)
-        document.rect(30, 30, width - 60, height - 60)
-
-        document.setFont("Helvetica-Bold", 24)
-        document.drawCentredString(center, height - 90, str(tournament.get("name") or "Torneio"))
-        document.setFont("Helvetica", 14)
-        document.drawCentredString(center, height - 116, "Premiação - Pódio")
-        subtitle = " - ".join(
-            part for part in [str(tournament.get("location") or ""), str(tournament.get("start_date") or "")] if part
-        )
-        if subtitle:
-            document.setFont("Helvetica", 11)
-            document.drawCentredString(center, height - 136, subtitle)
-
-        medals = {1: "1o lugar", 2: "2o lugar", 3: "3o lugar"}
-        y = height - 230
-        for entry in data["top"]:
-            rank = int(entry["rank"])
-            document.setFont("Helvetica-Bold", 22 if rank == 1 else 16)
-            document.drawCentredString(center, y, f"{medals.get(rank, f'{rank}o')}: {entry['name']}")
-            document.setFont("Helvetica", 12)
-            document.drawCentredString(center, y - 20, f"{entry['points']} pts  ({entry['detail']})")
-            y -= 70 if rank == 1 else 60
-        if not data["top"]:
-            document.setFont("Helvetica", 12)
-            document.drawCentredString(center, y, "Sem classificação disponível.")
-
-        if data["categories"]:
-            y -= 20
-            document.setFont("Helvetica-Bold", 14)
-            document.drawCentredString(center, y, "Campeões por categoria")
-            y -= 24
-            document.setFont("Helvetica", 12)
-            for champion in data["categories"]:
-                if y < 80:
-                    break
-                document.drawCentredString(center, y, f"{champion['category']}: {champion['name']}")
-                y -= 20
-
-        document.setFont("Helvetica-Oblique", 9)
-        document.drawCentredString(center, 50, "Gerado pelo Albericus")
-        document.save()
 
     def _tournament_minutes_sections(
         self, tournament_id: int

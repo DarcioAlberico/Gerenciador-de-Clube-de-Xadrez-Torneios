@@ -18,12 +18,13 @@ from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.export_service import ImportService
 from src.services.numeric_fields import rating_cell
-from src.services.text_files import csv_records, download_text, read_text_file
+from src.services.text_files import csv_records, download_text, line_error, one_line, read_text_file
 from src.services.fide_list import parse_rating_list as parse_fide_rating_list
 from src.services import friendly_mode
 from src.services.fide_norms import build_norm_report
 from src.services.fide_rating import build_fide_report_rows
 from src.services.foreign_rating_lists import map_row, normalize_federation_code, seed_federations
+from src.services.official_records import merge_official_records, suspect_fide_rating
 from src.services.pairing.constraints import select_rating_for_order
 from src.services.transactions import atomic
 from src.services.permissions import requires
@@ -90,6 +91,9 @@ class OfficialRatingService:
         payloads: list[dict[str, Any]] = []
         errors: list[str] = []
         for label, row in rows:
+            if problem := line_error(row):
+                errors.append(f"{label}: {problem}.")
+                continue
             payload = OfficialRatingService._official_payload(row, source)
             if not payload["name"]:
                 errors.append(f"{label}: nome vazio.")
@@ -165,6 +169,9 @@ class OfficialRatingService:
         payloads: list[dict[str, Any]] = []
         _headers, records = csv_records(content, "Lista LBX")
         for line_number, row in records:
+            if problem := line_error(row):
+                errors.append(f"Linha {line_number}: {problem}.")
+                continue
             payload = self._official_payload(row, "LBX")
             if not payload["name"] or not payload["external_id"]:
                 errors.append(f"Linha {line_number}: jogador LBX incompleto.")
@@ -439,7 +446,14 @@ class OfficialRatingService:
         payloads: list[dict[str, Any]] = []
         errors: list[str] = []
         for line_number, row in enumerate(rows, start=2):
-            payload = map_row(row, federation, mapping)
+            if problem := line_error(row):
+                errors.append(f"Linha {line_number}: {problem}.")
+                continue
+            try:
+                payload = map_row(row, federation, mapping)
+            except AppError as exc:
+                errors.append(f"Linha {line_number}: {exc}.")
+                continue
             if payload is None or not payload.get("name"):
                 errors.append(f"Linha {line_number}: jogador sem nome.")
                 continue
@@ -523,6 +537,7 @@ class OfficialRatingService:
                     "status_label": "Alterar" if changed_fields else "Sem mudança",
                     "changed_fields": changed_fields,
                     "changes_label": ", ".join(self._comparison_field_label(field) for field in changed_fields),
+                    "fide_rating_suspect": suspect_fide_rating(player, official),
                     "before": before,
                     "after": after,
                     "_payload": payload,
@@ -586,10 +601,8 @@ class OfficialRatingService:
         settings: dict[str, Any],
     ) -> dict[str, Any]:
         national_rating = int(official.get("national_rating") or 0) or int(player.get("national_rating") or 0)
-        international_rating = (
-            int(official.get("international_rating") or 0)
-            or int(official.get("standard_rating") or 0)
-            or int(player.get("international_rating") or 0)
+        international_rating = int(official.get("international_rating") or 0) or int(
+            player.get("international_rating") or 0
         )
         rating = self._rating_for_order(
             settings.get("initial_order", "rating"),
@@ -645,39 +658,18 @@ class OfficialRatingService:
         }[field]
 
     def _merged_official_player(self, player: dict[str, Any]) -> dict[str, Any] | None:
-        fide = self.db.find_latest_official_player(fide_id=str(player.get("fide_id") or ""))
-        cbx = self.db.find_latest_official_player(cbx_id=str(player.get("cbx_id") or ""))
-        lbx = self.db.find_latest_official_player(lbx_id=str(player.get("lbx_id") or ""))
-        if not fide and not cbx and not lbx:
-            return None
-        merged: dict[str, Any] = {}
-        for source in [fide, cbx, lbx]:
-            if not source:
-                continue
-            for key, value in source.items():
-                if value not in (None, ""):
-                    merged[key] = value
-        if fide:
-            for key in ["title", "sex", "federation", "birth_date", "international_rating", "standard_rating"]:
-                if fide.get(key) not in (None, ""):
-                    merged[key] = fide[key]
-        if cbx:
-            for key in ["club", "national_rating", "cbx_id"]:
-                if cbx.get(key) not in (None, ""):
-                    merged[key] = cbx[key]
-        if lbx:
-            # O registro LBX guarda o ID_No em external_id; propaga como lbx_id e
-            # deixa o rating nacional/clube da LBX prevalecer (fonte regional).
-            if lbx.get("external_id") not in (None, ""):
-                merged["lbx_id"] = lbx["external_id"]
-            for key in ["club", "national_rating"]:
-                if lbx.get(key) not in (None, ""):
-                    merged[key] = lbx[key]
-        return merged
+        """O inscrito nas listas oficiais, juntas pela regra de ``official_records``."""
+        return merge_official_records(
+            by_fide=self.db.list_official_matches(fide_id=str(player.get("fide_id") or "")),
+            by_cbx=self.db.list_official_matches(cbx_id=str(player.get("cbx_id") or "")),
+            by_lbx=self.db.list_official_matches(lbx_id=str(player.get("lbx_id") or "")),
+        )
 
     @staticmethod
     def _official_payload(row: dict[str, Any], source: str) -> dict[str, Any]:
-        pick = ImportService._pick
+        def pick(registro: dict[str, Any], *colunas: str) -> str:
+            return one_line(ImportService._pick(registro, *colunas))
+
         # Lista oficial: "1.850" é 1850 (RG2-14). Célula ilegível continua 0 aqui,
         # como antes — a lista não tem "erro de linha" por rating, e uma célula
         # ruim não pode derrubar as outras 500 mil.

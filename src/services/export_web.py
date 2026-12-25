@@ -263,7 +263,7 @@ class WebExportMixin:
             f"<td>{self._escape(item.get('name', ''))}</td>"
             f"<td>{self._escape(item.get('club', ''))}</td>"
             f"<td>{self._escape(item.get('category', ''))}</td>"
-            f"<td>{self._escape(item.get('rating', ''))}</td>"
+            f"<td>{self._rating_text(item.get('rating'))}</td>"
             "</tr>"
             for item in payload["players"]
         )
@@ -595,7 +595,7 @@ footer {
             f"<td>{self._escape(player.get('fide_id') or '')}</td>"
             f"<td>{self._escape(player.get('cbx_id') or '')}</td>"
             f"<td>{self._escape(player.get('lbx_id') or '')}</td>"
-            f"<td>{player['rating']}</td>"
+            f"<td>{self._rating_text(player['rating'])}</td>"
             f"<td>{self._escape(player['club'])}</td>"
             f"<td>{self._escape(player['category'])}</td>"
             f"<td>{self._escape(player.get('age_category') or '')}</td>"
@@ -679,10 +679,10 @@ footer {
                 "<tr>"
                 f"<td>{pairing['board_number']}</td>"
                 f"<td>{self._escape(pairing_player_name(pairing, 'white'))}</td>"
-                f"<td>{pairing['white_rating']}</td>"
+                f"<td>{self._rating_text(pairing['white_rating'])}</td>"
                 f"<td>{self._escape(pairing['result'] or '')}</td>"
                 f"<td>{self._escape(black_name or '')}</td>"
-                f"<td>{self._escape(black_rating or '')}</td>"
+                f"<td>{self._rating_text(black_rating)}</td>"
                 f"<td>{qr_cell}</td>"
                 "</tr>"
             )
@@ -857,7 +857,7 @@ footer {
                     f"<td>{self._escape(board_label)}</td>"
                     f"<td>{self._escape(TEAM_PLAYER_ROLES.get(assignment.get('role', 'starter'), assignment.get('role', '')))}</td>"
                     f"<td>{self._escape(self._team_assignment_player_name(assignment))}</td>"
-                    f"<td>{assignment.get('player_rating', '')}</td>"
+                    f"<td>{self._rating_text(assignment.get('player_rating'))}</td>"
                     f"<td>{self._escape(PLAYER_STATUSES.get(assignment.get('player_status', 'active'), assignment.get('player_status', '')))}</td>"
                     "</tr>"
                 )
@@ -945,4 +945,10 @@ footer {
 
     @staticmethod
     def _escape(value: Any) -> str:
-        return html.escape(str(value or ""))
+        """Texto seguro no HTML; só ``None`` some — 0 ponto e desempate 0 são valores."""
+        return html.escape("" if value is None else str(value))
+
+    @classmethod
+    def _rating_text(cls, value: Any) -> str:
+        """Rating na página: 0 é "sem rating" e sai em branco."""
+        return cls._escape(value or "")

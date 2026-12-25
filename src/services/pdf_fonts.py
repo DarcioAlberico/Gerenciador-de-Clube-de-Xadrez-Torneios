@@ -18,6 +18,8 @@ Quem cria um documento PDF chama ``install_pdf_fonts()`` antes; a varredura em
 """
 from __future__ import annotations
 
+import math
+
 from src.core.resources import bundled_resource
 
 FONT_FILES: dict[str, str] = {
@@ -72,3 +74,39 @@ def fit_text(
     while value and stringWidth(f"{value}...", font_name, font_size) > max_width:
         value = value[:-1]
     return f"{value}..."
+
+
+def fit_line(
+    text: object,
+    max_width: float,
+    font_name: str,
+    font_size: float,
+    *,
+    min_size: float,
+    char_space: float = 0.0,
+) -> tuple[str, float]:
+    """``(texto, corpo)`` de uma linha que cabe em ``max_width``, medida na fonte de verdade.
+
+    O que já cabe volta como veio. O que não cabe encolhe até ``min_size`` e só
+    então perde o fim, com reticências. ``char_space`` é o espaço entre letras
+    no corpo pedido; ele encolhe na mesma proporção (``char_space * corpo / font_size``).
+    """
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    install_pdf_fonts()
+
+    def width(line: str, size: float) -> float:
+        espacos = char_space * size / font_size * max(0, len(line) - 1)
+        return stringWidth(line, font_name, size) + espacos
+
+    value = str(text or "")
+    natural = width(value, font_size)
+    if natural <= max_width:
+        return value, font_size
+    # Para baixo no centésimo: arredondar para cima passaria da largura.
+    size = max(min_size, math.floor(font_size * max_width / natural * 100) / 100)
+    if width(value, size) <= max_width:
+        return value, size
+    while value and width(f"{value}...", size) > max_width:
+        value = value[:-1]
+    return f"{value.rstrip()}...", size
