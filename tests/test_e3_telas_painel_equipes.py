@@ -13,44 +13,21 @@ import customtkinter as ctk
 import pytest
 
 from tests.support.janela import JanelaTestCase, descendentes
+from tests.support.rodada_aberta import rodada_individual, rodada_por_equipes
 
 
 @pytest.mark.gui
 class PainelPorEquipesTest(JanelaTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.individual = self._individual()
-        self.equipes = self._equipes()
+        self.individual = rodada_individual(self.app)
+        self.equipes = rodada_por_equipes(self.app)
         self.app._set_current_tournament(self.equipes)
         rodada = self.db.list_rounds(self.equipes)[0]
         confronto = self.db.list_team_matches_for_round(int(rodada["id"]))[0]
         self.tabuleiro = int(self.db.list_team_boards(int(confronto["id"]))[0]["id"])
         # O defeito só aparece quando existe mesa individual com o mesmo id.
         self.assertIsNotNone(self.db.get_pairing(self.tabuleiro))
-
-    def _torneio(self, **dados: str) -> int:
-        return self.app.tournament_service.create_tournament(
-            {"name": "Aberto", "rounds_count": "3", "bye_points": "1", **dados}
-        )
-
-    def _individual(self) -> int:
-        torneio = self._torneio()
-        for numero in range(16):
-            self.db.create_player(torneio, name=f"Jogador {numero}", rating=2000 - numero)
-        self.app.pairing_service.generate_next_round(torneio)
-        return torneio
-
-    def _equipes(self) -> int:
-        torneio = self._torneio(name="Equipes", competition_type="team")
-        self.db.save_tournament_settings(torneio, {"team_boards_count": "2", "team_pairing_method": "swiss"})
-        for equipe in range(4):
-            nome = f"Equipe {equipe + 1}"
-            equipe_id = self.app.team_service.create_team(torneio, {"name": nome})
-            for ordem in (1, 2):
-                jogador = self.db.create_player(torneio, name=f"{nome} {ordem}", rating=2200 - equipe * 100 - ordem)
-                self.app.team_service.add_player(equipe_id, jogador, board_number=str(ordem), role="starter")
-        self.app.pairing_service.generate_next_round(torneio)
-        return torneio
 
     def _abre_o_painel_no_tabuleiro(self) -> None:
         self.app.show_arbitration_panel()

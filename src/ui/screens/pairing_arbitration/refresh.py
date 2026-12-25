@@ -47,7 +47,6 @@ class RefreshState:
     pairing_id: int | None
     foco_na_tabela: bool
     rascunho: str | None
-    rolagem_das_acoes: float = 0.0
 
 
 class AutoRefresh:
@@ -134,13 +133,7 @@ class AutoRefresh:
                 foco_na_tabela = False
         busca = getattr(host, "arbitration_pending_query_entry", None)
         rascunho = busca.get() if busca is not None and busca.winfo_exists() else None
-        acoes = getattr(host, "arbitration_actions_panel", None)
-        return RefreshState(
-            pairing_id=pairing_id,
-            foco_na_tabela=foco_na_tabela,
-            rascunho=rascunho,
-            rolagem_das_acoes=acoes._parent_canvas.yview()[0] if acoes is not None and acoes.winfo_exists() else 0.0,
-        )
+        return RefreshState(pairing_id=pairing_id, foco_na_tabela=foco_na_tabela, rascunho=rascunho)
 
     # ---- Preferências ----------------------------------------------------- #
 

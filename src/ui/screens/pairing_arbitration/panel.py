@@ -50,6 +50,7 @@ ALERT_COLORS = {
 
 # A largura que a coluna já pedia sem rolar: a tabela ao lado não perde espaço.
 ACTIONS_WIDTH = 464
+SCROLLABLE_AREAS = ("arbitration_actions_panel", "arbitration_pending_panel")
 
 
 class ArbitrationPanelView:
@@ -77,6 +78,7 @@ class ArbitrationPanelView:
         )
         metrics = painel["metrics"]
 
+        rolagens = self._scrolls()
         host._clear_content()
         host._page_title(
             t("arbitration.panel.title"),
@@ -101,14 +103,29 @@ class ArbitrationPanelView:
         self._build_alerts(main, metrics, painel.get("alerts_detailed", []))
         self._build_actions(main)
         self.pending.build(main, metrics, painel["pending_items"])
-        # No tick (RG2-03) a rolagem fica onde o árbitro a deixou. Só depois da
-        # tela inteira: a altura da coluna depende do que está ao lado dela.
-        estado = getattr(host, "_arbitration_refresh_state", None)
-        if estado is not None and estado.rolagem_das_acoes:
-            host.update_idletasks()
-            host.arbitration_actions_panel._parent_canvas.yview_moveto(estado.rolagem_das_acoes)
+        self._restore_scrolls(rolagens)
 
         self.auto_refresh.schedule()
+
+    def _scrolls(self) -> dict[str, float]:
+        """A rolagem de cada área, se o painel já é a tela aberta.
+
+        O painel é remontado sozinho (RG2-03) e a cada resultado lançado: sem
+        isto, quem rolou até "0F-1F" voltava ao alto depois de cada mesa.
+        """
+        rolagens = {}
+        for nome in SCROLLABLE_AREAS:
+            area = getattr(self.host, nome, None)
+            if area is not None and area.winfo_exists():
+                rolagens[nome] = float(area._parent_canvas.yview()[0])
+        return rolagens
+
+    def _restore_scrolls(self, rolagens: dict[str, float]) -> None:
+        # Só depois da tela inteira: a altura de uma área depende da outra.
+        if any(rolagens.values()):
+            self.host.update_idletasks()
+            for nome, topo in rolagens.items():
+                getattr(self.host, nome)._parent_canvas.yview_moveto(topo)
 
     def _build_cards(self, body: ctk.CTkFrame, metrics: dict[str, Any]) -> None:
         host = self.host
