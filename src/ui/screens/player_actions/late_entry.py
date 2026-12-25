@@ -47,7 +47,9 @@ class LateEntryDialog:
         self.tournament_id = int(tournament_id)
         self.on_done = on_done
         self.result: dict[str, Any] | None = None
+        # O último achado e o ID que o trouxe: só vale enquanto o campo tiver esse ID.
         self._found: dict[str, Any] = {}
+        self._found_id = ""
         self.window = Dialog(host, t("late_entry.title"), size=(580, 520))
         self._row = 0
 
@@ -157,7 +159,8 @@ class LateEntryDialog:
 
     def lookup(self) -> None:
         """Preenche nome e rating a partir da base oficial importada (FIDE/CBX)."""
-        achado = self.controller.official_lookup(self.official_id.get())
+        self._found_id = self.official_id.get().strip()
+        achado = self._found = self.controller.official_lookup(self._found_id) or {}
         if not achado:
             self.lookup_label.configure(text=t("late_entry.lookup.none"))
             return
@@ -170,7 +173,6 @@ class LateEntryDialog:
             self.rating.delete(0, "end")
             self.rating.insert(0, str(rating))
         self.lookup_label.configure(text=t("late_entry.lookup.found", nome=nome, rating=rating or "-"))
-        self._found = achado
 
     def payload(self) -> dict[str, Any]:
         bruto = self.rating.get().strip()
@@ -179,7 +181,7 @@ class LateEntryDialog:
         except ValueError as exc:
             raise _app_error(t("late_entry.rating.invalid")) from exc
         dados: dict[str, Any] = {"name": self.name.get(), "rating": rating}
-        achado = self._found
+        achado = self._found if self.official_id.get().strip() == self._found_id else {}
         for chave in ("fide_id", "cbx_id", "surname", "given_name", "title", "sex", "birth_date"):
             if achado.get(chave):
                 dados[chave] = str(achado[chave])
