@@ -25,6 +25,11 @@ def test_ordem_numerica_texto_e_vazias_ao_fim() -> None:
     assert [] == tabela.sorted_rows([], reverse=False)
 
 
+def test_porcentagem_ordena_por_valor() -> None:
+    linhas = [("100.0%", "cem"), ("9.5%", "nove"), ("62,5%", "sessenta"), ("0.0%", "zero")]
+    assert ["zero", "nove", "sessenta", "cem"] == tabela.sorted_rows(linhas, reverse=False)
+
+
 def test_dinheiro_ordena_por_valor() -> None:
     valores = [90, 1500, -45.5, 120, 0]
     linhas = [(format_brl(valor), str(valor)) for valor in valores]

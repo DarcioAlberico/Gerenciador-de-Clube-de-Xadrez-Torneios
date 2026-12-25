@@ -56,8 +56,8 @@ def _clean_value(value: Any) -> Any:
 
 
 def _numeric(value: str) -> float | None:
-    """Interpreta "1740", "1.5", "1,5" e "R$ 1.500,00" como número; ``None`` se não for."""
-    texto = str(value).strip()
+    """Interpreta "1740", "1.5", "1,5", "62.5%" e "R$ 1.500,00" como número; ``None`` se não for."""
+    texto = str(value).strip().removesuffix("%").rstrip()
     if not texto:
         return None
     for candidato in (texto, texto.replace(",", ".")):
