@@ -320,16 +320,17 @@ class TRF25Exporter(TRF16Exporter):
         for line in self._team_records_310(prepared):
             linhas.append(line)
         if is_team:
-            pab_line = self._pab_record_320(tournament_id, tpn_by_team, round_count, settings)
+            closed = self._closed_team_matches(tournament_id, up_to_round)
+            pab_line = self._pab_record_320(closed, tpn_by_team, round_count)
             if pab_line:
                 linhas.append(pab_line)
-            for line in self._forfeit_records_330(tournament_id, tpn_by_team):
+            for line in self._forfeit_records_330(closed, tpn_by_team):
                 linhas.append(line)
             for line in self._out_of_order_records_300(
-                tournament_id, prepared, tpn_by_team, start_rank_by_player
+                closed, prepared, tpn_by_team, start_rank_by_player
             ):
                 linhas.append(line)
-            for line in self._team_records_802(tournament_id, prepared, tpn_by_team, round_count):
+            for line in self._team_records_802(closed, prepared, tpn_by_team, round_count):
                 linhas.append(line)
             linhas.extend(
                 prohibited_pairing_records_260(
@@ -787,12 +788,25 @@ class TRF25Exporter(TRF16Exporter):
             )
         return lines
 
+    def _closed_team_matches(
+        self, tournament_id: int, up_to_round: int | None
+    ) -> list[dict[str, Any]]:
+        """Confrontos fechados do arquivo: os do torneio, ou só até `up_to_round`.
+
+        O retrato da rodada N corta as células da linha 001; os registros que
+        falam de confronto (300, 320, 330 e 802) têm de cortar no mesmo lugar,
+        senão citam mesa que o arquivo não tem e o Gacrux para.
+        """
+        matches = self.db.list_team_matches_for_tournament(tournament_id, closed_only=True)
+        if up_to_round is None:
+            return matches
+        return [match for match in matches if int(match.get("round_number") or 0) <= up_to_round]
+
+    @staticmethod
     def _pab_record_320(
-        self,
-        tournament_id: int,
+        closed_matches: list[dict[str, Any]],
         tpn_by_team: dict[int, int],
         round_count: int,
-        settings: dict[str, Any],
     ) -> str | None:
         """Registro 320 — pairing-allocated-bye das equipes (1 por torneio).
 
@@ -804,7 +818,7 @@ class TRF25Exporter(TRF16Exporter):
         tpn_by_round: dict[int, int] = {}
         win_points = 0.0
         game_points = 0.0
-        for match in self.db.list_team_matches_for_tournament(tournament_id, closed_only=True):
+        for match in closed_matches:
             if not match.get("is_bye"):
                 continue
             if str(match.get("result") or "").strip().upper() != "BYE":
@@ -824,7 +838,7 @@ class TRF25Exporter(TRF16Exporter):
 
     def _forfeit_records_330(
         self,
-        tournament_id: int,
+        closed_matches: list[dict[str, Any]],
         tpn_by_team: dict[int, int],
     ) -> list[str]:
         """Registros 330 — matches de equipe forfeitados (W.O. do match inteiro).
@@ -835,7 +849,7 @@ class TRF25Exporter(TRF16Exporter):
         os pontos são atribuídos por paridade. Forfeit parcial/misto é ignorado
         — emiti-lo enganaria o árbitro."""
         lines: list[str] = []
-        for match in self.db.list_team_matches_for_tournament(tournament_id, closed_only=True):
+        for match in closed_matches:
             if match.get("is_bye"):
                 continue
             boards = self.db.list_team_boards(int(match["id"]))
@@ -892,7 +906,7 @@ class TRF25Exporter(TRF16Exporter):
 
     def _out_of_order_records_300(
         self,
-        tournament_id: int,
+        closed_matches: list[dict[str, Any]],
         prepared: list[dict[str, Any]],
         tpn_by_team: dict[int, int],
         start_rank_by_player: dict[int, int],
@@ -904,7 +918,7 @@ class TRF25Exporter(TRF16Exporter):
         ordem do roster. Só emite quando a divergência é comprovável."""
         ranks_by_team = {item["team_id"]: item["ranks"] for item in prepared}
         lines: list[str] = []
-        for match in self.db.list_team_matches_for_tournament(tournament_id, closed_only=True):
+        for match in closed_matches:
             if match.get("is_bye"):
                 continue
             white_team = int(match.get("white_team_id") or 0)
@@ -956,7 +970,7 @@ class TRF25Exporter(TRF16Exporter):
 
     def _team_records_802(
         self,
-        tournament_id: int,
+        closed_matches: list[dict[str, Any]],
         prepared: list[dict[str, Any]],
         tpn_by_team: dict[int, int],
         round_count: int,
@@ -968,7 +982,7 @@ class TRF25Exporter(TRF16Exporter):
         if not prepared:
             return []
         matches_by_round: dict[int, list[dict[str, Any]]] = {}
-        for match in self.db.list_team_matches_for_tournament(tournament_id, closed_only=True):
+        for match in closed_matches:
             matches_by_round.setdefault(int(match.get("round_number") or 0), []).append(match)
 
         lines: list[str] = []

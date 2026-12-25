@@ -40,9 +40,12 @@ class TiebreakSequenceEditor(ctk.CTkFrame):
         default_codes: list[str],
         initial_codes: list[str] | None = None,
         initial_params: dict[str, dict[str, Any]] | None = None,
+        notes: dict[str, str] | None = None,
     ) -> None:
         super().__init__(master, fg_color="transparent")
         self._registry = registry
+        # Ressalva por critério (código → texto), mostrada na linha dele.
+        self._notes = dict(notes or {})
         self._default_codes = list(default_codes)
         self._codes = list(initial_codes) if initial_codes else list(default_codes)
         # Parâmetros por critério (TBK-04). Guardados fora do `_render`, que
@@ -168,6 +171,10 @@ class TiebreakSequenceEditor(ctk.CTkFrame):
                 row=0, column=0, sticky="ew"
             )
             self._render_params(row, code)
+            if code in self._notes:
+                ctk.CTkLabel(
+                    row, text=self._notes[code], text_color=THEME_TEXT_SUB, anchor="w", justify="left"
+                ).grid(row=2, column=0, columnspan=4, sticky="w")
             up = ctk.CTkButton(row, text="↑", width=34, command=lambda i=index: self._move(i, -1))
             up.grid(row=0, column=1, padx=2)
             down = ctk.CTkButton(row, text="↓", width=34, command=lambda i=index: self._move(i, 1))

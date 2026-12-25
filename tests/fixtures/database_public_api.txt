@@ -17,6 +17,7 @@ backup_before
 cancel_scheduled_message
 clear_column_layouts
 close_active_public_tokens
+clear_team_pairing_numbers
 close_round
 close_scheduled_message
 club_summary

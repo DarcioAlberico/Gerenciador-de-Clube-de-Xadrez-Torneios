@@ -380,7 +380,9 @@ def calculate_team_standings(
         if match.get("is_bye"):
             stats[white_team_id]["match_points"] += float(match.get("white_match_points", 0.0) or 0.0)
             stats[white_team_id]["game_points"] += float(match.get("white_game_points", 0.0) or 0.0)
-            stats[white_team_id]["wins"] += 1
+            # Meio ponto (H) e zero ponto (Z) são folgas pedidas, não vitórias.
+            if str(match.get("result") or "").strip().upper() not in ("H", "Z"):
+                stats[white_team_id]["wins"] += 1
             stats[white_team_id]["byes"] += 1
             continue
         if black_team_id is None or black_team_id not in stats:

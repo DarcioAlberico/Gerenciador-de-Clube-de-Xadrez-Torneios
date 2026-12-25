@@ -31,6 +31,7 @@ TIPO_RECALCULO_CATEGORIAS = "category_recalculation"
 STRUCTURAL_SETTINGS: tuple[str, ...] = (
     "initial_order",
     "acceleration_method",
+    "tiebreak_engine",
     "tiebreak_sequence",
     "team_tiebreak_sequence",
 )
@@ -38,6 +39,7 @@ STRUCTURAL_SETTINGS: tuple[str, ...] = (
 _ROTULOS_ESTRUTURAIS = {
     "initial_order": "ordem inicial",
     "acceleration_method": "aceleração",
+    "tiebreak_engine": "motor de desempate",
     "tiebreak_sequence": "sequência de desempates",
     "team_tiebreak_sequence": "sequência de desempates por equipe",
 }

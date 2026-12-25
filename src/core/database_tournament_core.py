@@ -1368,6 +1368,17 @@ class TournamentCoreMixin(_DatabaseInfra):
                 ],
             )
 
+    def clear_team_pairing_numbers(self, tournament_id: int) -> None:
+        """Esquece TPN e semente das equipes: a R1 a gerar dá os dela (EQ-01)."""
+        with self.connect() as connection:
+            connection.execute(
+                """
+                UPDATE teams SET pairing_number = NULL, seed_rating = NULL, updated_at = ?
+                WHERE tournament_id = ? AND pairing_number IS NOT NULL
+                """,
+                (self.now(), int(tournament_id)),
+            )
+
     def swap_team_pairing_numbers(self, team_a_id: int, team_b_id: int) -> None:
         """Troca os TPN de duas equipes num UPDATE só (EQ-01.5): a unicidade fica.
 

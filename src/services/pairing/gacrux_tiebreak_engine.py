@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ from src.services.pairing.gacrux_tiebreak_map import (
     build_tiebreak_plan,
     parse_competitors,
 )
+from src.services.pairing.team_tiebreak_trf import with_complete_rosters, without_teamless_players
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,10 @@ class TiebreakJob:
         digest.update(repr((self.args, self.plan, self.cid_to_id)).encode("utf-8"))
         return digest.hexdigest()
 
+
+def _joined(lines: Iterable[str]) -> str:
+    """O texto do TRF: cada linha com o CRLF que o formato pede."""
+    return "".join(f"{line}\r\n" for line in lines)
 
 
 def _is_number(value: Any) -> bool:
@@ -227,7 +233,7 @@ class GacruxTiebreakEngine:
                 "O arquivo TRF não consegue dizer ao motor FIDE (Gacrux) a pontuação "
                 "da classificação:\n" + "\n".join(f"- {item}" for item in problems)
             )
-        return "".join(f"{line}\r\n" for line in lines)
+        return _joined(lines)
 
     # ------------------------------------------------------------------ #
     # Equipes
@@ -289,6 +295,8 @@ class GacruxTiebreakEngine:
         # perda: o Gacrux só os acumula, não os usa no desempate de equipes
         # (`trf2json.parse_trf_abnormal`), e quem aplica o ajuste e o Albericus.
         trf = self._with_score_records(tournament_id, trf, players, rounds)
+        lines = without_teamless_players(trf.splitlines())
+        trf = _joined(with_complete_rosters(lines, int(settings.get("team_boards_count") or 0)))
         return self._job(trf.encode("utf-8"), plan, rounds, swiss, cid_to_id)
 
     # ------------------------------------------------------------------ #
