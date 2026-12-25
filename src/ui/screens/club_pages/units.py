@@ -15,6 +15,7 @@ import customtkinter as ctk
 from ...components import FormStack, primary_button, secondary_button
 from ...i18n import t
 from ...support import CLUB_KIND_LABELS, CLUB_KIND_VALUES, THEME_TEXT_SUB
+from ..shared.record_form import SaveLabel
 from ..shared.tables import fill_entries, make_tree, select_row, selected_id
 from .controller import ClubPagesController
 from .state import (
@@ -89,12 +90,10 @@ class UnitsView:
         self.active_check = pilha.widget(ctk.CTkCheckBox(form, text=t("club.field.active")))
         self.active_check.select()
         pilha.submit(self._save_club)
-        for rotulo, comando, fabrica in (
-            (t("club.action.new"), self.clear_club_form, secondary_button),
-            (t("club.action.save"), self._save_club, primary_button),
-            (t("club.action.members"), host.show_members, secondary_button),
-        ):
-            pilha.widget(fabrica(form, rotulo, comando))
+        pilha.widget(secondary_button(form, t("club.action.new"), self.clear_club_form))
+        salvar = pilha.widget(primary_button(form, t("club.action.save"), self._save_club))
+        self.save_label = SaveLabel(salvar, t("club.action.save"))
+        pilha.widget(secondary_button(form, t("club.action.members"), host.show_members))
 
     def _build_dashboard(self, direita: Any) -> None:
         host = self.host
@@ -157,6 +156,7 @@ class UnitsView:
 
     def clear_club_form(self) -> None:
         self.club_id = None
+        self.save_label.show(None)
         fill_entries(self.entries, {})
         self.kind_option.set(CLUB_KIND_LABELS[DEFAULT_KIND])
         self.active_check.select()
@@ -175,6 +175,7 @@ class UnitsView:
         if not clube:
             return
         self.club_id = int(clube["id"])
+        self.save_label.show(str(clube.get("name") or ""))
         fill_entries(self.entries, {chave: str(clube.get(chave) or "") for chave in self.entries})
         tipo = str(clube.get("kind") or DEFAULT_KIND)
         self.kind_option.set(CLUB_KIND_LABELS.get(tipo, CLUB_KIND_LABELS[DEFAULT_KIND]))

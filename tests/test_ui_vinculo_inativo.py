@@ -164,7 +164,7 @@ class SalvarMantemOVinculoTest(unittest.TestCase):
             conexao.execute("UPDATE training_lists SET status = 'archived' WHERE id = ?", (lista,))
         self.app.show_training()
         self._seleciona(self.app._training_view.sessions_tree, aula)
-        self._clica("Salvar aula")
+        self._clica("Salvar alterações de Finais")
 
         self._confere(
             self.db.get_training_session(aula),
@@ -183,9 +183,9 @@ class SalvarMantemOVinculoTest(unittest.TestCase):
         self.app.show_exercises()
         view = self.app._exercises_view
         self._seleciona(view.exercises_tree, exercicio)
-        self._clica("Salvar exercício")
+        self._clica("Salvar alterações de Mate em 2")
         self._seleciona(view.lists_tree, lista)
-        view._save_list()  # o botão se chama só "Salvar" e há outros na tela
+        self._clica("Salvar alterações de Lista 1")
 
         self._confere(self.db.get_exercise(exercicio), club_id=self.clube, learning_level_id=self.nivel)
         self._confere(
@@ -198,7 +198,7 @@ class SalvarMantemOVinculoTest(unittest.TestCase):
         self._inativa_tudo()
         self.app.show_inventory()
         self._seleciona(self.app._inventory_view.items_tree, item)
-        self._clica("Salvar item")
+        self._clica("Salvar alterações de Relógio")
 
         self._confere(self.db.get_inventory_item(item), club_id=self.clube)
 

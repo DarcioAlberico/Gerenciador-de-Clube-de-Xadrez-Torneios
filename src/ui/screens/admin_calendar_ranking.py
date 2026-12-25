@@ -17,7 +17,8 @@ from ..support import (
 from src.services.rating.history import rating_history_lines
 from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce, while_alive
 from .shared.options import OptionMenuState, club_label
-from .shared.tables import reload_id_options, select_row
+from .shared.record_form import after_save
+from .shared.tables import reload_id_options
 
 
 # Sub-mixin de Admin: calendário, ranking interno e comunicações.
@@ -242,10 +243,12 @@ class CalendarRankingMixin:
             load_tournament_options(event.get("tournament_id"))
 
         def save_event() -> None:
+            editing = selected_event_id["value"]
             try:
-                event_id = self.event_service.save_event(event_payload(), selected_event_id["value"])
+                event_id = self.event_service.save_event(event_payload(), editing)
                 load_events()
-                select_row(events_tree, event_id, on_event_select, clear_form)
+                after_save(events_tree, event_id, editing=editing, reopen=on_event_select, clear=clear_form)
+                self._show_toast("Evento salvo.", kind="success")
             except Exception as exc:
                 self._show_error(exc)
 
@@ -256,7 +259,9 @@ class CalendarRankingMixin:
                     raise AppError("Selecione um torneio.")
                 event_id = self.event_service.sync_tournament_event(tournament_id)
                 load_events()
-                select_row(events_tree, event_id, on_event_select, clear_form)
+                # O evento do torneio não fica aberto: o próximo cadastro o trocaria.
+                after_save(events_tree, event_id, editing=None, reopen=on_event_select, clear=clear_form)
+                self._show_toast("Torneio sincronizado com o calendário.", kind="success")
             except Exception as exc:
                 self._show_error(exc)
 
