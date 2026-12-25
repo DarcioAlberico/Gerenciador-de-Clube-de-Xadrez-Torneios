@@ -182,18 +182,21 @@ class ExercisesView:
         self.list_level_option = campos.add(
             ctk.CTkOptionMenu(campos.frame, values=[t("exercises.option.no_level")], width=150), width=150
         )
-        botoes = ctk.CTkFrame(campos.frame, fg_color="transparent")
-        campos.add(botoes, width=324)
-        secondary_button(botoes, t("exercises.list.action.new"), self.clear_list_form, width=70).grid(
-            row=0, column=0, padx=(0, 4)
-        )
-        # Largo desde o início: com a lista aberta o texto é "Salvar alterações de ...".
-        salvar = primary_button(botoes, t("exercises.list.action.save"), self._save_list, width=250)
-        salvar.grid(row=0, column=1)
-        self.list_save_label = SaveLabel(salvar, t("exercises.list.action.save"))
         campos.bind_to(host.content)
-        self.list_description_entry = ctk.CTkEntry(painel, placeholder_text=t("exercises.list.field.description"))
-        self.list_description_entry.grid(row=1, column=0, padx=12, pady=(4, 10), sticky="ew")
+        # Os botões ficam ao lado da descrição, fora da faixa: nela o de salvar,
+        # largo por causa de "Salvar alterações de ...", alargava a coluna de
+        # todos os campos, cada um ia para uma linha e as tabelas sumiam.
+        rodape = ctk.CTkFrame(painel, fg_color="transparent")
+        rodape.grid(row=1, column=0, padx=12, pady=(4, 10), sticky="ew")
+        rodape.grid_columnconfigure(0, weight=1)
+        self.list_description_entry = ctk.CTkEntry(rodape, placeholder_text=t("exercises.list.field.description"))
+        self.list_description_entry.grid(row=0, column=0, padx=(0, 8), sticky="ew")
+        secondary_button(rodape, t("exercises.list.action.new"), self.clear_list_form, width=70).grid(
+            row=0, column=1, padx=(0, 4)
+        )
+        salvar = primary_button(rodape, t("exercises.list.action.save"), self._save_list, width=250)
+        salvar.grid(row=0, column=2)
+        self.list_save_label = SaveLabel(salvar, t("exercises.list.action.save"))
 
     # ---- Menus ------------------------------------------------------------ #
 

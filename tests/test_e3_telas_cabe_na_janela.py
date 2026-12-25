@@ -89,6 +89,23 @@ class CabeNaJanelaTest(JanelaTestCase):
             with self.subTest(tamanho, alvo="altura da mensagem"):
                 self.assertGreaterEqual(caixa.winfo_height(), 140 * escala // 100)
 
+    def test_exercicios_com_a_lista_aberta_mantem_as_tabelas(self) -> None:
+        redimensiona(self.app, "1366x768", 120)
+        self.app.show_exercises()
+        tela = self.app._exercises_view
+        self.escreve(tela.list_name_entry, "Finais de torre e peão")
+        self.clica(t("exercises.list.action.save"))
+        self.assertEqual([], self.erros)
+        # 79 e 77 px antes de o botão dizer "Salvar alterações de ..."; com ele
+        # dentro da faixa dos campos, cada campo ia para uma linha e sobravam 20.
+        for nome, tabela in (("listas", tela.lists_tree), ("exercícios da lista", tela.items_tree)):
+            with self.subTest(nome):
+                self.assertGreaterEqual(tabela.winfo_height(), 75)
+        botao = tela.list_save_label.button
+        self.assertIn("Salvar alterações de Finais", botao.cget("text"))
+        self.assertTrue(cabe_ou_rola(botao, self.app))
+        self.assertLessEqual(botao._text_label.winfo_reqwidth(), botao._text_label.winfo_width())
+
     def test_ajuda_da_aba_avancado_nao_sai_cortada(self) -> None:
         self._torneio()
         for tamanho, escala in (("1366x768", 120), ("1024x700", 100)):
