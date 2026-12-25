@@ -206,10 +206,9 @@ class FinanceService:
         summary["net_balance"] = round(
             summary["paid_amount"] + summary["income_amount"] - summary["expense_amount"], 2
         )
-        summary["paid_amount"] = round(summary["paid_amount"], 2)
-        summary["income_amount"] = round(summary["income_amount"], 2)
-        summary["expense_amount"] = round(summary["expense_amount"], 2)
-        
+        for total in [chave for chave in summary if chave.endswith("_amount")]:
+            summary[total] = round(summary[total], 2)
+
         return summary
 
     def member_financial_status(self, member_id: int) -> dict[str, Any]:
@@ -414,6 +413,9 @@ class FinanceService:
 
         if status == "paid" and not payment_date:
             payment_date = date.today().isoformat()
+        elif status in {"pending", "late"}:
+            # Pagamento estornado: a data era dele, e pagar de novo a repetiria.
+            payment_date = ""
 
         return {
             "member_id": member_id,

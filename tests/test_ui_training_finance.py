@@ -125,6 +125,10 @@ class TrainingStateTest(unittest.TestCase):
 class _TrainingDb:
     def __init__(self) -> None:
         self.sessions = [SESSAO, {**SESSAO, "id": 8, "title": "Abertura", "instructor": "Bia"}]
+        self.chamada: list[dict[str, Any]] = []
+
+    def list_session_members_for_attendance(self, _session_id: int) -> list[dict[str, Any]]:
+        return self.chamada
 
     def list_training_sessions(self, start_date: str, end_date: str) -> list[dict[str, Any]]:
         self.filtro = (start_date, end_date)
@@ -167,12 +171,21 @@ class TrainingControllerTest(unittest.TestCase):
 
     def test_todos_presentes(self) -> None:
         with self.assertRaises(AppError):
-            self.controller.mark_all_present(None, [1])
+            self.controller.mark_all_present(None)
         with self.assertRaises(AppError):
-            self.controller.mark_all_present(7, [])
-        self.controller.mark_all_present(7, [1, 2])
+            self.controller.mark_all_present(7)
+        self.db.chamada = [
+            {"id": 1, "attendance_status": None, "attendance_notes": None},
+            {"id": 2, "attendance_status": "absent", "attendance_notes": "chegou às 10h"},
+            {"id": 3, "attendance_status": "justified", "attendance_notes": "atestado"},
+        ]
+        self.controller.mark_all_present(7)
         self.assertEqual(
-            [{"member_id": 1, "status": "present"}, {"member_id": 2, "status": "present"}], self.service.chamadas[0][1]
+            [
+                {"member_id": 1, "status": "present", "notes": ""},
+                {"member_id": 2, "status": "present", "notes": "chegou às 10h"},
+            ],
+            self.service.chamadas[0][1],
         )
 
 

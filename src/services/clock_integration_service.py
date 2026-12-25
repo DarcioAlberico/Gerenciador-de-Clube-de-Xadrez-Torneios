@@ -53,6 +53,7 @@ class ClockIntegrationService:
             for plugin in sorted(self._plugins.values(), key=lambda item: item.plugin_id)
         ]
 
+    @requires("tournament_write")
     def record_manual_event(
         self,
         tournament_id: int,
@@ -79,6 +80,7 @@ class ClockIntegrationService:
             source="manual",
         )
 
+    @requires("tournament_write")
     def record_plugin_event(self, plugin_id: str, raw_event: dict[str, Any]) -> dict[str, Any]:
         settings = self.db.get_app_settings()
         if str(settings.get("device_integrations_enabled") or "0") not in {"1", "true", "True", "sim"}:

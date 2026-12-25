@@ -31,6 +31,7 @@ from ...support import (
     THEME_TEXT_SUB,
     font_kpi_value,
 )
+from ..shared.filters import add_date_filter
 from ..shared.options import OptionMenuState
 from ..shared.tables import button_column, fill_entries, make_tree, select_row, selected_id
 from .controller import FinanceController
@@ -160,12 +161,8 @@ class MembershipsTab:
         self.search_entry = controls.add(
             ctk.CTkEntry(controls.frame, placeholder_text=t("finance.filter.search")), width=240, grow=True
         )
-        self.start_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text=t("finance.filter.start"), width=120), width=120
-        )
-        self.end_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text=t("finance.filter.end"), width=120), width=120
-        )
+        self.start_filter = add_date_filter(host, controls, t("finance.filter.start"))
+        self.end_filter = add_date_filter(host, controls, t("finance.filter.end"))
         self.status_filter = controls.add(
             ctk.CTkOptionMenu(
                 controls.frame,
@@ -230,7 +227,7 @@ class MembershipsTab:
             linhas = self.controller.payment_rows(
                 self.search_entry.get(), self.start_filter.get(), self.end_filter.get(), self.status_filter_value()
             )
-        except Exception as exc:  # data de filtro inválida: o serviço recusa e a tela avisa
+        except Exception as exc:
             self.host._show_error(exc)
             return
         for valores, marcas in linhas:

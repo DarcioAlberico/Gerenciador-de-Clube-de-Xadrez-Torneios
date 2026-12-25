@@ -16,6 +16,7 @@ from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.domain.dates import normalize_date
 from src.services.constants import *
 from src.services.permissions import requires
+from src.services.security_service import SecurityService
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -26,7 +27,6 @@ if TYPE_CHECKING:
     from src.services.event_service import EventService, CalendarService
     from src.services.education_service import TrainingService, ExerciseService, LibraryService, LearningLevelService
     from src.services.inventory_service import InventoryService
-    from src.services.security_service import SecurityService
     from src.services.export_service import ExportService, ImportService, CertificateService
     from src.services.rating_service import OfficialRatingService, InternalRatingService
     from src.services.dashboard_service import DashboardService, CommunicationService
@@ -132,6 +132,24 @@ class CommunicationService:
             "SELECT * FROM communication_logs WHERE member_id = ? ORDER BY sent_at DESC",
             (member_id,)
         )
+
+    @requires("member_write")
+    def send_single_email(self, message_service: Any, to_email: str, subject: str, body: str) -> None:
+        """E-mail avulso pela conta do clube, com o rastro que o disparo em massa deixa.
+
+        Enviado, entra na auditoria (o destinatário pode não ser membro) e no
+        histórico de cada membro que tem esse e-mail. Falha de envio sobe.
+        """
+        to_email, subject, body = to_email.strip(), subject.strip(), body.strip()
+        if not to_email or not subject or not body:
+            raise ValueError("Destinatário, assunto e mensagem são obrigatórios.")
+        message_service.send_email(to_email, subject, body)
+        SecurityService(self.db).audit(
+            "email_sent", entity_type="communication", description=f"E-mail avulso para {to_email}: {subject}"
+        )
+        for member in self.db.list_members(active_only=False):
+            if str(member.get("email") or "").strip().casefold() == to_email.casefold():
+                self._log_communication(int(member["id"]), subject, body)
 
     @requires("member_write")
     def bulk_email_members(

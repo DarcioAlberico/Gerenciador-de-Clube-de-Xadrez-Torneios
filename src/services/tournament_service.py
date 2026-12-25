@@ -254,6 +254,7 @@ class RefereeService:
     def list_referees(self, active_only: bool = True) -> list[dict[str, Any]]:
         return self.db.list_referees(active_only)
 
+    @requires("tournament_write")
     def create_referee(self, data: dict[str, Any]) -> int:
         if not data.get("name"):
             raise AppError("Nome do árbitro é obrigatório.")
@@ -268,9 +269,11 @@ class RefereeService:
     def list_tournament_referees(self, tournament_id: int) -> list[dict[str, Any]]:
         return self.db.list_tournament_referees(tournament_id)
 
+    @requires("tournament_write")
     def assign_tournament_referee(self, tournament_id: int, referee_id: int, role: str) -> None:
         self.db.assign_tournament_referee(tournament_id, referee_id, role)
 
+    @requires("tournament_write")
     def remove_tournament_referee(self, tournament_id: int, referee_id: int) -> None:
         self.db.remove_tournament_referee(tournament_id, referee_id)
 
@@ -304,6 +307,7 @@ class TournamentService:
         logger.info("Torneio criado a partir de modelo: %s", tournament_id)
         return tournament_id
 
+    @requires("tournament_write")
     def duplicate_tournament(self, source_tournament_id: int, new_name: str) -> int:
         source = self.db.get_tournament(source_tournament_id)
         if not source:
