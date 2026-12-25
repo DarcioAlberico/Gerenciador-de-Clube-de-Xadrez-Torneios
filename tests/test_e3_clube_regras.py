@@ -63,6 +63,15 @@ class EstornoTest(CoreServiceTestCase):
                 self.assertEqual("", self._situacao(status))
                 self.assertEqual(HOJE.isoformat(), self._situacao("paid"))
 
+    def test_data_digitada_com_a_mensalidade_pendente_fica_gravada(self) -> None:
+        membro = self.member_service.create_member({"name": "Bia"})
+        dados = {"member_id": membro, "amount": "50", "status": "pending", "payment_date": "2026-12-24"}
+        lancamento = self.finance_service.save_payment(dados)
+        self.assertEqual("2026-12-24", self.db.get_payment(lancamento)["payment_date"])
+        # Editar o que segue pendente não é estorno.
+        self.finance_service.save_payment({**dados, "payment_date": "2026-12-23"}, lancamento)
+        self.assertEqual("2026-12-23", self.db.get_payment(lancamento)["payment_date"])
+
     def test_cancelado_e_isento_guardam_a_data(self) -> None:
         for status in ("canceled", "exempt"):
             self.assertEqual("2026-01-15", self._situacao(status))
