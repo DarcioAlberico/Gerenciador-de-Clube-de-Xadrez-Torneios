@@ -922,61 +922,6 @@ class ReportSectionsMixin:
             ]
         return {"tournament": tournament, "top": top, "categories": categories, "is_team": is_team}
 
-    def _write_podium_poster_pdf(self, path: Path, data: dict[str, Any]) -> None:
-        try:
-            from reportlab.lib.pagesizes import A4
-            from reportlab.pdfgen import canvas
-        except ImportError as exc:
-            raise AppError("Instale reportlab para gerar o pôster do pódio (pip install reportlab).") from exc
-
-        tournament = data["tournament"]
-        width, height = A4
-        center = width / 2
-        install_pdf_fonts()
-        document = canvas.Canvas(str(path), pagesize=A4)
-        document.setLineWidth(2)
-        document.rect(30, 30, width - 60, height - 60)
-
-        document.setFont("Helvetica-Bold", 24)
-        document.drawCentredString(center, height - 90, str(tournament.get("name") or "Torneio"))
-        document.setFont("Helvetica", 14)
-        document.drawCentredString(center, height - 116, "Premiação - Pódio")
-        subtitle = " - ".join(
-            part for part in [str(tournament.get("location") or ""), str(tournament.get("start_date") or "")] if part
-        )
-        if subtitle:
-            document.setFont("Helvetica", 11)
-            document.drawCentredString(center, height - 136, subtitle)
-
-        medals = {1: "1o lugar", 2: "2o lugar", 3: "3o lugar"}
-        y = height - 230
-        for entry in data["top"]:
-            rank = int(entry["rank"])
-            document.setFont("Helvetica-Bold", 22 if rank == 1 else 16)
-            document.drawCentredString(center, y, f"{medals.get(rank, f'{rank}o')}: {entry['name']}")
-            document.setFont("Helvetica", 12)
-            document.drawCentredString(center, y - 20, f"{entry['points']} pts  ({entry['detail']})")
-            y -= 70 if rank == 1 else 60
-        if not data["top"]:
-            document.setFont("Helvetica", 12)
-            document.drawCentredString(center, y, "Sem classificação disponível.")
-
-        if data["categories"]:
-            y -= 20
-            document.setFont("Helvetica-Bold", 14)
-            document.drawCentredString(center, y, "Campeões por categoria")
-            y -= 24
-            document.setFont("Helvetica", 12)
-            for champion in data["categories"]:
-                if y < 80:
-                    break
-                document.drawCentredString(center, y, f"{champion['category']}: {champion['name']}")
-                y -= 20
-
-        document.setFont("Helvetica-Oblique", 9)
-        document.drawCentredString(center, 50, "Gerado pelo Albericus")
-        document.save()
-
     def _tournament_minutes_sections(
         self, tournament_id: int
     ) -> list[tuple[str, list[str], list[list[Any]]]]:

@@ -10,6 +10,10 @@ from dataclasses import dataclass
 
 CM = 28.3464567  # 1 cm em pontos PDF (72/2.54)
 
+# Entre a margem e o texto mais largo: passa da faixa de casas (0,64 cm), a
+# moldura mais grossa.
+FRAME_CLEARANCE = 0.9 * CM
+
 
 @dataclass(frozen=True)
 class PageZones:
@@ -32,6 +36,16 @@ class PageZones:
     @property
     def center_x(self) -> float:
         return self.width / 2.0
+
+    @property
+    def safe_right(self) -> float:
+        """Até onde um texto pode ir sem tocar a moldura."""
+        return self.width - self.margin - FRAME_CLEARANCE
+
+    @property
+    def safe_width(self) -> float:
+        """Largura de um texto centralizado que não toca a moldura."""
+        return 2 * self.safe_right - self.width
 
 
 def is_landscape(width: float, height: float) -> bool:
