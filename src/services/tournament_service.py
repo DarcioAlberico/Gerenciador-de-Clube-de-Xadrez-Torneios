@@ -53,6 +53,7 @@ from src.services.tournament_configuration import (
     mudancas_estruturais,
     plan_tournament_configuration,
 )
+from src.services.tournament_split import copy_player_decisions
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -889,6 +890,8 @@ class TournamentService:
                 )
                 self.db.set_tournament_parent(child_id, tournament_id)
                 self.db.save_tournament_settings(child_id, source_settings)
+                # A marca do Modo Livre tem gravação própria, fora dos ajustes.
+                self.db.set_free_mode(child_id, friendly_mode.is_friendly(source_settings))
                 self.db.save_round_schedule(child_id, source_schedule)
                 # O edital antes dos jogadores: a categoria deles sai dele.
                 self.db.replace_tournament_categories(child_id, source_categories)
@@ -896,8 +899,9 @@ class TournamentService:
                     self.db.replace_tournament_prizes(child_id, source_prizes)
                 if source_standings_layout:
                     self.db.save_report_layout(child_id, "standings", source_standings_layout)
+                child_player_ids: dict[int, int] = {}
                 for player in chunk:
-                    self.db.create_player(
+                    child_player_ids[int(player["id"])] = self.db.create_player(
                         tournament_id=child_id,
                         name=str(player.get("name") or ""),
                         surname=str(player.get("surname") or ""),
@@ -921,6 +925,7 @@ class TournamentService:
                         blitz_rating=int(player.get("blitz_rating") or 0),
                         games_played=int(player.get("games_played") or 0),
                     )
+                copy_player_decisions(self.db, tournament_id, child_id, child_player_ids)
                 child_ids.append(child_id)
 
         logger.info("Torneio %s dividido em %s grupos: %s", tournament_id, groups, child_ids)
