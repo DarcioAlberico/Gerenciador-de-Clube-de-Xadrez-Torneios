@@ -319,6 +319,16 @@ class ArbitrationPhasesTest(CoreServiceTestCase):
         self.assertTrue(audit_events)
         self.assertTrue(any("Apenas alerta" in alert["recommendation"] for alert in alerts))
 
+    def test_relogio_em_zero_segundos_gera_alerta_e_sem_leitura_nao(self) -> None:
+        for segundos, alertas in ((None, 0), (61, 0), (0, 1)):
+            with self.subTest(segundos=segundos):
+                self.clock_integration_service.record_manual_event(
+                    self.tournament_id, "time_warning", side="white", seconds_remaining=segundos
+                )
+                self.assertEqual(
+                    alertas, len(self.clock_integration_service.anomaly_alerts(self.tournament_id))
+                )
+
     def test_phase9_clock_event_rejects_invalid_side_and_negative_time(self) -> None:
         self._create_players(2)
         round_data = self.service.generate_next_round(self.tournament_id)

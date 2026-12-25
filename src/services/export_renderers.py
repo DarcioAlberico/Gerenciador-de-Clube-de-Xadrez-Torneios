@@ -532,7 +532,9 @@ class ReportRenderersMixin:
     def _qr_result_url(self, tournament_id: int, pairing_id: int) -> str:
         """O link da mesa, ou vazio quando o QR falha."""
         payload = self._qr_or_nothing(
-            lambda service, base_url: service.result_url_for_pairing(tournament_id, pairing_id, base_url)
+            lambda service, base_url: service.result_url_for_pairing(
+                tournament_id, pairing_id, base_url, revoke_previous=False
+            )
         )
         return str(payload.get("url") or "")
 

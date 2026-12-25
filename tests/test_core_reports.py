@@ -45,6 +45,15 @@ class _RecordingFTP:
         name = command.split(" ", 1)[1]
         self.stored[name] = handle.read()
 
+    def retrbinary(self, command: str, callback: Any) -> None:
+        name = command.split(" ", 1)[1]
+        if name not in self.stored:
+            raise ftplib.error_perm("550 No such file")
+        callback(self.stored[name])
+
+    def nlst(self) -> list[str]:
+        return list(self.stored)
+
     def voidcmd(self, command: str) -> str:
         return "200 OK"
 
@@ -95,6 +104,8 @@ class FtpPhotoAlbumTest(unittest.TestCase):
         self.assertTrue(result["gallery"])
         self.assertIn("index.html", fake.stored)
         self.assertTrue(fake.quit_called)
+        # Publicar de novo na mesma pasta: o index.html que está lá é o nosso.
+        self.assertEqual(3, self.service.publish_album(self.photos, client_factory=lambda _cfg: fake)["total"])
 
     def test_password_protected_roundtrip(self) -> None:
         self.service.save_config({"host": "h", "port": 21, "user": "u", "password": "topsecret"})

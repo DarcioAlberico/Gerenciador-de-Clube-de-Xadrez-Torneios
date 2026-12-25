@@ -35,11 +35,18 @@ class QRResultService:
         pairing_id: int,
         base_url: str = "http://localhost:8765",
         expires_minutes: int = 480,
+        *,
+        revoke_previous: bool = True,
     ) -> dict[str, Any]:
+        """Um QR novo para a mesa.
+
+        O link pedido na tela cancela os anteriores: é a saída para o QR vazado.
+        A exportação passa ``revoke_previous=False``: imprimir o boletim não pode
+        matar o cartão que já está na mesa. O token não é reaproveitado porque o
+        banco só guarda o hash dele.
+        """
         pairing = self._open_pairing(tournament_id, pairing_id)
-        previous_token = self.db.get_active_public_token_for_pairing(pairing_id)
-        if previous_token:
-            self.db.update_public_token_status(int(previous_token["id"]), "revoked")
+        revoked = self.db.close_active_public_tokens(pairing_id, "revoked") if revoke_previous else 0
         token = self._new_signed_token(tournament_id, pairing)
         token_hash = self._token_hash(token)
         expires_at = (datetime.now() + timedelta(minutes=max(1, int(expires_minutes or 480)))).strftime(
@@ -65,7 +72,7 @@ class QRResultService:
             after={
                 "board_number": int(pairing.get("board_number") or 0),
                 "expires_at": expires_at,
-                "revoked_previous_token_id": int(previous_token["id"]) if previous_token else None,
+                "revoked_previous_tokens": revoked,
             },
         )
         return self._token_payload(token_row, token, base_url)
@@ -79,6 +86,7 @@ class QRResultService:
         base_url: str = "http://localhost:8765",
         expires_minutes: int = 480,
     ) -> dict[int, str]:
+        """Os QR de uma exportação. Os já impressos seguem valendo."""
         if not pairings:
             return {}
         expires_at = (datetime.now() + timedelta(minutes=max(1, int(expires_minutes or 480)))).strftime(
@@ -184,6 +192,8 @@ class QRResultService:
         self.db.update_result_submission_status(submission_id, "approved", reviewer=reviewer, reason=reason)
         if submission.get("token_id"):
             self.db.update_public_token_status(int(submission["token_id"]), "used", used_at=self.db.now())
+        # A mesa pode ter vários QR impressos: resolvida por um, os outros também acabaram.
+        self.db.close_active_public_tokens(int(submission["pairing_id"]), "used", used_at=self.db.now())
         self.db.create_audit_event(
             action="result_submission_approved",
             tournament_id=int(submission["tournament_id"]),
@@ -214,7 +224,7 @@ class QRResultService:
     @requires("tournament_write")
     @atomic
     def invalidate_pairings(self, tournament_id: int, round_id: int, pairing_ids: list[int], reason: str) -> None:
-        """A mesa mudou de cores ou de jogador: o QR impresso e o envio não valem mais.
+        """A mesa mudou de cores ou de jogador: nenhum QR impresso nem o envio valem mais.
 
         O envio diz "1-0" sem dizer de quem: aprovado depois da troca, dava a
         vitória ao adversário. A súmula nova traz um QR novo.
@@ -225,9 +235,7 @@ class QRResultService:
                 self.reject_submission(int(submission["id"]), reason=motivo)
         revogadas = []
         for pairing_id in pairing_ids:
-            token = self.db.get_active_public_token_for_pairing(pairing_id)
-            if token:
-                self.db.update_public_token_status(int(token["id"]), "revoked")
+            if self.db.close_active_public_tokens(pairing_id, "revoked"):
                 revogadas.append(int(pairing_id))
         if revogadas:
             self.db.create_audit_event(

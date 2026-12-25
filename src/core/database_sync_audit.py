@@ -727,21 +727,6 @@ class AuditMixin(_DatabaseInfra):
         created = []
         with self.connect() as connection:
             for token in tokens:
-                previous = connection.execute(
-                    """
-                    SELECT id
-                    FROM public_tokens
-                    WHERE pairing_id = ? AND status = 'active' AND expires_at > ?
-                    ORDER BY id DESC
-                    LIMIT 1
-                    """,
-                    (int(token["pairing_id"]), now),
-                ).fetchone()
-                if previous:
-                    connection.execute(
-                        "UPDATE public_tokens SET status = 'revoked', used_at = '' WHERE id = ?",
-                        (int(previous["id"]),),
-                    )
                 cursor = connection.execute(
                     """
                     INSERT INTO public_tokens (
@@ -760,13 +745,7 @@ class AuditMixin(_DatabaseInfra):
                         now,
                     ),
                 )
-                created.append(
-                    {
-                        **token,
-                        "id": int(cursor.lastrowid),
-                        "revoked_previous_token_id": int(previous["id"]) if previous else None,
-                    }
-                )
+                created.append({**token, "id": int(cursor.lastrowid)})
         return created
 
     def get_public_token_by_hash(self, token_hash: str) -> dict[str, Any] | None:
@@ -801,6 +780,15 @@ class AuditMixin(_DatabaseInfra):
             cursor = connection.execute(
                 "UPDATE public_tokens SET status = 'revoked', used_at = '' WHERE purpose = ? AND status = 'active'",
                 (purpose,),
+            )
+            return int(cursor.rowcount)
+
+    def close_active_public_tokens(self, pairing_id: int, status: str, used_at: str = "") -> int:
+        """Encerra TODOS os tokens ativos da mesa com esse ``status``; devolve quantos eram."""
+        with self.connect() as connection:
+            cursor = connection.execute(
+                "UPDATE public_tokens SET status = ?, used_at = ? WHERE pairing_id = ? AND status = 'active'",
+                (status.strip(), used_at, int(pairing_id)),
             )
             return int(cursor.rowcount)
 

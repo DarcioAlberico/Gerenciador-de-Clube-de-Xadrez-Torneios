@@ -140,7 +140,7 @@ class QrPortalTest(CoreServiceTestCase):
         self.assertEqual("active", second_row["status"])
         self.assertEqual("submitted", submission["status"])
 
-    def test_phase4_qr_batch_links_revoke_previous_token_and_audit_round(self) -> None:
+    def test_phase4_qr_batch_links_keep_printed_token_and_audit_round(self) -> None:
         self._create_players(4)
         round_data = self.service.generate_next_round(self.tournament_id)
         pairings = self.db.get_pairings_for_round(int(round_data["id"]))
@@ -164,7 +164,8 @@ class QrPortalTest(CoreServiceTestCase):
         audit_events = self.db.list_audit_events(self.tournament_id, limit=20)
         batch_event = next(event for event in audit_events if event["action"] == "public_result_tokens_created")
 
-        self.assertEqual("revoked", previous_row["status"])
+        # Exportar não cancela o QR já impresso; só o link pedido na tela cancela.
+        self.assertEqual("active", previous_row["status"])
         self.assertEqual(2, len(active_tokens))
         self.assertIn('"tokens_count":2', batch_event["after_json"])
 

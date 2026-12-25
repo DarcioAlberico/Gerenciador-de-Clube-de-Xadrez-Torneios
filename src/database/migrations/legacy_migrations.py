@@ -141,6 +141,7 @@ class LegacyMigrations:
             61: self._migrate_to_v61,
             62: self._migrate_to_v62,
             63: self._migrate_to_v63,
+            64: self._migrate_to_v64,
         }
 
     def _ensure_current_schema(self, connection: sqlite3.Connection) -> None:
@@ -271,6 +272,8 @@ class LegacyMigrations:
             self._migrate_to_v62(connection)
         if self.db.SCHEMA_VERSION >= 63:
             self._migrate_to_v63(connection)
+        if self.db.SCHEMA_VERSION >= 64:
+            self._migrate_to_v64(connection)
 
     def _migrate_to_v1(self, connection: sqlite3.Connection) -> None:
         now = self.db.now()
@@ -2641,6 +2644,24 @@ class LegacyMigrations:
               )
             """,
             (self.db.now(),),
+        )
+
+    def _migrate_to_v64(self, connection: sqlite3.Connection) -> None:
+        """Quem já recebeu cada mensagem agendada, gravado na hora da entrega.
+
+        ``communication_logs`` não serve: não guarda de qual agendamento veio.
+        """
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS scheduled_message_deliveries (
+                message_id INTEGER NOT NULL,
+                member_id INTEGER NOT NULL,
+                sent_at TEXT NOT NULL,
+                PRIMARY KEY (message_id, member_id),
+                FOREIGN KEY (message_id) REFERENCES scheduled_messages(id) ON DELETE CASCADE,
+                FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+            )
+            """
         )
 
     def _acentuar_semeado(

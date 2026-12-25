@@ -24,6 +24,7 @@ from .database_inventory import InventoryMixin
 from .database_learning_levels import LearningLevelMixin
 from .database_members import MemberMixin
 from .database_referees import RefereesMixin
+from .database_scheduled_messages import ScheduledMessagesMixin
 from .database_schema import CREATE_INDEXES_SQL, CREATE_TABLES_SQL
 from .database_sync_audit import AuditMixin
 from .database_tournament_core import TournamentCoreMixin
@@ -450,9 +451,10 @@ class Database(
     LearningLevelMixin,
     InventoryMixin,
     RefereesMixin,
+    ScheduledMessagesMixin,
     UiPrefsMixin,
 ):
-    SCHEMA_VERSION = 63
+    SCHEMA_VERSION = 64
 
     def __init__(
         self,

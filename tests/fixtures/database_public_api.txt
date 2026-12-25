@@ -14,8 +14,11 @@ add_requested_team_bye
 assign_tournament_referee
 backup
 backup_before
+cancel_scheduled_message
 clear_column_layouts
+close_active_public_tokens
 close_round
+close_scheduled_message
 club_summary
 connect
 copy_backup_to_cloud
@@ -52,6 +55,7 @@ create_public_tokens_batch
 create_result_submission
 create_round_with_pairings
 create_round_with_team_matches
+create_scheduled_delivery
 create_sponsor
 create_standings_snapshot
 create_team
@@ -123,6 +127,7 @@ get_training_session
 initialize
 insert_referee
 inventory_item_open_loan_quantity
+is_scheduled_message_pending
 link_guardian_to_member
 list_attendance_report
 list_audit_events
@@ -135,6 +140,7 @@ list_clock_events
 list_club_events
 list_clubs
 list_correction_unlocks
+list_due_scheduled_messages
 list_exercise_attempts
 list_exercises
 list_financial_transactions
@@ -175,6 +181,7 @@ list_result_submissions
 list_round_robin_numbers
 list_round_schedule
 list_rounds
+list_scheduled_deliveries
 list_session_attendance
 list_session_members_for_attendance
 list_sponsors
@@ -205,6 +212,7 @@ record_internal_rating_update
 refresh_player_categories
 remove_player_from_team
 remove_tournament_referee
+reopen_scheduled_message
 replace_tiebreak_components
 replace_tournament_categories
 replace_tournament_prizes

@@ -62,6 +62,18 @@ class PortalPublicadoTest(CoreServiceTestCase):
         self.assertEqual(403, self._cliente(REDE).get(f"/portal/{self.tournament_id}").status_code)
         self.assertEqual(200, self._cliente(ESTA_MAQUINA).get(f"/portal/{self.tournament_id}").status_code)
 
+    def test_publicado_e_depois_excluido_e_404_com_mensagem(self) -> None:
+        self._publicar("publico")
+        self.db.delete_tournament(self.tournament_id)
+        cliente = self._cliente(REDE)
+        for rota in ("/", f"/portal/{self.tournament_id}"):
+            with self.subTest(rota=rota):
+                resposta = cliente.get(rota)
+                self.assertEqual(404, resposta.status_code)
+                self.assertIn("foi excluído", resposta.text)
+        resposta = cliente.get(f"/api/tournaments/{self.tournament_id}/public")
+        self.assertEqual((404, {"error": "tournament_not_found"}), (resposta.status_code, resposta.json()))
+
     def test_cabecalhos_de_privacidade(self) -> None:
         self._publicar("publico")
         resposta = self._cliente(REDE).get(f"/portal/{self.tournament_id}")

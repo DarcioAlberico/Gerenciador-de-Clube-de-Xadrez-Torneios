@@ -10,6 +10,7 @@ from ..support import (
     ttk,
 )
 from ..components import Dialog, FormStack, actions_bar
+from src.config.permissions import ROLES_AWAITING_OWN_DATA_FILTER
 
 
 class SettingsUsersMixin:
@@ -174,7 +175,10 @@ class SettingsUsersMixin:
             # texto limpo, num diálogo aberto na tela do clube.
             pwd_entry = pilha.text("Senha Provisória", placeholder="Senha inicial", show="*")
             role_var = ctk.StringVar(value="teacher")
-            pilha.select("Perfil", list(OPERATOR_ROLE_VALUES.keys()), variable=role_var)
+            oferecidos = [
+                label for label, role in OPERATOR_ROLE_VALUES.items() if role not in ROLES_AWAITING_OWN_DATA_FILTER
+            ]
+            pilha.select("Perfil", oferecidos, variable=role_var)
 
             def save():
                 try:
