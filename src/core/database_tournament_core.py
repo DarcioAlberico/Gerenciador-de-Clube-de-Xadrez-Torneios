@@ -3012,6 +3012,12 @@ class TournamentCoreMixin(_DatabaseInfra):
         connection: sqlite3.Connection,
         tournament_id: int,
     ) -> None:
+        # Consulta antes: quem só lê o torneio passa por aqui, e um INSERT, mesmo
+        # sem nada a gravar, espera a escrita de outra conexão (RGS-08).
+        if connection.execute(
+            "SELECT 1 FROM tournament_settings WHERE tournament_id = ?", (tournament_id,)
+        ).fetchone():
+            return
         connection.execute(
             """
             INSERT OR IGNORE INTO tournament_settings
@@ -3035,8 +3041,14 @@ class TournamentCoreMixin(_DatabaseInfra):
         tournament_id: int,
         rounds_count: int,
     ) -> None:
+        existentes = {
+            int(row["round_number"])
+            for row in connection.execute(
+                "SELECT round_number FROM round_schedule WHERE tournament_id = ?", (tournament_id,)
+            )
+        }
         now = self.now()
-        for round_number in range(1, max(rounds_count, 0) + 1):
+        for round_number in sorted(set(range(1, rounds_count + 1)) - existentes):
             connection.execute(
                 """
                 INSERT OR IGNORE INTO round_schedule (
