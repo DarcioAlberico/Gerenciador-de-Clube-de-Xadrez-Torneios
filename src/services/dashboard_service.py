@@ -336,8 +336,8 @@ class CommunicationService:
         if not self.db.reopen_scheduled_message(int(message_id)):
             raise AppError("Esta mensagem não está mais entre as que falharam.")
 
-    def has_due_scheduled_messages(self) -> bool:
-        return bool(self.db.list_due_scheduled_messages(self.db.now()))
+    def due_scheduled_message_ids(self) -> set[int]:
+        return {int(message["id"]) for message in self.db.list_due_scheduled_messages(self.db.now())}
 
     def dispatch_due_scheduled_messages(
         self,
@@ -347,9 +347,9 @@ class CommunicationService:
         keep_going: Callable[[], bool] = lambda: True,
     ) -> list[dict[str, Any]]:
         """Envia as mensagens pendentes cujo horário já chegou (`scheduled_at <=
-        now`), pulando quem já recebeu cada uma. O desfecho (`sent` ou `failed`) é
-        o de `ScheduledOutcome`; a falha de uma mensagem não impede as demais, e o
-        que o operador precisa saber vai para `db.notices`.
+        now`), pulando quem já recebeu cada uma. O desfecho (`sent` só quando não
+        faltou ninguém) é o de `ScheduledOutcome`; a falha de uma mensagem não
+        impede as demais, e o que o operador precisa saber vai para `db.notices`.
 
         `keep_going` é consultado antes de cada destinatário. Quando diz não (o
         programa está fechando), a mensagem segue pendente e a próxima abertura
@@ -369,9 +369,8 @@ class CommunicationService:
                 outcome = self._dispatch_scheduled(message_service, message, still_wanted)
             except Exception as exc:
                 logger.exception("Mensagem agendada %s interrompida", message_id)
-                outcome = ScheduledOutcome(
-                    message["subject"], len(self.db.list_scheduled_deliveries(message_id)), stopped_by=str(exc)
-                )
+                reached = len(self.db.list_scheduled_deliveries(message_id))
+                outcome = ScheduledOutcome(message["subject"], reached, stopped_by=str(exc) or repr(exc))
             if outcome is None or not self.db.close_scheduled_message(
                 message_id, outcome.status, outcome.error, outcome.summary
             ):

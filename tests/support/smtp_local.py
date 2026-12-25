@@ -2,7 +2,7 @@
 
 Fala o mínimo do protocolo, sem TLS (quem testa troca ``SMTP.starttls`` por
 nada), e anota conexões e destinatários. Pode ficar mudo, como a porta 465 fica
-para quem não fala TLS, ou cair na N-ésima mensagem.
+para quem não fala TLS, cair na N-ésima mensagem ou recusar tudo depois da cota.
 """
 from __future__ import annotations
 
@@ -12,10 +12,11 @@ from contextlib import suppress
 
 
 class SmtpLocal:
-    def __init__(self, *, mudo: bool = False, cai_na: int = 0, recusa: tuple[str, ...] = ()) -> None:
+    def __init__(self, *, mudo: bool = False, cai_na: int = 0, recusa: tuple[str, ...] = (), cota: int = 0) -> None:
         self.mudo = mudo
         self.cai_na = cai_na
         self.recusa = recusa
+        self.cota = cota
         self.conexoes = 0
         self.entregues: list[str] = []
         self._abertas: list[socket.socket] = []
@@ -58,7 +59,10 @@ class SmtpLocal:
                     conexao.sendall(b"354 manda\r\n")
                     while leitor.readline() not in (b".\r\n", b""):
                         pass
-                    self.entregues.append(destino)
+                    if self.cota and len(self.entregues) >= self.cota:
+                        resposta = "550 5.4.5 Daily user sending limit exceeded"
+                    else:
+                        self.entregues.append(destino)
                 elif verbo == "QUIT":
                     resposta = "221 tchau"
                 conexao.sendall(f"{resposta}\r\n".encode())

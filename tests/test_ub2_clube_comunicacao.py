@@ -125,10 +125,10 @@ class AgendadoQueFalhouTest(_Comunicacao):
         self.assertIn("SMTP não configurado", gravado["error"])
         self.assertIn("falhas=1", gravado["result_summary"])
 
-    def test_falha_parcial_continua_enviado_com_a_contagem(self) -> None:
+    def test_falha_parcial_fica_entre_as_que_falharam_com_a_contagem(self) -> None:
         self.member_service.create_member({"name": "Bia", "email": "bia@x.test"})
         gravado = self._despachar(_Carteiro("bia@x.test"))
-        self.assertEqual(("sent", "enviados=1 falhas=1 sem_email=0"), (gravado["status"], gravado["result_summary"]))
+        self.assertEqual(("failed", "enviados=1 falhas=1 sem_email=0"), (gravado["status"], gravado["result_summary"]))
 
     def test_sem_destinatario_nao_e_falha(self) -> None:
         self.member_service.deactivate_member(self.membro, "mudou", "2026-01-01")

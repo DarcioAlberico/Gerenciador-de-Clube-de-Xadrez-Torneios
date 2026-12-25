@@ -74,6 +74,42 @@ class LoteTest(_ComServidor):
         self.assertIsNone(carteiro._connection)
 
 
+class NaoConectaTest(unittest.TestCase):
+    """O que falha ao abrir a conexão falha para todos: uma tentativa só, com o motivo em português."""
+
+    def test_servidor_sem_starttls(self) -> None:
+        servidor = SmtpLocal()
+        self.addCleanup(servidor.close)
+        resumo = MessageService("127.0.0.1", servidor.port, "clube@x.test").send_bulk_email(TRES, "Aviso", "Oi")
+        self.assertEqual((1, 3), (servidor.conexoes, resumo["failed_count"]))
+        self.assertIn("não oferece conexão segura", resumo["connection_error"])
+        self.assertNotIn("STARTTLS extension", resumo["connection_error"])
+
+    def test_qualquer_erro_ao_abrir_para_o_lote(self) -> None:
+        erros = {
+            "não oferece conexão segura com senha": smtplib.SMTPNotSupportedError("SMTP AUTH extension not supported by server."),
+            "não foi possível abrir a conexão (454 TLS not available)": smtplib.SMTPResponseException(454, b"TLS not available"),
+            "não foi possível abrir a conexão (No suitable": smtplib.SMTPException("No suitable authentication method found."),
+            "caractere que o servidor não aceita": UnicodeEncodeError("ascii", "sã", 1, 2, "ordinal not in range(128)"),
+        }
+        for motivo, erro in erros.items():
+            with self.subTest(motivo), mock.patch.object(smtplib, "SMTP") as conexao:
+                conexao.return_value.login.side_effect = erro
+                resumo = MessageService("smtp.x.test", 587, "u", "s").send_bulk_email(TRES, "Aviso", "Oi")
+                self.assertEqual(1, conexao.call_count)
+                self.assertIn(motivo, resumo["connection_error"])
+
+    def test_endereco_com_acento_e_so_deste_destinatario(self) -> None:
+        """O mesmo tipo de erro do STARTTLS, mas na mensagem: os outros recebem."""
+        servidor = SmtpLocal()
+        self.addCleanup(servidor.close)
+        com_acento = [{"member_id": 9, "email": "joão@x.test"}, *TRES]
+        with mock.patch.object(smtplib.SMTP, "starttls", lambda _servidor: (220, b"ok")):
+            resumo = MessageService("127.0.0.1", servidor.port, "clube@x.test").send_bulk_email(com_acento, "A", "B")
+        self.assertEqual((3, 1, ""), (resumo["sent_count"], servidor.conexoes, resumo["connection_error"]))
+        self.assertIn("acento", resumo["failed"][0]["error"])
+
+
 class PortaTest(_ComServidor):
     def test_465_abre_ja_com_tls_e_com_limite_de_espera(self) -> None:
         with mock.patch.object(smtplib, "SMTP_SSL") as ssl, mock.patch.object(smtplib, "SMTP") as comum:
