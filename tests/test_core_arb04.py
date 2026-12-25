@@ -201,6 +201,23 @@ class ByeNoServicoTest(CoreServiceTestCase):
         self.assertEqual(1, len(solicitado))
         self.assertEqual("H", solicitado[0]["result"])
 
+    def test_mesa_de_bye_recusa_derrota_empate_e_dupla_ausencia(self) -> None:
+        """Gravados na mesa de bye, os três davam o ponto inteiro ao jogador."""
+        self.service.request_bye(self.tournament_id, self.player_ids[0], 1, "H")
+        rodada = self.service.generate_next_round(self.tournament_id)
+        mesa = next(
+            item
+            for item in self.db.get_pairings_for_round(int(rodada["id"]))
+            if item["is_bye"] and item["result"] == "BYE"
+        )
+        for resultado in ("0-1", "1/2-1/2", "0F-0F", "0F-1F"):
+            with self.subTest(resultado=resultado), self.assertRaisesRegex(AppError, "mesa é de bye"):
+                self.service.update_result(self.tournament_id, int(mesa["id"]), resultado)
+        self.assertEqual("BYE", self.db.get_pairing(int(mesa["id"]))["result"])
+        for resultado in ("1-0", "H", "Z", "F", "BYE"):
+            self.service.update_result(self.tournament_id, int(mesa["id"]), resultado)
+            self.assertEqual(resultado, self.db.get_pairing(int(mesa["id"]))["result"])
+
     def test_bye_de_jogador_desativado_depois_do_pedido_avisa(self) -> None:
         """O pedido era válido quando entrou; o jogador saiu depois.
 
@@ -210,6 +227,14 @@ class ByeNoServicoTest(CoreServiceTestCase):
         """
         self.service.request_bye(self.tournament_id, self.player_ids[0], 1, "H")
         self.db.set_player_active(self.player_ids[0], False)
+
+        # A prévia só mostra: repeti-la não pode encher a trilha.
+        for _ in range(2):
+            avisos = self.service.preview_next_round(self.tournament_id)["warnings"]
+            self.assertTrue(any("bye solicitado foi descartado" in aviso for aviso in avisos), avisos)
+        self.assertEqual(
+            [], self.db.list_audit_events(self.tournament_id, action="requested_bye_discarded")
+        )
 
         round_data = self.service.generate_next_round(self.tournament_id)
 

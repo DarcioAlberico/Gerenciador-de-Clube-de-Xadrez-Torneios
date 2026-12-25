@@ -155,6 +155,7 @@ from src.services.pairing.participation import (
     summarize as _participation_summarize,
 )
 from src.services.pairing.bye_policy import (
+    bye_board_result_error as _bye_board_result_error,
     ByePolicy as _ByePolicy,
     discarded_warning as _bye_discarded_warning,
     request_error as _bye_request_error,
@@ -324,6 +325,10 @@ class PairingService:
             plan = self._team_next_round_plan(tournament_id, tournament)
             return self._team_preview_payload(tournament_id, tournament, plan)
         plan = self._individual_next_round_plan(tournament_id, tournament)
+        # A prévia mostra o bye descartado; quem registra é a geração.
+        descartados = _bye_discarded_warning(plan["discarded_byes"])
+        if descartados:
+            plan["warnings"].append(descartados)
         return self._individual_preview_payload(tournament_id, tournament, plan)
 
     @staticmethod
@@ -1685,6 +1690,7 @@ class PairingService:
         settings = plan["settings"]
         next_number = int(plan["round_number"])
         pairings = plan["pairings"]
+        self._warn_discarded_byes(tournament_id, next_number, plan["discarded_byes"])
         self._warn_pairing_notes(tournament_id, next_number, plan.get("warnings") or [])
 
         pairing_system = str(settings.get("pairing_system") or "custom_authorized")
@@ -1984,6 +1990,7 @@ class PairingService:
         pairing_engine: str | None = None
         acelerados: list[int] = []
         bonus = 0.0
+        byes_descartados: list[dict[str, Any]] = []
         pairing_method = settings.get("pairing_method", "swiss")
         if pairing_method in ("round_robin", "knockout", "scheveningen"):
             # Byes solicitados são um conceito do Suíço: nestes formatos o
@@ -2033,11 +2040,7 @@ class PairingService:
             # lê decide se reativa o jogador ou aceita a ausência. A geração
             # segue: barrar a rodada por um pedido que ficou para trás seria
             # trocar um silêncio ruim por uma parada pior.
-            self._warn_discarded_byes(
-                tournament_id,
-                next_number,
-                [item for item in pedidos if int(item["player_id"]) not in active_ids],
-            )
+            byes_descartados = [item for item in pedidos if int(item["player_id"]) not in active_ids]
             to_pair = [
                 player for player in players if int(player["id"]) not in bye_by_player
             ]
@@ -2098,6 +2101,7 @@ class PairingService:
             "round_number": next_number,
             "pairings": pairings,
             "warnings": avisos,
+            "discarded_byes": byes_descartados,
             "engine_fallback": engine_fallback,
             "engine": pairing_engine,
             "acceleration": {"player_ids": list(acelerados), "bonus": float(bonus)},
@@ -2932,6 +2936,12 @@ class PairingService:
             allowed.update({"BYE", "F", "H", "Z"})
         if result not in allowed:
             raise AppError("Resultado inválido.")
+        erro = _bye_board_result_error(result) if pairing.get("is_bye") else ""
+        if erro:
+            raise AppError(
+                erro,
+                suggestion="Mantenha BYE ou escolha a pontuação do bye: F (1 ponto), H (meio ponto) ou Z (zero).",
+            )
         self._record_result(
             tournament_id,
             "pairing",
