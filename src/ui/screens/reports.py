@@ -6,6 +6,8 @@ from pathlib import Path
 
 import customtkinter as ctk
 
+from src.domain.numbers import format_brl
+
 from ..theme import (
     THEME_APP_BG,
     THEME_DANGER,
@@ -61,7 +63,7 @@ class ReportPagesMixin:
         for idx, (key, label) in enumerate([("total_income", "Receitas (+)"), ("total_expense", "Despesas (-)"), ("net_balance", "Resultado Líquido")]):
             card = ctk.CTkFrame(dre_results_frame, fg_color=THEME_APP_BG, corner_radius=8)
             card.grid(row=0, column=idx, padx=8, pady=4, sticky="ew")
-            val_lbl = ctk.CTkLabel(card, text="R$ 0.00", font=font_kpi_value())
+            val_lbl = ctk.CTkLabel(card, text=format_brl(0), font=font_kpi_value())
             val_lbl.pack(anchor="w", padx=12, pady=(10, 0))
             ctk.CTkLabel(card, text=label, text_color=THEME_TEXT_SUB).pack(anchor="w", padx=12, pady=(0, 10))
             summary_labels[key] = val_lbl
@@ -99,21 +101,21 @@ class ReportPagesMixin:
             try:
                 self._refuse_invalid_dates(start_date, end_date)
                 data = self.report_engine.calculate_dre(start_date.get(), end_date.get())
-                summary_labels["total_income"].configure(text=f"R$ {data['total_income']:,.2f}", text_color=THEME_INFO[0])
-                summary_labels["total_expense"].configure(text=f"R$ {data['total_expense']:,.2f}", text_color=THEME_DANGER[0])
+                summary_labels["total_income"].configure(text=format_brl(data['total_income']), text_color=THEME_INFO[0])
+                summary_labels["total_expense"].configure(text=format_brl(data['total_expense']), text_color=THEME_DANGER[0])
                 net = data['net_balance']
                 summary_labels["net_balance"].configure(
-                    text=f"R$ {net:,.2f}",
+                    text=format_brl(net),
                     text_color=THEME_INFO[0] if net >= 0 else THEME_DANGER[0]
                 )
                 
                 income_tree.delete(*income_tree.get_children())
                 for cat, amount in sorted(data["income_by_category"].items(), key=lambda x: -x[1]):
-                    income_tree.insert("", "end", values=(cat, f"R$ {amount:,.2f}"))
+                    income_tree.insert("", "end", values=(cat, format_brl(amount)))
                     
                 expense_tree.delete(*expense_tree.get_children())
                 for cat, amount in sorted(data["expense_by_category"].items(), key=lambda x: -x[1]):
-                    expense_tree.insert("", "end", values=(cat, f"R$ {amount:,.2f}"))
+                    expense_tree.insert("", "end", values=(cat, format_brl(amount)))
             except Exception as exc:
                 self._show_error(exc)
 
