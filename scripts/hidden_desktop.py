@@ -4,7 +4,9 @@ Os testes ``gui`` e as capturas de tela abrem janelas de verdade. Rodados por
 aqui, elas nascem numa área de trabalho à parte (``CreateDesktop``): existem,
 são desenhadas e recebem eventos, mas nunca aparecem na tela nem roubam o foco
 de quem está usando o computador. Os processos filhos herdam a área e a
-prioridade de CPU, que fica abaixo do normal.
+prioridade de CPU, que fica abaixo do normal. Com o computador muito ocupado,
+essa prioridade quase para o comando (o disco responde umas 17 vezes mais
+devagar): use ``--prioridade normal`` e menos processos ao mesmo tempo.
 
 Uso:
     uv run --extra dev python scripts/hidden_desktop.py python -m pytest -m gui
@@ -53,7 +55,7 @@ def _job_que_mata_os_filhos():
     return job
 
 
-def rodar(comando: list[str], timeout: float | None = None) -> int:
+def rodar(comando: list[str], timeout: float | None = None, prioridade: str = "baixa") -> int:
     """Roda ``comando`` na área oculta, espera e devolve o código de retorno."""
     import win32con
     import win32event
@@ -61,6 +63,10 @@ def rodar(comando: list[str], timeout: float | None = None) -> int:
     import win32process
     import win32service
 
+    classe = {
+        "baixa": win32process.BELOW_NORMAL_PRIORITY_CLASS,
+        "normal": win32process.NORMAL_PRIORITY_CLASS,
+    }[prioridade]
     executavel = shutil.which(comando[0])
     if executavel is None:
         raise FileNotFoundError(comando[0])
@@ -80,9 +86,7 @@ def rodar(comando: list[str], timeout: float | None = None) -> int:
             None,
             None,
             True,
-            win32con.CREATE_SUSPENDED
-            | win32con.CREATE_NO_WINDOW
-            | win32process.BELOW_NORMAL_PRIORITY_CLASS,
+            win32con.CREATE_SUSPENDED | win32con.CREATE_NO_WINDOW | classe,
             None,
             None,
             inicio,
@@ -102,13 +106,14 @@ def rodar(comando: list[str], timeout: float | None = None) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Roda um comando numa área de trabalho oculta do Windows.")
     parser.add_argument("--timeout", type=float, default=None, help="segundos até desistir (padrão: sem limite)")
+    parser.add_argument("--prioridade", choices=("baixa", "normal"), default="baixa", help="prioridade de CPU")
     parser.add_argument("comando", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     if not args.comando:
         parser.error("diga o comando a rodar")
     if sys.platform != "win32":
         parser.error("só existe no Windows; no Linux use xvfb-run")
-    return rodar(args.comando, args.timeout)
+    return rodar(args.comando, args.timeout, args.prioridade)
 
 
 if __name__ == "__main__":
