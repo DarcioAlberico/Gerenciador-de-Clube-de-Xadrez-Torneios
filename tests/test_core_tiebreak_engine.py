@@ -217,6 +217,32 @@ class MotorQueFalhaTest(CoreServiceTestCase):
                 self.service.standings(self.tournament_id)
         self.assertEqual(1, _MotorQueFalha.tentativas)
 
+    def test_ligar_o_modo_estrito_vale_na_hora_mesmo_com_a_falha_guardada(self) -> None:
+        """O ajuste é do torneio, não da falha: não espera o "Recalcular"."""
+        with self._com_motor_quebrado():
+            self.service.standings(self.tournament_id)
+            self._estrito(True)
+            for _ in range(2):
+                with self.assertRaisesRegex(AppError, "modo estrito"):
+                    self.service.standings(self.tournament_id)
+            self.assertTrue(self.service.tiebreak_engine_report(self.tournament_id).blocked)
+
+        self.assertEqual(1, _MotorQueFalha.tentativas, "o motor não roda de novo")
+        self.assertEqual(
+            1, len(self.db.list_audit_events(self.tournament_id, action="tiebreak_engine_blocked", limit=10))
+        )
+
+    def test_desligar_o_modo_estrito_vale_na_hora_mesmo_com_a_falha_guardada(self) -> None:
+        self._estrito(True)
+        with self._com_motor_quebrado():
+            with self.assertRaises(AppError):
+                self.service.standings(self.tournament_id)
+            self._estrito(False)
+            self.assertEqual(4, len(self.service.standings(self.tournament_id)))
+
+        self.assertTrue(self.service.tiebreak_engine_report(self.tournament_id).fallback)
+        self.assertEqual(1, _MotorQueFalha.tentativas, "o motor não roda de novo")
+
     def test_modo_estrito_registra_bloqueio_e_avisa_no_painel(self) -> None:
         self._estrito(True)
         with self._com_motor_quebrado():

@@ -267,6 +267,34 @@ class AuditoriaNaTransacaoTest(_ConfiguracaoBase):
         self.assertEqual(150.0, self.db.list_tournament_prizes(self.tournament_id)[0]["amount"])
         self.assertEqual(["Sub-12"], [c["name"] for c in self.db.list_tournament_categories(self.tournament_id)])
 
+    def test_motor_de_desempate_escolhido_na_tela_e_gravado(self) -> None:
+        """A tela enviava o motor e o serviço descartava: valia sempre o da criação.
+
+        Com rodada gerada pede motivo, como a sequência de desempates: trocar o
+        motor reordena quem já jogou.
+        """
+        perfil = PerfilTorneio(
+            torneio=dict(self.TORNEIO), ajustes={"tiebreak_engine": "gacrux"}, agenda=list(self.AGENDA_DE_CINCO)
+        )
+        outro = PerfilTorneio(
+            torneio=dict(self.TORNEIO), ajustes={"tiebreak_engine": "albericus"}, agenda=list(self.AGENDA_DE_CINCO)
+        )
+
+        def salvar(pedido: PerfilTorneio, **confirmacao: Any) -> str:
+            self.tournament_service.save_tournament_configuration(
+                self.tournament_id, pedido, self._premios(), self._categorias(), self._colunas(), **confirmacao
+            )
+            return str(self.db.get_tournament_settings(self.tournament_id)["tiebreak_engine"])
+
+        self.assertEqual("gacrux", salvar(perfil))
+        self.assertEqual("albericus", salvar(outro))
+        self._com_rodada_fechada()
+        with self.assertRaisesRegex(AppError, "motor de desempate"):
+            salvar(perfil)
+        self.assertEqual("gacrux", salvar(perfil, confirmadas=[TIPO_MUDANCA_ESTRUTURAL], motivo="regulamento"))
+        eventos = self.db.list_audit_events(self.tournament_id, action="tournament_structural_change")
+        self.assertEqual(["regulamento"], [evento["reason"] for evento in eventos])
+
     def test_cancelar_nao_grava_evento_nenhum(self) -> None:
         """Planejar é só ler: quem cancela o diálogo não deixa rastro."""
         self._com_rodada_fechada()

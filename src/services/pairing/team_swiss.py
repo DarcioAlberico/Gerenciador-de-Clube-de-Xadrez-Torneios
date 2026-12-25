@@ -135,6 +135,25 @@ def assign_team_pairing_numbers(
     return numbers
 
 
+def first_round_pairing_numbers(
+    teams: list[dict[str, Any]],
+    seed_ratings: dict[int, int],
+    *,
+    keep_order: bool,
+) -> dict[int, int]:
+    """TPN de cada equipe quando se gera a R1: 1 a N, sem buraco (EQ-01).
+
+    Sem rodada nenhuma, número gravado é resto de uma R1 excluída: quem entrou,
+    saiu ou teve o rating corrigido depois dela tem de contar, e a ordem volta a
+    sair da semente. Com ``keep_order`` (o árbitro corrigiu o TPN à mão,
+    EQ-01.5), a ordem gravada fica e quem não tinha número vai para o fim.
+    """
+    if not keep_order:
+        teams = [{**team, "pairing_number": None} for team in teams]
+    numbers = assign_team_pairing_numbers(teams, seed_ratings)
+    return {team_id: position for position, team_id in enumerate(sorted(numbers, key=numbers.__getitem__), start=1)}
+
+
 def pairing_strengths(pairing_numbers: dict[int, int]) -> dict[int, int]:
     """TPN como "força" para o motor: maior = mais forte, logo a ordem do TPN.
 

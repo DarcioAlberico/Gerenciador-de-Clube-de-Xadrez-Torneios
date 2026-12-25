@@ -71,6 +71,7 @@ from src.services.pairing import (
     team_bye_payload as _team_bye_payload,
     TeamWithoutPlayersError as _TeamWithoutPlayersError,
     assign_team_pairing_numbers as _assign_team_pairing_numbers,
+    first_round_pairing_numbers as _first_round_pairing_numbers,
     pairing_strengths as _team_pairing_strengths,
     team_lineup as _team_lineup,
     team_lineup_warnings as _team_lineup_warnings,
@@ -154,6 +155,7 @@ from src.services.pairing.participation import (
     summarize as _participation_summarize,
 )
 from src.services.pairing.bye_policy import (
+    bye_board_result_error as _bye_board_result_error,
     ByePolicy as _ByePolicy,
     discarded_warning as _bye_discarded_warning,
     request_error as _bye_request_error,
@@ -207,11 +209,11 @@ from src.services.pairing.tiebreak_engine import (
     EngineReport,
     engine_badge as _engine_badge,
     fallback_audit_reason as _fallback_audit_reason,
-    report_engine_blocked as _report_engine_blocked,
-    report_engine_fallback as _report_engine_fallback,
+    report_engine_failure as _report_engine_failure,
     report_engine_ok as _report_engine_ok,
     strict_block_message as _strict_block_message,
 )
+from src.services.pairing.tiebreak_engine_limits import engine_limits_note as _engine_limits_note
 from src.services.qr_result_service import QRResultService
 from src.services.round_deletion import undo_round_effects as _undo_round_effects
 from src.services.team_match_results import (
@@ -324,6 +326,10 @@ class PairingService:
             plan = self._team_next_round_plan(tournament_id, tournament)
             return self._team_preview_payload(tournament_id, tournament, plan)
         plan = self._individual_next_round_plan(tournament_id, tournament)
+        # A prévia mostra o bye descartado; quem registra é a geração.
+        descartados = _bye_discarded_warning(plan["discarded_byes"])
+        if descartados:
+            plan["warnings"].append(descartados)
         return self._individual_preview_payload(tournament_id, tournament, plan)
 
     @staticmethod
@@ -1685,6 +1691,7 @@ class PairingService:
         settings = plan["settings"]
         next_number = int(plan["round_number"])
         pairings = plan["pairings"]
+        self._warn_discarded_byes(tournament_id, next_number, plan["discarded_byes"])
         self._warn_pairing_notes(tournament_id, next_number, plan.get("warnings") or [])
 
         pairing_system = str(settings.get("pairing_system") or "custom_authorized")
@@ -1984,6 +1991,7 @@ class PairingService:
         pairing_engine: str | None = None
         acelerados: list[int] = []
         bonus = 0.0
+        byes_descartados: list[dict[str, Any]] = []
         pairing_method = settings.get("pairing_method", "swiss")
         if pairing_method in ("round_robin", "knockout", "scheveningen"):
             # Byes solicitados são um conceito do Suíço: nestes formatos o
@@ -2033,11 +2041,7 @@ class PairingService:
             # lê decide se reativa o jogador ou aceita a ausência. A geração
             # segue: barrar a rodada por um pedido que ficou para trás seria
             # trocar um silêncio ruim por uma parada pior.
-            self._warn_discarded_byes(
-                tournament_id,
-                next_number,
-                [item for item in pedidos if int(item["player_id"]) not in active_ids],
-            )
+            byes_descartados = [item for item in pedidos if int(item["player_id"]) not in active_ids]
             to_pair = [
                 player for player in players if int(player["id"]) not in bye_by_player
             ]
@@ -2098,6 +2102,7 @@ class PairingService:
             "round_number": next_number,
             "pairings": pairings,
             "warnings": avisos,
+            "discarded_byes": byes_descartados,
             "engine_fallback": engine_fallback,
             "engine": pairing_engine,
             "acceleration": {"player_ids": list(acelerados), "bonus": float(bonus)},
@@ -2530,6 +2535,8 @@ class PairingService:
         self.db.backup_before("generate_team_round", tournament_id=tournament_id)
         with self.db.transaction():
             # EQ-01: o TPN nasce junto com a rodada que o usou (só grava o novo).
+            if next_number == 1:
+                self.db.clear_team_pairing_numbers(tournament_id)
             self.db.save_team_pairing_numbers(plan["pairing_numbers"], seed_ratings)
             round_id = self.db.create_round_with_team_matches(
                 tournament_id,
@@ -2619,7 +2626,19 @@ class PairingService:
                         formato="todos-contra-todos por equipes",
                     )
                 )
-        pairing_numbers = _assign_team_pairing_numbers(numbered, seed_ratings)
+        if next_number == 1:
+            numbered = teams
+            pairing_numbers = _first_round_pairing_numbers(
+                teams,
+                seed_ratings,
+                keep_order=bool(
+                    self.db.list_audit_events(
+                        tournament_id, action="team_pairing_number_corrected", limit=1
+                    )
+                ),
+            )
+        else:
+            pairing_numbers = _assign_team_pairing_numbers(numbered, seed_ratings)
         strengths = _team_pairing_strengths(pairing_numbers)
         field = to_pair
         acelerados, vp = self._team_acceleration(
@@ -2918,6 +2937,12 @@ class PairingService:
             allowed.update({"BYE", "F", "H", "Z"})
         if result not in allowed:
             raise AppError("Resultado inválido.")
+        erro = _bye_board_result_error(result) if pairing.get("is_bye") else ""
+        if erro:
+            raise AppError(
+                erro,
+                suggestion="Mantenha BYE ou escolha a pontuação do bye: F (1 ponto), H (meio ponto) ou Z (zero).",
+            )
         self._record_result(
             tournament_id,
             "pairing",
@@ -4483,7 +4508,7 @@ class PairingService:
             cached = self._cached_engine_outcome(cache_key)
             if cached is not None:
                 return self._replay_engine_outcome(
-                    tournament_id, engine_name, cached, honor_strict=honor_strict
+                    tournament_id, engine_name, strict, cache_key, cached, honor_strict=honor_strict
                 )
             try:
                 tiebreaks = run(job)
@@ -4514,13 +4539,9 @@ class PairingService:
         if cached is not None:
             # Mesma falha no mesmo estado: sem evento novo na trilha.
             return self._replay_engine_outcome(
-                tournament_id, engine_name, cached, honor_strict=honor_strict
+                tournament_id, engine_name, strict, cache_key, cached, honor_strict=honor_strict
             )
-        report = (
-            _report_engine_blocked(engine_name, str(exc))
-            if strict
-            else _report_engine_fallback(engine_name, str(exc))
-        )
+        report = _report_engine_failure(engine_name, str(exc), strict)
         self._store_engine_outcome(tournament_id, cache_key, report, None)
         self._audit_engine_failure(tournament_id, report)
         if report.blocked:
@@ -4546,13 +4567,27 @@ class PairingService:
         self,
         tournament_id: int,
         engine_name: str,
+        strict: bool,
+        cache_key: tuple,
         cached: EngineOutcome,
         *,
         honor_strict: bool,
     ) -> dict[int, dict[str, Any]] | None:
-        self._remember_engine(tournament_id, cached.report)
-        if cached.report.blocked and honor_strict:
-            raise AppError(_strict_block_message(engine_name, cached.report.error))
+        """Reaproveita o cálculo guardado, sem rodar o motor de novo.
+
+        A falha guardada vale; se ela bloqueia, quem diz é o modo estrito de
+        AGORA. Ligá-lo ou desligá-lo depois da falha não valia até alguém usar
+        o "Recalcular". A troca é um fato novo para o árbitro: vai à trilha.
+        """
+        report = cached.report
+        if not report.healthy:
+            report = _report_engine_failure(report.configured, report.error, strict)
+        if report != cached.report:
+            self._store_engine_outcome(tournament_id, cache_key, report, None)
+            self._audit_engine_failure(tournament_id, report)
+        self._remember_engine(tournament_id, report)
+        if report.blocked and honor_strict:
+            raise AppError(_strict_block_message(engine_name, report.error))
         return cached.tiebreaks
 
     @staticmethod
@@ -4624,7 +4659,9 @@ class PairingService:
 
     def tiebreak_engine_badge(self, tournament_id: int) -> dict[str, str]:
         """A faixa pronta para a tela: rotulo, tom e detalhe."""
-        return _engine_badge(self.tiebreak_engine_report(tournament_id))
+        team = (self.db.get_tournament(tournament_id) or {}).get("competition_type") == "team"
+        limits = _engine_limits_note(self.db.get_tournament_settings(tournament_id) or {}, team=team)
+        return _engine_badge(self.tiebreak_engine_report(tournament_id), limits)
 
     def reset_tiebreak_engine(self, tournament_id: int) -> None:
         """Esquece o cálculo cacheado deste torneio e tenta o motor de novo.

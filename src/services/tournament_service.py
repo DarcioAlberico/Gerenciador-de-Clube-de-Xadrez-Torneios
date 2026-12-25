@@ -14,7 +14,7 @@ from dataclasses import dataclass, field as dataclass_field
 from typing import Any, Iterable, Mapping, Sequence, TYPE_CHECKING
 
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
-from src.core.tournament_defaults import default_pairing_system
+from src.core.tournament_defaults import default_pairing_system, default_tiebreak_engine
 from src.domain.dates import Data, DateError, normalize_date, parse_date
 from src.services.constants import *
 from src.domain.numbers import BYE_POINTS, setting_number
@@ -28,6 +28,7 @@ from src.services.pairing import (
 from src.services.pairing.constraints import seeding_order
 from src.services.pairing.pairing_check import tpn_correction_reason_error
 from src.services.pairing.initial_color import normalize_initial_color, resolve_initial_color
+from src.services.pairing.tiebreak_engine_limits import params_refusal
 from src.services import friendly_mode
 from src.services.prizes import PRIZE_POLICIES, PRIZE_TIE_SPLITS
 from src.services.categories import from_row as category_from_row, normalize as normalize_category
@@ -54,6 +55,7 @@ from src.services.tournament_configuration import (
     mudancas_estruturais,
     plan_tournament_configuration,
 )
+from src.services.tournament_split import copy_player_decisions
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -297,6 +299,7 @@ class TournamentService:
     ) -> int:
         tournament_payload = self._validated_tournament_payload(tournament_data, {})
         settings_payload = self._validated_settings(settings_data)
+        self._refuse_unsupported_tiebreaks(tournament_payload, settings_payload, None)
         schedule_payload = self._validated_schedule(schedule, tournament_payload["rounds_count"])
         # Torneio, ajustes e agenda entram juntos: falha no meio não deixa
         # torneio sem ajustes nem agenda (RGS-08).
@@ -677,6 +680,7 @@ class TournamentService:
                 campo for campo in self.SETTINGS_DATE_FIELDS if campo not in settings_data
             ),
         )
+        self._refuse_unsupported_tiebreaks(tournament_payload, settings_payload, current_settings)
         # A perda de agenda não é mais recusa aqui: vira confirmação do plano.
         schedule_payload = self._validated_schedule(
             schedule,
@@ -893,6 +897,8 @@ class TournamentService:
                 )
                 self.db.set_tournament_parent(child_id, tournament_id)
                 self.db.save_tournament_settings(child_id, source_settings)
+                # A marca do Modo Livre tem gravação própria, fora dos ajustes.
+                self.db.set_free_mode(child_id, friendly_mode.is_friendly(source_settings))
                 self.db.save_round_schedule(child_id, source_schedule)
                 # O edital antes dos jogadores: a categoria deles sai dele.
                 self.db.replace_tournament_categories(child_id, source_categories)
@@ -900,8 +906,9 @@ class TournamentService:
                     self.db.replace_tournament_prizes(child_id, source_prizes)
                 if source_standings_layout:
                     self.db.save_report_layout(child_id, "standings", source_standings_layout)
+                child_player_ids: dict[int, int] = {}
                 for player in chunk:
-                    self.db.create_player(
+                    child_player_ids[int(player["id"])] = self.db.create_player(
                         tournament_id=child_id,
                         name=str(player.get("name") or ""),
                         surname=str(player.get("surname") or ""),
@@ -925,6 +932,7 @@ class TournamentService:
                         blitz_rating=int(player.get("blitz_rating") or 0),
                         games_played=int(player.get("games_played") or 0),
                     )
+                copy_player_decisions(self.db, tournament_id, child_id, child_player_ids)
                 child_ids.append(child_id)
 
         logger.info("Torneio %s dividido em %s grupos: %s", tournament_id, groups, child_ids)
@@ -1133,12 +1141,33 @@ class TournamentService:
         payload.update(self._requested_only_settings(data, untouched_dates))
         return payload
 
+    @staticmethod
+    def _refuse_unsupported_tiebreaks(
+        tournament: dict[str, Any], settings: dict[str, Any], stored: dict[str, Any] | None
+    ) -> None:
+        """Recusa o desempate que o motor FIDE calcularia de outro jeito, calado."""
+        if tournament.get("competition_type") == "team":
+            return
+        recusa = params_refusal(settings, stored)
+        if recusa:
+            raise AppError(
+                recusa,
+                suggestion="Ajuste os descartes em \"Regras e desempates\" ou escolha o motor Albericus (próprio).",
+            )
+
     def _requested_only_settings(self, data: dict[str, Any], untouched_dates: frozenset[str]) -> dict[str, Any]:
         """Ajustes que só entram no payload quando o pedido os traz; sem eles, fica o gravado."""
         requested: dict[str, Any] = {}
         if "pairing_method" in data:
             requested["pairing_method"] = _choice_setting(
                 data["pairing_method"] or "swiss", "swiss", PAIRING_METHODS, "Método de pareamento inválido."
+            )
+        if "tiebreak_engine" in data:
+            requested["tiebreak_engine"] = _choice_setting(
+                data["tiebreak_engine"] or default_tiebreak_engine(),
+                default_tiebreak_engine(),
+                TIEBREAK_ENGINES,
+                "Motor de desempate inválido.",
             )
         initial_color = _initial_color_setting(data)
         if initial_color:

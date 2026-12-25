@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from src.services.constants import REQUESTED_BYE_POINTS
+from src.services.constants import REQUESTED_BYE_POINTS, RESULT_POINTS
 
 # Tipos de bye que contam para o limite. O zero-ponto (`Z`) não conta: ele não
 # dá ponto nenhum, então limitá-lo seria punir quem avisou que faltaria em vez
@@ -129,6 +129,21 @@ def request_error(
                 "permitido(s) no torneio."
             )
     return ""
+
+
+def bye_board_result_error(result: str) -> str:
+    """Por que este resultado não cabe na mesa de quem folgou. ``""`` quando cabe.
+
+    A mesa de bye não tem adversário, e a pontuação dela é a do bye: derrota,
+    empate ou dupla ausência gravados nela davam o ponto inteiro ao jogador.
+    "1-0" continua aceito: diz o mesmo que o bye.
+    """
+    pontos = RESULT_POINTS.get(str(result or ""))
+    if pontos is None or pontos[0] == 1:
+        return ""
+    return (
+        "Esta mesa é de bye: não há adversário, então ela não aceita derrota, empate nem dupla ausência."
+    )
 
 
 def count_limited(
