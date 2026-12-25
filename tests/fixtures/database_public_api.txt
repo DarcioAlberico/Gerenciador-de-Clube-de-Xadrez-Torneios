@@ -130,6 +130,7 @@ inventory_item_open_loan_quantity
 is_scheduled_message_pending
 link_guardian_to_member
 list_attendance_report
+list_audit_actors
 list_audit_events
 list_audit_logs
 list_backups

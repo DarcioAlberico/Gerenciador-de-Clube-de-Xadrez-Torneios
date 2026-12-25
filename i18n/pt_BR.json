@@ -228,6 +228,8 @@
   "arbitration.round.all_short": "Todas",
   "arbitration.round.one": "Rodada {numero}",
   "arbitration.subtitle": "Torneio: {torneio}",
+  "audit.hint": "Dica: clique duplo num registro para inspecionar os dados técnicos.",
+  "audit.limit_reached": "Mostrando só os {total} registros mais recentes desta busca. Use as datas ou os outros filtros para ver os demais.",
   "banner.rule.close": "Fechar",
   "banner.rule.suggestion": "O que fazer: {sugestao}",
   "banner.rule.title": "Não foi possível concluir",

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Mapping
 
@@ -55,7 +56,9 @@ class AuditMixin(_DatabaseInfra):
         entity_type: str = "",
         start_date: str = "",
         end_date: str = "",
+        actors: Sequence[str] | None = None,
     ) -> list[dict[str, Any]]:
+        """Registros do mais novo para o mais antigo. ``actors``: só estes operadores (``None``, todos)."""
         conditions = []
         params: list[Any] = []
         if action:
@@ -70,6 +73,9 @@ class AuditMixin(_DatabaseInfra):
         if end_date:
             conditions.append("created_at <= ?")
             params.append(f"{end_date.strip()} 23:59:59")
+        if actors is not None:
+            conditions.append(f"actor IN ({', '.join('?' * len(actors))})")
+            params.extend(actors)
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         safe_limit = max(1, min(int(limit or 200), 5000))
         with self.connect() as connection:
@@ -84,6 +90,12 @@ class AuditMixin(_DatabaseInfra):
                 [*params, safe_limit],
             ).fetchall()
             return self.rows_to_dicts(rows)
+
+    def list_audit_actors(self) -> list[str]:
+        """Os operadores que aparecem na auditoria, sem repetir."""
+        with self.connect() as connection:
+            rows = connection.execute("SELECT DISTINCT actor FROM audit_log WHERE actor <> '' ORDER BY actor")
+            return [str(row["actor"]) for row in rows]
 
     @staticmethod
     def _canonical_json(data: Mapping[str, Any] | list[Any] | None) -> str:
