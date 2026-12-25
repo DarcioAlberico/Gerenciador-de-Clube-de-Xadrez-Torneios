@@ -16,7 +16,7 @@ from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.access_export import access_driver_available, write_accdb, write_csv_bundle
 from src.services.constants import *
 from src.services.spreadsheet_safety import unguard_csv_cell
-from src.services.text_files import LINE_ERROR, csv_records, download_text, line_error, read_text_file
+from src.services.text_files import LINE_ERROR, csv_records, download_text, line_error, one_line, read_text_file
 from src.services.import_headers import normalize_key, normalize_text, suggest_mapping
 from src.services.numeric_fields import rating_cell
 from src.services.fide_norms import build_norm_report
@@ -562,8 +562,8 @@ class ImportService:
         warnings: list[str] = []
         if problem := line_error(row):
             return {}, [problem], []
-        full_name = self._pick(row, "name", "nome", "membro", "aluno", "jogador", "nome completo")
-        surname = self._pick(row, "surname", "sobrenome")
+        full_name = one_line(self._pick(row, "name", "nome", "membro", "aluno", "jogador", "nome completo"))
+        surname = one_line(self._pick(row, "surname", "sobrenome"))
         name = full_name
         if not surname and "," in full_name:
             surname, name = [part.strip() for part in full_name.split(",", maxsplit=1)]
@@ -933,7 +933,7 @@ class ImportService:
         conhecia menos cabeçalhos e descartava a coluna sem avisar.
         """
         errors: list[str] = []
-        name = self._pick(row, *FIELD_SYNONYMS["name"])
+        name = one_line(self._pick(row, *FIELD_SYNONYMS["name"]))
         if problem := line_error(row):
             return {"name": name, "payload": {}, "errors": [problem]}
         if not name:
@@ -956,7 +956,7 @@ class ImportService:
             "birth_date": birth_date,
             "national_rating": national_rating,
             "international_rating": international_rating,
-            **{field: self._pick(row, *FIELD_SYNONYMS[field]) for field in TEXT_FIELDS},
+            **{field: one_line(self._pick(row, *FIELD_SYNONYMS[field])) for field in TEXT_FIELDS},
         }
         return {"name": name, "payload": payload, "errors": errors}
 

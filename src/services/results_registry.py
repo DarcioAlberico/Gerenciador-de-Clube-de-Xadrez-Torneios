@@ -122,6 +122,20 @@ def is_played_result(code: str) -> bool:
     return bool(item and item.played)
 
 
+def played_outcome(code: str) -> str:
+    """Quem venceu a partida DISPUTADA: ``"white"``, ``"black"`` ou ``"draw"``; ``""`` se não houve.
+
+    Pelos pontos, e não pelo código: a vitória das brancas pode ser ``1-0`` ou
+    ``1U-0U`` (decisão do árbitro). W.O. e mesa sem resultado dão ``""``.
+    """
+    item = RESULT_CODES.get(code)
+    if item is None or not item.played:
+        return ""
+    if item.white_points == item.black_points:
+        return "draw"
+    return "white" if item.white_points > item.black_points else "black"
+
+
 def trf_letters(code: str) -> tuple[str, str] | None:
     """Letras TRF ``(brancas, pretas)`` do código, ou ``None`` se desconhecido."""
     item = RESULT_CODES.get(code)

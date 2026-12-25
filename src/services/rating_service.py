@@ -18,7 +18,7 @@ from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.export_service import ImportService
 from src.services.numeric_fields import rating_cell
-from src.services.text_files import csv_records, download_text, line_error, read_text_file
+from src.services.text_files import csv_records, download_text, line_error, one_line, read_text_file
 from src.services.fide_list import parse_rating_list as parse_fide_rating_list
 from src.services import friendly_mode
 from src.services.fide_norms import build_norm_report
@@ -667,7 +667,9 @@ class OfficialRatingService:
 
     @staticmethod
     def _official_payload(row: dict[str, Any], source: str) -> dict[str, Any]:
-        pick = ImportService._pick
+        def pick(registro: dict[str, Any], *colunas: str) -> str:
+            return one_line(ImportService._pick(registro, *colunas))
+
         # Lista oficial: "1.850" é 1850 (RG2-14). Célula ilegível continua 0 aqui,
         # como antes — a lista não tem "erro de linha" por rating, e uma célula
         # ruim não pode derrubar as outras 500 mil.

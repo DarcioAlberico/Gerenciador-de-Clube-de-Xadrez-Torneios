@@ -68,6 +68,15 @@ def download_text(
     return decode_text(data, label)
 
 
+def one_line(text: object) -> str:
+    """O texto numa linha só, sem espaço repetido.
+
+    Célula entre aspas pode ter quebra de linha; num nome, ela parte o cabeçalho
+    do PGN e as linhas dos relatórios.
+    """
+    return " ".join(str(text or "").split())
+
+
 def csv_dialect(sample: str, delimiters: str = ",;") -> Any:
     """Separador (dos ``delimiters``) detectado na amostra; aspas sempre duplas."""
     try:

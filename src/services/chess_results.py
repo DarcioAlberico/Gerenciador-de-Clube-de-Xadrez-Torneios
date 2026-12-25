@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.services.numeric_fields import rating_cell
-from src.services.text_files import csv_records, line_error
+from src.services.text_files import csv_records, line_error, one_line
 
 # Formulário público de "registro de torneio" (organizador solicita a criação).
 CHESS_RESULTS_REGISTER_URL = "https://chess-results.com/anmeldung.aspx?lan=1"
@@ -91,7 +91,7 @@ def _normalize_header(header: str) -> str:
 def _pick(row: dict[str, str], field: str) -> str:
     for alias in _ENTRY_ALIASES.get(field, ()):  # ordem = prioridade
         if alias in row and str(row[alias]).strip():
-            return str(row[alias]).strip()
+            return one_line(row[alias])
     return ""
 
 

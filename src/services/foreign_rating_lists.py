@@ -17,6 +17,7 @@ from typing import Any
 
 from src.services.constants import AppError
 from src.services.numeric_fields import rating_cell
+from src.services.text_files import one_line
 
 # Registro semeado de federações estrangeiras (código FIDE de 3 letras).
 # ``url`` opcional habilita o download direto; vazio = só import por arquivo.
@@ -69,10 +70,10 @@ def seed_federations() -> dict[str, dict[str, str]]:
 def _pick(row: dict[str, str], field: str, mapping: dict[str, str] | None) -> str:
     if mapping and mapping.get(field):
         header = str(mapping[field]).strip().lower()
-        return str(row.get(header, "")).strip()
+        return one_line(row.get(header, ""))
     for alias in COLUMN_ALIASES.get(field, ()):
         if alias in row and str(row[alias]).strip():
-            return str(row[alias]).strip()
+            return one_line(row[alias])
     return ""
 
 

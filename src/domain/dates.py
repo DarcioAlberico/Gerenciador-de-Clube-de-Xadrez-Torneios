@@ -189,6 +189,13 @@ def normalize_date(texto: object, *, permite_ano: bool = False) -> str:
     return storage_text(parse_date(texto, permite_ano=permite_ano))
 
 
+def date_text_br(valor: object) -> str:
+    """Data gravada (ISO) como o usuário lê: dd/mm/aaaa. Ano só, vazio ou ilegível sai como veio."""
+    texto = str(valor or "").strip()
+    lido = parse_date(texto)
+    return lido.valor.strftime("%d/%m/%Y") if isinstance(lido, Data) else texto
+
+
 def keep_precise_date(gravada: object, nova: object) -> str:
     """A data nova, salvo quando ela é só o ano da que já está gravada completa.
 

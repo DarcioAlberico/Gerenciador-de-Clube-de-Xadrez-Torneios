@@ -8,7 +8,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
 
-from src.domain.dates import Data, parse_date
+from src.domain.dates import date_text_br
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.categories import category_names
@@ -574,7 +574,7 @@ class CertificateService:
     ) -> list[dict[str, Any]]:
         used_codes: set[str] = set()
         prepared = []
-        issued_at_label = self._date_label(issued_at[:10])
+        issued_at_label = date_text_br(issued_at[:10])
         for recipient in recipients:
             code = self._new_verification_code(used_codes)
             used_codes.add(code)
@@ -758,7 +758,7 @@ class CertificateService:
         status_class = "status-revoked" if revoked else "status-active"
         certificate_type = str(item.get("certificate_type") or "")
         issued_at = str(item.get("issued_at") or "")
-        issued_at_label = self._date_label(issued_at[:10]) if issued_at else ""
+        issued_at_label = date_text_br(issued_at[:10]) if issued_at else ""
         return (
             "<tr>"
             f"<td>{self._escape_html(item.get('verification_code'))}</td>"
@@ -1022,7 +1022,7 @@ class CertificateService:
     @staticmethod
     def _member_recipient_payload(member: Mapping[str, Any]) -> dict[str, Any]:
         category = str(member.get("category") or "Sem categoria").strip() or "Sem categoria"
-        today_label = CertificateService._date_label(date.today().isoformat())
+        today_label = date_text_br(date.today().isoformat())
         return {
             "member_id": int(member.get("id") or member.get("member_id") or 0),
             "name": CertificateService._member_display_name(member),
@@ -1067,7 +1067,7 @@ class CertificateService:
                 "session_id": int(session.get("id") or 0),
                 "session": str(session.get("title") or ""),
                 "location": str(session.get("location") or payload.get("location") or ""),
-                "date_range": CertificateService._date_label(session.get("session_date")),
+                "date_range": date_text_br(session.get("session_date")),
                 "club": str(session.get("club_name") or payload.get("club") or ""),
                 "class_name": str(session.get("class_name") or member.get("active_class_name") or ""),
                 "instructor": str(session.get("instructor") or ""),
@@ -1078,7 +1078,7 @@ class CertificateService:
                 ),
                 "status": ATTENDANCE_STATUSES.get(attendance_status, attendance_status or "Não lançada"),
                 "attendance_status": attendance_status,
-                "date": CertificateService._date_label(session.get("session_date")),
+                "date": date_text_br(session.get("session_date")),
             }
         )
         return payload
@@ -1091,7 +1091,7 @@ class CertificateService:
                 "event_id": int(event.get("id") or 0),
                 "event": str(event.get("title") or ""),
                 "location": str(event.get("location") or payload.get("location") or ""),
-                "date_range": CertificateService._date_label(event.get("event_date")),
+                "date_range": date_text_br(event.get("event_date")),
                 "club": str(event.get("club_name") or payload.get("club") or ""),
                 "event_type": str(event.get("event_type") or ""),
                 "type_label": EVENT_TYPES.get(
@@ -1102,7 +1102,7 @@ class CertificateService:
                     str(event.get("status") or ""),
                     str(event.get("status") or ""),
                 ),
-                "date": CertificateService._date_label(event.get("event_date")),
+                "date": date_text_br(event.get("event_date")),
             }
         )
         return payload
@@ -1111,7 +1111,7 @@ class CertificateService:
     def _ranking_recipient_payload(item: Mapping[str, Any]) -> dict[str, Any]:
         from src.services.export_service import ExportService  # lazy: evita ciclo com a fachada export_service
 
-        today_label = CertificateService._date_label(date.today().isoformat())
+        today_label = date_text_br(date.today().isoformat())
         category = str(item.get("category") or "Sem categoria").strip() or "Sem categoria"
         position = int(item.get("position") or 0)
         return {
@@ -1150,21 +1150,11 @@ class CertificateService:
 
     @staticmethod
     def _date_range_label(tournament: dict[str, Any]) -> str:
-        start_date = CertificateService._date_label(tournament.get("start_date"))
-        end_date = CertificateService._date_label(tournament.get("end_date"))
+        start_date = date_text_br(tournament.get("start_date"))
+        end_date = date_text_br(tournament.get("end_date"))
         if start_date and end_date and start_date != end_date:
             return f"{start_date} a {end_date}"
         return start_date or end_date
-
-    @staticmethod
-    def _date_label(value: Any) -> str:
-        text = str(value or "").strip()
-        if not text:
-            return ""
-        lido = parse_date(text)
-        if not isinstance(lido, Data):
-            return text
-        return lido.valor.strftime("%d/%m/%Y")
 
     @staticmethod
     def _ordinal_label(value: Any) -> str:

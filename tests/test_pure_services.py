@@ -8,6 +8,7 @@ Cobre três módulos que estavam sem testes diretos:
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import json
 import tempfile
@@ -398,6 +399,9 @@ class _RecordingDB:
         self.players.append(kwargs)
         return len(self.players)
 
+    def transaction(self) -> contextlib.AbstractContextManager[None]:
+        return contextlib.nullcontext()
+
 
 class ImportPlayerNameTest(unittest.TestCase):
     """Regressao: CSV do Google Forms usa cabecalho 'NOME COMPLETO'."""
@@ -456,6 +460,9 @@ class _FakeImportDB:
     def create_player(self, **kwargs: object) -> int:
         self.players.append(kwargs)
         return len(self.players)
+
+    def transaction(self) -> contextlib.AbstractContextManager[None]:
+        return contextlib.nullcontext()
 
     def get_app_settings(self) -> dict:
         return dict(self.settings)
