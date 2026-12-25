@@ -47,12 +47,18 @@ def points_field(
     return vazio if pontos is None else pontos
 
 
+# Como as listas e os organizadores escrevem "sem rating".
+_SEM_RATING = frozenset({"-", "–", "—", "n/a"})
+
+
 def rating_cell(valor: object, rotulo: str) -> tuple[int, str]:
     """Rating de uma célula importada: ``(rating, "")`` ou ``(0, erro da linha)``.
 
-    Vazio é "sem rating" (0); inválido **não** vira 0 calado — devolve o erro,
+    Vazio ou traço é "sem rating" (0); inválido **não** vira 0 calado — devolve o erro,
     e quem importa decide pular a linha.
     """
+    if str(valor).strip().lower() in _SEM_RATING:
+        return 0, ""
     try:
         rating = parse_rating(valor)
     except NumberError as exc:
