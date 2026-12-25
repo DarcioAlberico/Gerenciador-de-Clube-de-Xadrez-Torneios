@@ -312,9 +312,7 @@ class TrainingView:
 
     def _mark_all(self) -> None:
         try:
-            session_id = self.controller.mark_all_present(
-                self.state.session_id, list(self.state.attendance_members.values())
-            )
+            session_id = self.controller.mark_all_present(self.state.session_id)
         except Exception as exc:
             self.host._show_error(exc)
             return

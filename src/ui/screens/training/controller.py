@@ -4,13 +4,12 @@ Quem pergunta e quem mostra erro é a view; aqui só se responde e executa.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import Any
 
 from src.services.constants import AppError
 
 from ...i18n import t
-from .state import session_matches, session_row
+from .state import all_present_rows, session_matches, session_row
 
 
 class TrainingController:
@@ -73,11 +72,11 @@ class TrainingController:
         )
         return session_id
 
-    def mark_all_present(self, session_id: int | None, member_ids: Iterable[int]) -> int:
+    def mark_all_present(self, session_id: int | None) -> int:
         if not session_id:
             raise AppError(t("training.error.select_session"))
-        linhas = [{"member_id": member_id, "status": "present"} for member_id in member_ids]
-        if not linhas:
+        membros = self.attendance(session_id)
+        if not membros:
             raise AppError(t("training.error.no_members"))
-        self.training_service.record_attendance(session_id, linhas)
+        self.training_service.record_attendance(session_id, all_present_rows(membros))
         return session_id

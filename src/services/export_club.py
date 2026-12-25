@@ -194,11 +194,15 @@ class ClubReportsMixin:
                 club_id=resolved_club_id,
                 include_canceled=False,
             )[:10],
-            sessions=self.db.list_training_sessions(
-                start_date=date.today().isoformat(),
-                club_id=resolved_club_id,
-                class_id=resolved_class_id,
-            )[:10],
+            sessions=[
+                session
+                for session in self.db.list_training_sessions(
+                    start_date=date.today().isoformat(),
+                    club_id=resolved_club_id,
+                    class_id=resolved_class_id,
+                )
+                if session["status"] != "canceled"
+            ][:10],
             tournaments=[
                 tournament
                 for tournament in self.db.list_tournaments()

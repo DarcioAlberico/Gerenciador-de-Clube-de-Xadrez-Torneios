@@ -1,10 +1,11 @@
 """Clube, etapa 3: o que a tela dizia ou gravava e não era verdade."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from src.services.constants import AppError
 from src.ui.screens.members.state import history_row
+from src.ui.screens.training.controller import TrainingController
 from tests.support.core_service_base import CoreServiceTestCase
 
 HOJE = date.today()
@@ -75,6 +76,44 @@ class ResumoFinanceiroTest(CoreServiceTestCase):
         resumo = self.finance_service.finance_summary()
         self.assertEqual(
             [99.3] * 3, [resumo[f"{status}_amount"] for status in ("pending", "late", "exempt")]
+        )
+
+
+class PortalSemAulaCanceladaTest(CoreServiceTestCase):
+    def test_canceladas_nao_aparecem_nem_ocupam_vaga(self) -> None:
+        for dia in range(1, 12):
+            self.training_service.save_session(
+                {
+                    "title": f"Aula {'cancelada' if dia <= 10 else 'mantida'} {dia}",
+                    "session_date": (HOJE + timedelta(days=dia)).isoformat(),
+                    "status": "canceled" if dia <= 10 else "planned",
+                    "club_id": 1,
+                }
+            )
+        pagina = self.export_service.export_club_portal(self.backup_dir.parent / "portal", club_id=1)
+        texto = pagina.read_text(encoding="utf-8")
+        self.assertNotIn("Aula cancelada", texto)
+        self.assertIn("Aula mantida 11", texto)
+
+
+class TodosPresentesTest(CoreServiceTestCase):
+    def test_justificada_fica_e_a_nota_dos_outros_tambem(self) -> None:
+        ana, bia, caio = (self.member_service.create_member({"name": nome}) for nome in ("Ana", "Bia", "Caio"))
+        aula = self.training_service.save_session({"title": "Finais", "session_date": "2026-11-01", "club_id": 1})
+        self.training_service.record_attendance(
+            aula,
+            [
+                {"member_id": ana, "status": "justified", "notes": "atestado"},
+                {"member_id": bia, "status": "absent", "notes": "saiu mais cedo"},
+            ],
+        )
+        TrainingController(self.db, self.training_service).mark_all_present(aula)
+        chamada = {
+            m["id"]: (m["attendance_status"], m["attendance_notes"])
+            for m in self.db.list_session_members_for_attendance(aula)
+        }
+        self.assertEqual(
+            {ana: ("justified", "atestado"), bia: ("present", "saiu mais cedo"), caio: ("present", "")}, chamada
         )
 
 
