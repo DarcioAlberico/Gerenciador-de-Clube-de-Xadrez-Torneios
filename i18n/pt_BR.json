@@ -1385,6 +1385,8 @@
   "tournament_referees.field.role_short": "Papel Torneio:",
   "tournament_referees.loading": "Carregando...",
   "tournament_referees.none_active": "Nenhum árbitro ativo",
+  "tournament_referees.remove.message": "Remover {nome} ({papel}) da equipe de arbitragem deste torneio?\n\nO cadastro do árbitro continua; ele só sai deste torneio.",
+  "tournament_referees.remove.title": "Remover árbitro",
   "tournament_referees.section.assign": "Vincular Árbitro Existente",
   "tournament_referees.section.assigned": "Árbitros Vinculados ao Torneio",
   "tournament_referees.section.register": "Cadastrar Novo Árbitro",

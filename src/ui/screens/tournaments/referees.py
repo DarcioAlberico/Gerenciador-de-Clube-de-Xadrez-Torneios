@@ -183,7 +183,14 @@ class TournamentRefereesDialog:
         if not selecionado:
             self.host._show_toast(t("tournament_referees.error.select_to_remove"), kind="warning")
             return
-        referee_id = int(self.tree.item(selecionado[0], "values")[0])
+        referee_id, nome, papel, *_ = self.tree.item(selecionado[0], "values")
+        referee_id = int(referee_id)
+        if not self.host._confirm_action(
+            t("tournament_referees.remove.title"),
+            t("tournament_referees.remove.message", nome=nome, papel=papel),
+            danger=True,
+        ):
+            return
         try:
             self.host.referee_service.remove_tournament_referee(self.tournament_id, referee_id)
         except Exception as exc:
