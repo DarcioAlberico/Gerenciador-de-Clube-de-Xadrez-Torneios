@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from src.services.constants import AppError
 from src.ui.screens.members.state import history_row
 from tests.support.core_service_base import CoreServiceTestCase
 
@@ -39,3 +40,54 @@ class MenorSoComOAnoTest(CoreServiceTestCase):
         # Quem faz 18 neste ano pode ainda não ter feito — só em 31/12 é certo que fez.
         esperados = {10, 17} if (HOJE.month, HOJE.day) == (12, 31) else {10, 17, 18}
         self.assertEqual({criados[anos] for anos in esperados}, achados)
+
+
+class EstornoTest(CoreServiceTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        membro = self.member_service.create_member({"name": "Ana"})
+        self.lancamento = self.finance_service.save_payment(
+            {"member_id": membro, "amount": "50", "status": "paid", "payment_date": "2026-01-15"}
+        )
+
+    def _situacao(self, status: str) -> str:
+        gravado = self.db.get_payment(self.lancamento)
+        self.finance_service.save_payment({**gravado, "status": status}, self.lancamento)
+        return self.db.get_payment(self.lancamento)["payment_date"]
+
+    def test_voltar_a_pendente_esquece_a_data_e_pagar_de_novo_usa_hoje(self) -> None:
+        for status in ("pending", "late"):
+            with self.subTest(status):
+                self.assertEqual("", self._situacao(status))
+                self.assertEqual(HOJE.isoformat(), self._situacao("paid"))
+
+    def test_cancelado_e_isento_guardam_a_data(self) -> None:
+        for status in ("canceled", "exempt"):
+            self.assertEqual("2026-01-15", self._situacao(status))
+
+
+class ResumoFinanceiroTest(CoreServiceTestCase):
+    def test_todo_total_sai_com_dois_decimais(self) -> None:
+        membro = self.member_service.create_member({"name": "Ana"})
+        for status in ("pending", "late", "exempt"):
+            for valor in ("33.10", "33.10", "33.10"):
+                self.finance_service.save_payment({"member_id": membro, "amount": valor, "status": status})
+        resumo = self.finance_service.finance_summary()
+        self.assertEqual(
+            [99.3] * 3, [resumo[f"{status}_amount"] for status in ("pending", "late", "exempt")]
+        )
+
+
+class ReferenciaComOAnoNaFrenteTest(CoreServiceTestCase):
+    def test_ano_primeiro_e_o_mesmo_mes(self) -> None:
+        membro = self.member_service.create_member({"name": "Ana", "member_type": "socio"})
+        plano = self.finance_service.save_plan({"name": "Mensal", "amount": "100"})
+        for digitado, gravado in {"2026/12": "2026-12", "2026-1": "2026-01", "2026/3": "2026-03"}.items():
+            with self.subTest(digitado):
+                self.finance_service.save_payment(
+                    {"member_id": membro, "plan_id": plano, "reference_period": digitado, "status": "pending"}
+                )
+                gerado = self.finance_service.generate_recurring_payments(plano, gravado, f"{gravado}-10")
+                self.assertEqual((0, 1), (gerado["created"], gerado["skipped"]))
+        with self.assertRaises(AppError):
+            self.finance_service.generate_recurring_payments(plano, "2026/13", "2026-12-10")

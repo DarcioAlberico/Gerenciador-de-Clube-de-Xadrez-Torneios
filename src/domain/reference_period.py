@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import re
 
-_MES_E_ANO = re.compile(r"(0?[1-9]|1[0-2])[/-](\d{4})", re.ASCII)
+_MES = r"(?P<mes>0?[1-9]|1[0-2])"
+_ANO = r"(?P<ano>\d{4})"
+_FORMAS = (re.compile(rf"{_MES}[/-]{_ANO}", re.ASCII), re.compile(rf"{_ANO}[/-]{_MES}", re.ASCII))
 
 
 def normalize_reference_period(text: str) -> str:
-    """``M/AAAA``, ``MM/AAAA`` e ``MM-AAAA`` viram ``AAAA-MM``; outro texto fica como veio."""
+    """Mês e ano, em qualquer ordem e com ``/`` ou ``-``, viram ``AAAA-MM``; outro texto fica como veio."""
     cleaned = text.strip()
-    match = _MES_E_ANO.fullmatch(cleaned)
-    return f"{match[2]}-{int(match[1]):02d}" if match else cleaned
+    match = next((achado for forma in _FORMAS if (achado := forma.fullmatch(cleaned))), None)
+    return f"{match['ano']}-{int(match['mes']):02d}" if match else cleaned
