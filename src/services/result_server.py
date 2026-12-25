@@ -104,6 +104,10 @@ class LocalResultServer:
     def is_published(self, tournament_id: int) -> bool:
         return self._export_service is not None and self._published_tournament_id == int(tournament_id)
 
+    def published_was_deleted(self) -> bool:
+        """O torneio publicado foi excluído depois: o portal responde 404, e não erro interno."""
+        return self.qr_result_service.db.get_tournament(int(self._published_tournament_id or 0)) is None
+
     def start(self) -> str:
         if self._thread and self._thread.is_alive():
             return self.url
@@ -203,6 +207,8 @@ def build_app(server: LocalResultServer) -> Any:
         modo = server.portal_mode_for(_origem(request), "")
         if modo is None:
             return HTMLResponse(_PRIVATE_HTML, status_code=403)
+        if server.published_was_deleted():
+            return HTMLResponse(_DELETED_HTML, status_code=404)
         return server._export_service.live_portal_html(server._published_tournament_id, mode=modo)
 
     @app.get("/portal/{tournament_id}", response_class=HTMLResponse)
@@ -212,6 +218,8 @@ def build_app(server: LocalResultServer) -> Any:
         modo = server.portal_mode_for(_origem(request), mode)
         if modo is None:
             return HTMLResponse(_PRIVATE_HTML, status_code=403)
+        if server.published_was_deleted():
+            return HTMLResponse(_DELETED_HTML, status_code=404)
         return server._export_service.live_portal_html(tournament_id, mode=modo)
 
     @app.get("/api/tournaments/{tournament_id}/public")
@@ -221,10 +229,16 @@ def build_app(server: LocalResultServer) -> Any:
         modo = server.portal_mode_for(_origem(request), mode)
         if modo is None:
             return JSONResponse({"error": "portal_private"}, status_code=403)
+        if server.published_was_deleted():
+            return JSONResponse({"error": "tournament_not_found"}, status_code=404)
         return JSONResponse(server._export_service.public_tournament_payload(tournament_id, mode=modo))
 
     return app
 
 
 _NOT_PUBLISHED_HTML = "<!doctype html><html><body><h1>Torneio não publicado</h1></body></html>"
+_DELETED_HTML = (
+    "<!doctype html><html lang='pt-br'><head><meta charset='utf-8'><title>Portal Albericus</title></head><body>"
+    "<h1>Este torneio foi excluído e não está mais no portal.</h1></body></html>"
+)
 _PRIVATE_HTML = "<!doctype html><html><body><h1>Portal privado: abra nesta máquina.</h1></body></html>"
