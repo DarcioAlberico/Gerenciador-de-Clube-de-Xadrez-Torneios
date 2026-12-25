@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.domain.numbers import format_brl
+from src.domain.phone import whatsapp_number
 
 from ...i18n import t
 
@@ -256,13 +257,9 @@ def financial_alert(status: Mapping[str, Any]) -> str:
 
 
 def whatsapp_url(phone: str) -> str | None:
-    """Link do WhatsApp para o telefone (com 55 do Brasil se faltar); ``None`` sem dígitos."""
-    numero = "".join(ch for ch in phone if ch.isdigit())
-    if not numero:
-        return None
-    if not numero.startswith("55"):
-        numero = "55" + numero
-    return f"https://wa.me/{numero}"
+    """Link do WhatsApp para o telefone; ``None`` sem dígitos."""
+    numero = whatsapp_number(phone)
+    return f"https://wa.me/{numero}" if numero else None
 
 
 def mailto_url(email: str) -> str | None:

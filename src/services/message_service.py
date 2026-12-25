@@ -4,6 +4,8 @@ from email.mime.multipart import MIMEMultipart
 import urllib.parse
 import webbrowser
 
+from src.domain.phone import whatsapp_number
+
 class MessageService:
     def __init__(self, smtp_server: str = "", smtp_port: int = 587, smtp_user: str = "", smtp_password: str = ""):
         self.smtp_server = smtp_server
@@ -69,13 +71,8 @@ class MessageService:
         """
         Gera um link do WhatsApp (wa.me) para o número e mensagem fornecidos.
         """
-        # Limpar o número mantendo apenas os dígitos
-        clean_number = "".join(filter(str.isdigit, phone_number))
-        if not clean_number.startswith("55"):
-            clean_number = "55" + clean_number
-        
         encoded_message = urllib.parse.quote(message)
-        return f"https://wa.me/{clean_number}?text={encoded_message}"
+        return f"https://wa.me/{whatsapp_number(phone_number)}?text={encoded_message}"
 
     def open_whatsapp(self, phone_number: str, message: str) -> None:
         """

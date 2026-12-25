@@ -4,7 +4,8 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from src.services.constants import AppError
-from src.ui.screens.members.state import history_row
+from src.services.message_service import MessageService
+from src.ui.screens.members.state import history_row, whatsapp_url
 from src.ui.screens.training.controller import TrainingController
 from tests.support.core_service_base import CoreServiceTestCase
 
@@ -115,6 +116,26 @@ class TodosPresentesTest(CoreServiceTestCase):
         self.assertEqual(
             {ana: ("justified", "atestado"), bia: ("present", "saiu mais cedo"), caio: ("present", "")}, chamada
         )
+
+
+class NumeroDoWhatsAppTest(CoreServiceTestCase):
+    CASOS = {
+        "(11) 98888-7777": "5511988887777",
+        "(55) 99123-4567": "5555991234567",  # DDD 55 (Santa Maria/RS), não o código do país
+        "55 3222-1234": "555532221234",
+        "55 55 99123-4567": "5555991234567",
+        "+55 11 98888-7777": "5511988887777",
+        "+351 912 345 678": "351912345678",
+        "+1 212 555 0100": "12125550100",
+    }
+
+    def test_mesma_regra_na_ficha_do_membro_e_na_comunicacao(self) -> None:
+        for digitado, numero in self.CASOS.items():
+            with self.subTest(digitado):
+                self.assertEqual(f"https://wa.me/{numero}", whatsapp_url(digitado))
+                self.assertEqual(
+                    f"https://wa.me/{numero}?text=oi", MessageService().generate_whatsapp_link(digitado, "oi")
+                )
 
 
 class ReferenciaComOAnoNaFrenteTest(CoreServiceTestCase):
