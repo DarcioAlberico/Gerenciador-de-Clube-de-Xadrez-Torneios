@@ -33,6 +33,11 @@ from .theme import SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS
 # margens de FORM_PADX com folga para a barra de rolagem do CTkScrollableFrame.
 FORM_PANEL_WIDTH = 300
 
+# Onde a linha de apoio (``FormStack.note``) quebra. É fixo, e não a largura
+# medida: seguir a medida realimenta o próprio alargamento (ver ``_wrap_hint``).
+# 760 cabe na Config. do torneio em 1024x700 a 100% e em 1366x768 a 120%.
+NOTE_WRAP_WIDTH = 760
+
 # Margem lateral de todas as linhas do formulário.
 FORM_PADX = SPACE_LG
 

@@ -35,7 +35,11 @@ class CommunicationPagesMixin:
         tab_config = tabview.add("Config. SMTP")
 
         self._build_email_tab(tab_email)
-        self._build_bulk_tab(tab_bulk)
+        # Rolável: a mensagem era a única linha elástica da aba, e numa janela
+        # baixa encolhia até sumir.
+        bulk = ctk.CTkScrollableFrame(tab_bulk, fg_color="transparent")
+        bulk.pack(fill="both", expand=True)
+        self._build_bulk_tab(bulk)
         self._build_whatsapp_tab(tab_whatsapp)
         self._build_smtp_config_tab(tab_config, settings)
 
@@ -116,8 +120,7 @@ class CommunicationPagesMixin:
 
         ctk.CTkLabel(parent, text="Mensagem:").grid(row=5, column=0, padx=16, pady=(8, 4), sticky="w")
         body_entry = ctk.CTkTextbox(parent, height=140)
-        body_entry.grid(row=6, column=0, padx=16, pady=(0, 12), sticky="nsew")
-        parent.grid_rowconfigure(6, weight=1)
+        body_entry.grid(row=6, column=0, padx=16, pady=(0, 12), sticky="ew")
 
         ctk.CTkLabel(
             parent, text="Agendar para (AAAA-MM-DD HH:MM, opcional):"
