@@ -336,8 +336,8 @@ class CommunicationService:
         if not self.db.reopen_scheduled_message(int(message_id)):
             raise AppError("Esta mensagem não está mais entre as que falharam.")
 
-    def has_due_scheduled_messages(self) -> bool:
-        return bool(self.db.list_due_scheduled_messages(self.db.now()))
+    def due_scheduled_message_ids(self) -> set[int]:
+        return {int(message["id"]) for message in self.db.list_due_scheduled_messages(self.db.now())}
 
     def dispatch_due_scheduled_messages(
         self,

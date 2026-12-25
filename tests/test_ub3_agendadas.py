@@ -169,10 +169,10 @@ class AgendadasTest(CoreServiceTestCase):
             carteiro, keep_going=lambda: len(carteiro.entregues) < 2
         )
         self.assertEqual(([], 2, "pending"), (feitos, len(carteiro.entregues), self._status()))
-        self.assertTrue(self.comunicacao.has_due_scheduled_messages())
+        self.assertEqual({self.agendada}, self.comunicacao.due_scheduled_message_ids())
         self.comunicacao.dispatch_due_scheduled_messages(carteiro)
         self.assertEqual(["ana@x.test", "beto@x.test", "caio@x.test"], carteiro.entregues)
-        self.assertFalse(self.comunicacao.has_due_scheduled_messages())
+        self.assertEqual(set(), self.comunicacao.due_scheduled_message_ids())
 
     def test_disparo_imediato_registra_quem_recebeu_antes_de_cair(self) -> None:
         with self.assertRaises(_Desligou):
