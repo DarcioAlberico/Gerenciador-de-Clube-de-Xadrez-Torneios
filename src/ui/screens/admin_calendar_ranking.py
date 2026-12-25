@@ -16,7 +16,7 @@ from ..support import (
 )
 from src.services.rating.history import rating_history_lines
 from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce, while_alive
-from .shared.filters import add_date_filter, add_labeled_date_filter
+from .shared.filters import add_date_filter, add_labeled_date_filter, on_period_change
 from .shared.options import OptionMenuState, club_label
 from .shared.record_form import after_save
 from .shared.tables import reload_id_options
@@ -275,8 +275,7 @@ class CalendarRankingMixin:
         controls.bind_to(self.content)
         events_tree.bind("<<TreeviewSelect>>", on_event_select)
         search_entry.bind("<KeyRelease>", debounce(search_entry, load_events))
-        start_filter.bind("<KeyRelease>", debounce(start_filter, load_events))
-        end_filter.bind("<KeyRelease>", debounce(end_filter, load_events))
+        on_period_change((start_filter, end_filter), load_events)
         status_filter.configure(command=lambda _value: load_events())
 
         clear_form()
@@ -586,8 +585,7 @@ class CalendarRankingMixin:
         class_option.configure(command=lambda _value: load_ranking())
         status_option.configure(command=lambda _value: load_ranking())
         search_entry.bind("<KeyRelease>", debounce(search_entry, load_ranking))
-        start_filter.bind("<KeyRelease>", debounce(start_filter, load_ranking))
-        end_filter.bind("<KeyRelease>", debounce(end_filter, load_ranking))
+        on_period_change((start_filter, end_filter), load_ranking)
         tree.bind("<Double-1>", lambda _event: show_rating_history())
         category_option.set("Todas")
         status_option.set("Ativos")

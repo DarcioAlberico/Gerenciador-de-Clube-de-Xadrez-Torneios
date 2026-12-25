@@ -21,7 +21,7 @@ from ...support import (
     TRAINING_STATUS_VALUES,
     TRAINING_TYPE_VALUES,
 )
-from ..shared.filters import add_date_filter
+from ..shared.filters import add_date_filter, on_period_change
 from ..shared.options import OptionMenuState, club_label, id_name_label
 from ..shared.record_form import SaveLabel
 from ..shared.tables import make_tree, select_row
@@ -168,8 +168,8 @@ class TrainingView:
 
         self.sessions_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_session_select())
         self.attendance_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_attendance_select())
-        for filtro in (self.search_entry, self.start_filter, self.end_filter):
-            filtro.bind("<KeyRelease>", debounce(filtro, self.reload_sessions))
+        self.search_entry.bind("<KeyRelease>", debounce(self.search_entry, self.reload_sessions))
+        on_period_change((self.start_filter, self.end_filter), self.reload_sessions)
 
     # ---- Menus ------------------------------------------------------------ #
 

@@ -31,7 +31,7 @@ from ...support import (
     THEME_TEXT_SUB,
     font_kpi_value,
 )
-from ..shared.filters import add_date_filter
+from ..shared.filters import add_date_filter, on_period_change
 from ..shared.options import OptionMenuState
 from ..shared.record_form import after_save
 from ..shared.tables import button_column, fill_entries, make_tree, select_row, selected_id
@@ -185,8 +185,8 @@ class MembershipsTab:
 
         self.plans_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_plan_select())
         self.payments_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_payment_select())
-        for filtro in (self.search_entry, self.start_filter, self.end_filter):
-            filtro.bind("<KeyRelease>", debounce(filtro, self.reload_payments))
+        self.search_entry.bind("<KeyRelease>", debounce(self.search_entry, self.reload_payments))
+        on_period_change((self.start_filter, self.end_filter), self.reload_payments)
 
     # ---- Leitura ---------------------------------------------------------- #
 
