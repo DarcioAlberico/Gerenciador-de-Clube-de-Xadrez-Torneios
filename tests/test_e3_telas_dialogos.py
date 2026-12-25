@@ -13,24 +13,28 @@ from src.ui.components.donation import show_donation_modal
 from src.ui.screens.pairing_results import qr
 from src.ui.screens.tournaments.referees import TournamentRefereesDialog
 from tests.support.janela import JanelaTestCase, descendentes
-from tests.support.modal import open_dialogs
+from tests.support.modal import when_modal_opens
 
 
 @pytest.mark.gui
 class DialogosTest(JanelaTestCase):
     def test_esc_no_endereco_de_rede_nao_escolhe_a_primeira(self) -> None:
         servidor: Any = SimpleNamespace(advertised_host="")
+        falhas: list[BaseException] = []
+        agendados: list[str] = []
+        self.addCleanup(lambda: [self.app.after_cancel(job) for job in agendados])
 
-        def aperta_esc() -> None:
-            abertos = open_dialogs(self.app)
-            if abertos:
-                abertos[-1].event_generate("<Escape>")
-            else:
-                self.app.after(50, aperta_esc)
+        def aperta_esc(dialogo: Any) -> None:
+            dialogo.focus_force()
+            dialogo.event_generate("<Escape>")
 
-        self.app.after(100, aperta_esc)
+        # Espera o diálogo ficar pronto: a tecla enviada antes disso se perde, e
+        # o teste ficava preso nele para sempre.
+        when_modal_opens(self.app, aperta_esc, jobs=agendados, on_error=falhas.append)
         with mock.patch.object(qr, "lan_addresses", return_value=["192.168.0.10", "10.8.0.2"]):
-            self.assertFalse(qr.choose_network_address(self.app, servidor))
+            aceitou = qr.choose_network_address(self.app, servidor)
+        self.assertEqual([], falhas)
+        self.assertFalse(aceitou)
         self.assertEqual("", servidor.advertised_host)
 
     def test_fechar_a_doacao_logo_depois_de_copiar(self) -> None:
