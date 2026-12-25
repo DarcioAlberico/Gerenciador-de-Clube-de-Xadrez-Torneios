@@ -16,6 +16,7 @@ from ..support import (
 )
 from src.services.rating.history import rating_history_lines
 from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce, while_alive
+from .shared.filters import add_date_filter, add_labeled_date_filter
 from .shared.options import OptionMenuState, club_label
 from .shared.record_form import after_save
 from .shared.tables import reload_id_options
@@ -92,12 +93,8 @@ class CalendarRankingMixin:
             width=240,
             grow=True,
         )
-        start_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text="Início", width=120), width=120
-        )
-        end_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text="Fim", width=120), width=120
-        )
+        start_filter = add_date_filter(self, controls, "Início")
+        end_filter = add_date_filter(self, controls, "Fim")
         status_filter = controls.add(
             ctk.CTkOptionMenu(
                 controls.frame,
@@ -342,16 +339,8 @@ class CalendarRankingMixin:
             width=240,
             grow=True,
         )
-        start_filter = toolbar.add_field(
-            "Início",
-            lambda parent: ctk.CTkEntry(parent, placeholder_text="AAAA-MM-DD", width=115),
-            width=115,
-        )
-        end_filter = toolbar.add_field(
-            "Fim",
-            lambda parent: ctk.CTkEntry(parent, placeholder_text="AAAA-MM-DD", width=115),
-            width=115,
-        )
+        start_filter = add_labeled_date_filter(self, toolbar, "Início")
+        end_filter = add_labeled_date_filter(self, toolbar, "Fim")
         status_option = toolbar.add_field(
             "Situação",
             lambda parent: ctk.CTkOptionMenu(parent, values=["Ativos", "Todos"], width=120),
