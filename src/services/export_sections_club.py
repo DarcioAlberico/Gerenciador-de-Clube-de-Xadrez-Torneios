@@ -663,15 +663,18 @@ class ClubSectionsMixin:
         class_id: int | None = None,
         start_date: str = "",
         end_date: str = "",
+        active_only: bool = True,
+        query: str = "",
     ) -> list[tuple[str, list[str], list[list[Any]]]]:
         ranking_service = __import__('src.services.rating_service', fromlist=['InternalRatingService']).InternalRatingService(self.db)
         ranking = ranking_service.ranking(
             category=category.strip(),
-            active_only=True,
+            active_only=active_only,
             club_id=club_id,
             class_id=class_id,
             start_date=start_date.strip(),
             end_date=end_date.strip(),
+            query=query,
         )
         club = self.db.get_club(club_id) if club_id else None
         class_data = self.db.get_class(class_id) if class_id else None
@@ -681,6 +684,9 @@ class ClubSectionsMixin:
             ["Turma", class_data.get("name", "") if class_data else "Todas"],
             ["Temporada inicial", start_date.strip() or "Sem filtro"],
             ["Temporada final", end_date.strip() or "Sem filtro"],
+            # Só quando saem do padrão: Relatórios e o pacote administrativo não têm esses filtros.
+            *([] if active_only else [["Situação", "Todos"]]),
+            *([["Busca", query.strip()]] if query.strip() else []),
             ["Membros no ranking", len(ranking)],
             ["Gerado em", Database.now()],
         ]
@@ -708,8 +714,9 @@ class ClubSectionsMixin:
             for item in ranking
         ]
         category_rows: list[list[Any]] = []
+        # A busca não entra aqui: o líder da categoria é o dela inteira.
         for category_name, category_ranking in ranking_service.category_rankings(
-            active_only=True,
+            active_only=active_only,
             club_id=club_id,
             class_id=class_id,
             start_date=start_date.strip(),

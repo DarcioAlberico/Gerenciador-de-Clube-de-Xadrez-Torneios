@@ -20,6 +20,7 @@ from src.core.backup_files import InvalidBackupError
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.core.operator import SYSTEM_ACTOR, Operator
 from src.config.permissions import ROLE_PERMISSIONS
+from src.services.audit_filter import matching_actors
 from src.services.permissions import has_permission, require_permission
 from src.services.constants import *
 
@@ -330,7 +331,9 @@ class SecurityService:
         entity_type: str = "",
         start_date: str = "",
         end_date: str = "",
+        actor: str = "",
     ) -> list[dict[str, Any]]:
+        """``actor`` é parte do nome do operador; entra na consulta, antes do limite."""
         self._validate_optional_date(start_date, "Data inicial da auditoria inválida.")
         self._validate_optional_date(end_date, "Data final da auditoria inválida.")
         return self.db.list_audit_logs(
@@ -339,6 +342,7 @@ class SecurityService:
             entity_type=entity_type,
             start_date=start_date.strip(),
             end_date=end_date.strip(),
+            actors=matching_actors(self.db.list_audit_actors(), actor) if actor.strip() else None,
         )
 
     def create_backup(self, reason: str = "manual") -> dict[str, Any]:

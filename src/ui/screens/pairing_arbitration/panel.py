@@ -48,6 +48,10 @@ ALERT_COLORS = {
 }
 
 
+# A largura que a coluna já pedia sem rolar: a tabela ao lado não perde espaço.
+ACTIONS_WIDTH = 464
+
+
 class ArbitrationPanelView:
     """Monta o painel do árbitro sobre o host (a ``AlbericusApp``)."""
 
@@ -97,6 +101,12 @@ class ArbitrationPanelView:
         self._build_alerts(main, metrics, painel.get("alerts_detailed", []))
         self._build_actions(main)
         self.pending.build(main, metrics, painel["pending_items"])
+        # No tick (RG2-03) a rolagem fica onde o árbitro a deixou. Só depois da
+        # tela inteira: a altura da coluna depende do que está ao lado dela.
+        estado = getattr(host, "_arbitration_refresh_state", None)
+        if estado is not None and estado.rolagem_das_acoes:
+            host.update_idletasks()
+            host.arbitration_actions_panel._parent_canvas.yview_moveto(estado.rolagem_das_acoes)
 
         self.auto_refresh.schedule()
 
@@ -200,12 +210,14 @@ class ArbitrationPanelView:
                 ).grid(row=linha, column=0, padx=14, pady=(0, 6), sticky="ew")
 
     def _build_actions(self, main: ctk.CTkFrame) -> None:
-        """"Ações rápidas" em 3 colunas: cabem sem rolagem e aproveitam a
-        largura cedida pela coluna esquerda."""
+        """"Ações rápidas" em 2 colunas, numa área rolável: numa janela baixa,
+        os últimos botões e as preferências ficavam abaixo da borda. Em 3
+        colunas, com a barra de rolagem, "Fechar rodada" perdia as pontas."""
         host = self.host
-        painel = host._make_panel(main)
+        painel = host._make_scrollable_panel(main, width=ACTIONS_WIDTH)
+        host.arbitration_actions_panel = painel
         painel.grid(row=0, column=1, rowspan=2, sticky="nsew")
-        colunas = 3
+        colunas = 2
         for coluna in range(colunas):
             painel.grid_columnconfigure(coluna, weight=1)
         host._section_title(painel, t("arbitration.actions.title")).grid(
@@ -242,7 +254,7 @@ class ArbitrationPanelView:
         """Grupos de ação: ``(rótulo curto, texto completo, comando)``.
 
         O rótulo do botão e o nome da ação deixaram de ser a mesma string
-        (P3-16). Em três colunas, "Ajustes de pontos (TRF25)" não cabe e o
+        (P3-16). Numa coluna estreita, "Ajustes de pontos (TRF25)" não cabe e o
         ``CTkButton`` **corta o texto pelos dois lados** — o screenshot do
         manual mostrava "justes de pontos (TRF25". O botão passa a levar a
         forma curta e o tooltip guarda o nome inteiro, que é onde a referência

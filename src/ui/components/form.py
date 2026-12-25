@@ -33,7 +33,7 @@ from typing import Any, Callable
 
 import customtkinter as ctk
 
-from ..form_layout import FORM_PADX, RowKind, row_padding
+from ..form_layout import FORM_PADX, NOTE_WRAP_WIDTH, RowKind, row_padding
 from ..theme import THEME_TEXT_SUB, font_section
 from .fields import (
     date_field,
@@ -93,7 +93,7 @@ class FormStack:
     def note(self, text: str) -> ctk.CTkLabel:
         """Linha de apoio: explica a seção ou o campo sem virar rótulo."""
         rotulo = ctk.CTkLabel(
-            self.panel, text=text, text_color=THEME_TEXT_SUB, justify="left", anchor="w"
+            self.panel, text=text, text_color=THEME_TEXT_SUB, justify="left", anchor="w", wraplength=NOTE_WRAP_WIDTH
         )
         return self.place(rotulo, "note")
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+WIDTH = 120
+
 
 def add_date_filter(host: Any, row: Any, label: str) -> Any:
     """Data do período na faixa de filtros, com ``label`` no campo vazio.
@@ -12,6 +14,15 @@ def add_date_filter(host: Any, row: Any, label: str) -> Any:
     aulas comparava "01/12/2026" com ISO e a financeira abria um erro a cada
     pausa na digitação.
     """
-    entry = host._make_date_entry(row.frame, width=17)
+    entry = _date_entry(host, row.frame)
     entry.configure(placeholder_text=label)
-    return row.add(entry, width=120)
+    return row.add(entry, width=WIDTH)
+
+
+def add_labeled_date_filter(host: Any, row: Any, label: str) -> Any:
+    """O mesmo campo, com ``label`` por cima, para a faixa de campos rotulados."""
+    return row.add_field(label, lambda parent: _date_entry(host, parent), width=WIDTH)
+
+
+def _date_entry(host: Any, parent: Any) -> Any:
+    return host._make_date_entry(parent, width=17)

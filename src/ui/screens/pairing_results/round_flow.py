@@ -116,8 +116,12 @@ class RoundFlowMixin:
 
     def _focus_pairing(self, pairing_id: int) -> None:
         """Leva a rodada da mesa para a tela e o cursor para ESSA mesa (RG2-36.4)."""
-        mesa = self.db.get_pairing(int(pairing_id))
-        if not mesa or not hasattr(self, "pairing_tree"):
+        if not hasattr(self, "pairing_tree"):
+            return
+        try:
+            mesa = self.pairing_service.result_target(int(self.current_tournament_id), int(pairing_id))
+        except AppError as exc:  # a mesa saiu enquanto o painel estava aberto
+            self._show_error(exc)
             return
         self._show_round(int(mesa["round_id"]))
         self._select_entry(int(pairing_id))

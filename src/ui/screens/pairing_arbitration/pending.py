@@ -263,19 +263,13 @@ class PendingTablesSection:
                 76,
             )
         # Adiar/retomar (ARB-02) fica na mesma faixa: é a terceira coisa que se
-        # faz com uma mesa em aberto, junto de lançar placar e lançar W.O.
-        faixa.add(
-            secondary_button(
-                faixa.frame, t("arbitration.pending.postpone"), self.postpone, width=90
-            ),
-            90,
-        )
-        faixa.add(
-            secondary_button(
-                faixa.frame, t("arbitration.pending.resume"), self.resume, width=90
-            ),
-            90,
-        )
+        # faz com uma mesa em aberto, junto de lançar placar e lançar W.O. Só no
+        # individual: o tabuleiro de equipe não tem adiamento.
+        if not self.controller.is_team(self.controller.tournament(self.tournament_id)):
+            for chave, comando in (("postpone", self.postpone), ("resume", self.resume)):
+                faixa.add(
+                    secondary_button(faixa.frame, t(f"arbitration.pending.{chave}"), comando, width=90), 90
+                )
         faixa.add(
             ctk.CTkLabel(
                 faixa.frame, text=t("arbitration.pending.shortcuts"), text_color=THEME_TEXT_SUB
@@ -326,7 +320,7 @@ class PendingTablesSection:
             if not self._confirmed(tabela, selecionado[0], result):
                 return "break"
             mesa = tabela.item(selecionado[0], "values")[0]
-            anterior = self.controller.current_result(int(pairing_id))
+            anterior = self.controller.current_result(self.tournament_id, int(pairing_id))
             self.controller.save_result(self.tournament_id, int(pairing_id), result)
             host.show_arbitration_panel()
             # O mesmo "Desfazer" da tela Rodadas (RG2-36.3): o dedo torto no

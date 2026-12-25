@@ -24,6 +24,7 @@ from ...support import (
     font_kpi_value,
 )
 from ..shared.options import OptionMenuState, club_label
+from ..shared.record_form import SaveLabel
 from ..shared.tables import fill_entries, make_tree, select_row, selected_id
 from .controller import InventoryController
 from .details import ItemDetails
@@ -103,7 +104,8 @@ class InventoryView:
             (t("inventory.action.save"), self._save_item),
             (t("inventory.action.toggle"), self._toggle_item),
         ]
-        host._grid_form_buttons(form, acoes, pilha.row)
+        _novo, salvar, _alternar = host._grid_form_buttons(form, acoes, pilha.row)
+        self.save_label = SaveLabel(salvar, t("inventory.action.save"))
 
     def _build_right(self, body: ctk.CTkFrame) -> None:
         host = self.host
@@ -211,6 +213,7 @@ class InventoryView:
 
     def clear_item_form(self) -> None:
         self.state.select_item(None)
+        self.save_label.show(None)
         fill_entries(self.entries, {"quantity_total": DEFAULT_QUANTITY})
         self.type_option.set(INVENTORY_ITEM_TYPES[DEFAULT_TYPE])
         self.condition_option.set(INVENTORY_CONDITIONS[DEFAULT_CONDITION])
@@ -230,6 +233,7 @@ class InventoryView:
 
     def _show_item(self, item: dict[str, Any]) -> None:
         self.state.select_item(int(item["id"]))
+        self.save_label.show(str(item.get("name") or ""))
         fill_entries(self.entries, item_texts(item))
         self.type_option.set(INVENTORY_ITEM_TYPES.get(str(item.get("item_type")), INVENTORY_ITEM_TYPES[DEFAULT_TYPE]))
         self.condition_option.set(

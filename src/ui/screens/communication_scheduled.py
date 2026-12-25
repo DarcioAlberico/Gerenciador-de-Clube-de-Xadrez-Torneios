@@ -8,10 +8,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from ..support import THEME_DANGER, THEME_TEXT_MAIN, THEME_TEXT_SUB, ctk
+from ..support import THEME_DANGER, THEME_TEXT_MAIN, THEME_TEXT_SUB, ctk, font_section
 
 REFRESH_MS = 3000
-LIST_HEIGHT = 120
 WRAP = 520
 
 
@@ -21,8 +20,15 @@ class ScheduledMessagesList:
         self._service = host.communication_service
         self._shown: list[tuple[Any, ...]] | None = None
         self._job: str | None = None
-        self.frame = ctk.CTkScrollableFrame(parent, height=LIST_HEIGHT, label_text="Agendados pendentes e com falha")
+        # Quem rola é a aba: uma lista rolável dentro dela moveria as duas juntas.
+        self.frame = ctk.CTkFrame(parent, fg_color="transparent")
         self.frame.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(self.frame, text="Agendados pendentes e com falha", font=font_section()).grid(
+            row=0, column=0, sticky="w", padx=4, pady=(4, 4)
+        )
+        self._rows = ctk.CTkFrame(self.frame, fg_color="transparent")
+        self._rows.grid(row=1, column=0, sticky="ew")
+        self._rows.grid_columnconfigure(0, weight=1)
         self.frame.bind("<Destroy>", self._stop, add="+")
         self._tick()
 
@@ -35,10 +41,10 @@ class ScheduledMessagesList:
         if current == self._shown:
             return
         self._shown = current
-        for child in self.frame.winfo_children():
+        for child in self._rows.winfo_children():
             child.destroy()
         if not messages:
-            ctk.CTkLabel(self.frame, text="Nenhum agendamento pendente.", text_color=THEME_TEXT_SUB).grid(
+            ctk.CTkLabel(self._rows, text="Nenhum agendamento pendente.", text_color=THEME_TEXT_SUB).grid(
                 row=0, column=0, sticky="w", padx=4, pady=4
             )
         for index, item in enumerate(messages):
@@ -49,7 +55,7 @@ class ScheduledMessagesList:
         text = f"{item['scheduled_at']} - {item['subject']}"
         if failed:
             text = f"Falhou: {text}\n{item['error']}"
-        row = ctk.CTkFrame(self.frame, fg_color="transparent")
+        row = ctk.CTkFrame(self._rows, fg_color="transparent")
         row.grid(row=index, column=0, sticky="ew", pady=2)
         row.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(

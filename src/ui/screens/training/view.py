@@ -23,6 +23,7 @@ from ...support import (
 )
 from ..shared.filters import add_date_filter
 from ..shared.options import OptionMenuState, club_label, id_name_label
+from ..shared.record_form import SaveLabel
 from ..shared.tables import make_tree, select_row
 from .controller import TrainingController
 from .state import (
@@ -108,7 +109,8 @@ class TrainingView:
             (t("training.action.new"), self.clear_form),
             (t("training.action.save"), self._save_session),
         ]
-        host._grid_form_buttons(form, acoes, pilha.row)
+        _novo, salvar = host._grid_form_buttons(form, acoes, pilha.row)
+        self.save_label = SaveLabel(salvar, t("training.action.save"))
 
     def _build_right(self, body: ctk.CTkFrame) -> None:
         host = self.host
@@ -213,6 +215,7 @@ class TrainingView:
 
     def clear_form(self) -> None:
         self.state.select_session(None)
+        self.save_label.show(None)
         for entrada in self.entries.values():
             entrada.delete(0, "end")
         self.type_option.set(TRAINING_SESSION_TYPES[DEFAULT_TYPE])
@@ -254,6 +257,7 @@ class TrainingView:
         if not sessao:
             return
         self.state.select_session(int(sessao["id"]))
+        self.save_label.show(str(sessao.get("title") or ""))
         for chave, entrada in self.entries.items():
             entrada.delete(0, "end")
             entrada.insert(0, str(sessao.get(chave) or ""))

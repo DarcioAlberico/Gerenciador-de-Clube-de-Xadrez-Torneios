@@ -32,6 +32,8 @@ from typing import Any
 
 import customtkinter as ctk
 
+from src.domain.numbers import parse_brl
+
 from ..theme import (
     THEME_TREE_EVEN,
     THEME_TREE_ODD,
@@ -54,7 +56,7 @@ def _clean_value(value: Any) -> Any:
 
 
 def _numeric(value: str) -> float | None:
-    """Interpreta "1740", "1.5" e "1,5" como número; devolve ``None`` se não for."""
+    """Interpreta "1740", "1.5", "1,5" e "R$ 1.500,00" como número; ``None`` se não for."""
     texto = str(value).strip()
     if not texto:
         return None
@@ -63,7 +65,7 @@ def _numeric(value: str) -> float | None:
             return float(candidato)
         except ValueError:  # silencioso: tenta a forma com vírgula (sem nenhuma, _numeric devolve None e a ordenação é por texto)
             continue
-    return None
+    return parse_brl(texto)
 
 
 def sorted_rows(linhas: list[tuple[Any, str]], *, reverse: bool) -> list[str]:

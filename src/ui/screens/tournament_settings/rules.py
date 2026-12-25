@@ -100,8 +100,7 @@ class RulesTab:
                    TIEBREAK_ENGINES, s("tiebreak_engine", "gacrux"), "gacrux",
                    help_text=LEGACY_ENGINE_CHOICE_HINT)
 
-        # Bye SOLICITADO (ARB-04): vale para o individual. A ajuda quebra à mão —
-        # `note()` não tem `wraplength` e texto longo alarga o painel (B-8).
+        # Bye SOLICITADO (ARB-04): vale para o individual.
         pilha.section(t("tournament_settings.section.requested_byes"), help_text=t("tournament_settings.help.requested_byes"))
         for chave, rotulo, dica in requested_bye_fields():
             entrada = pilha.text(rotulo, placeholder=dica)

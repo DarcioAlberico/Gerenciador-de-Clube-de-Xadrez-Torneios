@@ -101,6 +101,8 @@ class ClubReportsMixin:
         class_id: int | None = None,
         start_date: str = "",
         end_date: str = "",
+        active_only: bool = True,
+        query: str = "",
     ) -> None:
         sections = self._internal_ranking_sections(
             category,
@@ -108,6 +110,8 @@ class ClubReportsMixin:
             class_id=class_id,
             start_date=start_date,
             end_date=end_date,
+            active_only=active_only,
+            query=query,
         )
         self._write_multi_report(file_path, sections)
 

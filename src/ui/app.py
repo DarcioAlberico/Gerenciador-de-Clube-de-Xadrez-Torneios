@@ -1333,14 +1333,15 @@ class AlbericusApp(
         start_row: int,
         padx: int = 16,
         required_action: str = "",
-    ) -> None:
-        """Empilha as ações do formulário em coluna.
+    ) -> list[Any]:
+        """Empilha as ações do formulário em coluna e devolve os botões, na mesma ordem.
 
         Aceita ``(rótulo, comando)`` como sempre e, desde a F5.6, também
         ``ActionGroup`` (vira menu recolhido) e ``DangerAction`` (cor de perigo,
         posição isolada). Chamadas antigas com lista plana seguem idênticas.
         """
         autorizado = not required_action or self.security_service.has_permission(required_action)
+        criados: list[Any] = []
         for offset, acao in enumerate(buttons):
             # O widget que dispara a ação (o botão, ou o gatilho do menu) fica
             # registrado enquanto ela roda: é ele o ``busy_widget`` natural (F5.9).
@@ -1361,6 +1362,7 @@ class AlbericusApp(
                 # o que existe, acinzentado. Desabilitar o gatilho esconderia a
                 # razão atrás de um botão morto.
                 widget.grid(row=start_row + offset, column=0, padx=padx, pady=pady, sticky="ew")
+                criados.append(widget)
                 continue
             if isinstance(acao, DangerAction):
                 widget = danger_button(
@@ -1373,5 +1375,7 @@ class AlbericusApp(
                 widget = ctk.CTkButton(parent, text=label, command=self._with_action_trigger(gatilho, command))
                 gatilho["widget"] = widget
             widget.grid(row=start_row + offset, column=0, padx=padx, pady=pady, sticky="ew")
+            criados.append(widget)
             if required_action:
                 self._disable_if_unauthorized(widget, required_action)
+        return criados

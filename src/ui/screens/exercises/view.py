@@ -16,6 +16,7 @@ from ...components import FormStack, WrapRow, debounce, primary_button, secondar
 from ...i18n import t
 from ...support import CLUB_KIND_LABELS, EXERCISE_DIFFICULTY_VALUES, TRAINING_LIST_STATUS_VALUES
 from ..shared.options import OptionMenuState, club_label, id_name_label
+from ..shared.record_form import SaveLabel
 from ..shared.tables import fill_entries, make_tree, select_row, selected_id
 from .controller import ExercisesController
 from .state import (
@@ -100,7 +101,8 @@ class ExercisesView:
             (t("exercises.action.save"), self._save_exercise),
             (t("exercises.action.toggle"), self._toggle_exercise),
         ]
-        host._grid_form_buttons(form, acoes, pilha.row)
+        _novo, salvar, _alternar = host._grid_form_buttons(form, acoes, pilha.row)
+        self.save_label = SaveLabel(salvar, t("exercises.action.save"))
 
     def _build_right(self, body: ctk.CTkFrame) -> None:
         host = self.host
@@ -181,11 +183,14 @@ class ExercisesView:
             ctk.CTkOptionMenu(campos.frame, values=[t("exercises.option.no_level")], width=150), width=150
         )
         botoes = ctk.CTkFrame(campos.frame, fg_color="transparent")
-        campos.add(botoes, width=160)
+        campos.add(botoes, width=324)
         secondary_button(botoes, t("exercises.list.action.new"), self.clear_list_form, width=70).grid(
             row=0, column=0, padx=(0, 4)
         )
-        primary_button(botoes, t("exercises.list.action.save"), self._save_list, width=80).grid(row=0, column=1)
+        # Largo desde o início: com a lista aberta o texto é "Salvar alterações de ...".
+        salvar = primary_button(botoes, t("exercises.list.action.save"), self._save_list, width=250)
+        salvar.grid(row=0, column=1)
+        self.list_save_label = SaveLabel(salvar, t("exercises.list.action.save"))
         campos.bind_to(host.content)
         self.list_description_entry = ctk.CTkEntry(painel, placeholder_text=t("exercises.list.field.description"))
         self.list_description_entry.grid(row=1, column=0, padx=12, pady=(4, 10), sticky="ew")
@@ -240,6 +245,7 @@ class ExercisesView:
 
     def clear_exercise_form(self) -> None:
         self.state.exercise_id = None
+        self.save_label.show(None)
         fill_entries(self.entries, {})
         self.difficulty_option.set(EXERCISE_DIFFICULTIES[DEFAULT_DIFFICULTY])
         self.active_option.set(active_label(True))
@@ -247,6 +253,7 @@ class ExercisesView:
 
     def clear_list_form(self) -> None:
         self.state.list_id = None
+        self.list_save_label.show(None)
         for entrada in (self.list_name_entry, self.list_date_entry, self.list_description_entry):
             entrada.delete(0, "end")
         self.list_status_option.set(TRAINING_LIST_STATUSES[DEFAULT_LIST_STATUS])
@@ -289,6 +296,7 @@ class ExercisesView:
 
     def _show_exercise(self, exercicio: dict[str, Any]) -> None:
         self.state.exercise_id = int(exercicio["id"])
+        self.save_label.show(str(exercicio.get("title") or ""))
         fill_entries(self.entries, {chave: str(exercicio.get(chave) or "") for chave, _ in exercise_fields()})
         self.difficulty_option.set(
             EXERCISE_DIFFICULTIES.get(str(exercicio.get("difficulty")), EXERCISE_DIFFICULTIES[DEFAULT_DIFFICULTY])
@@ -302,6 +310,7 @@ class ExercisesView:
         if not lista:
             return
         self.state.list_id = int(lista["id"])
+        self.list_save_label.show(str(lista.get("name") or ""))
         for entrada, chave in (
             (self.list_name_entry, "name"),
             (self.list_date_entry, "target_date"),
