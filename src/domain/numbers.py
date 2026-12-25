@@ -159,7 +159,7 @@ def parse_brl(texto: str) -> float | None:
         return None
     try:
         return parse_decimal_br(texto.replace("R$", "", 1).replace("- ", "-", 1))
-    except NumberError:
+    except NumberError:  # silencioso: texto com R$ que não é valor vale "não é dinheiro" (a coluna ordena por texto)
         return None
 
 
