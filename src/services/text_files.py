@@ -5,13 +5,14 @@ CSV do Excel em português, cp1252, derrubava com ``UnicodeDecodeError``), o TRF
 caía em ``latin-1`` (que nunca falha e troca letra calado), os downloads liam a
 resposta inteira e um ``csv.Error`` subia como traceback. Aqui fica a regra:
 UTF-8 (com ou sem BOM), depois Windows-1252, depois ``AppError`` que diz o
-arquivo; download com teto; CSV com ``csv.Error`` traduzido.
+arquivo; download com teto; CSV com ``csv.Error`` traduzido e linha com célula a
+mais marcada (``line_error``) para quem importa recusar só aquela linha.
 """
 from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
@@ -20,6 +21,8 @@ from src.services.constants import AppError
 
 ENCODINGS = ("utf-8-sig", "cp1252")
 MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
+LINE_ERROR = "__erro_da_linha__"
+"""Coluna que ``csv_records`` acrescenta à linha que não deve ser importada."""
 
 
 def decode_text(data: bytes, label: str) -> str:
@@ -65,10 +68,10 @@ def download_text(
     return decode_text(data, label)
 
 
-def csv_dialect(sample: str) -> Any:
-    """Separador ``,`` ou ``;`` detectado na amostra; aspas sempre duplas."""
+def csv_dialect(sample: str, delimiters: str = ",;") -> Any:
+    """Separador (dos ``delimiters``) detectado na amostra; aspas sempre duplas."""
     try:
-        detectado = csv.Sniffer().sniff(sample, delimiters=",;")
+        detectado = csv.Sniffer().sniff(sample, delimiters=delimiters)
     except csv.Error:
         detectado = None
     if detectado is not None:
@@ -88,12 +91,15 @@ def csv_dialect(sample: str) -> Any:
     return csv.get_dialect("excel")
 
 
-def csv_records(content: str, label: str = "CSV") -> tuple[list[str], Iterator[tuple[int, dict[str, Any]]]]:
+def csv_records(
+    content: str, label: str = "CSV", delimiters: str = ",;"
+) -> tuple[list[str], Iterator[tuple[int, dict[str, Any]]]]:
     """Cabeçalhos e ``(linha, registro)`` de um CSV; sem cabeçalho ou ilegível → ``AppError``.
 
     A linha conta como antes nos importadores: o 1º registro é a linha 2.
+    Registro com células a mais que o cabeçalho traz o motivo em ``line_error``.
     """
-    reader = csv.DictReader(io.StringIO(content), dialect=csv_dialect(content[:4096]))
+    reader = csv.DictReader(io.StringIO(content), dialect=csv_dialect(content[:4096], delimiters))
     try:
         fieldnames = reader.fieldnames
     except csv.Error as exc:
@@ -106,6 +112,27 @@ def csv_records(content: str, label: str = "CSV") -> tuple[list[str], Iterator[t
 def _records(reader: csv.DictReader[str], label: str) -> Iterator[tuple[int, dict[str, Any]]]:
     try:
         for line_number, row in enumerate(reader, start=2):
-            yield line_number, row
+            yield line_number, _without_extra_cells(row, reader.reader.dialect.delimiter)
     except csv.Error as exc:
         raise AppError(f"{label}: linha {reader.line_num} ilegível ({exc}).") from exc
+
+
+def _without_extra_cells(row: dict[Any, Any], delimiter: str) -> dict[str, Any]:
+    """Tira as células além do cabeçalho (o ``DictReader`` as põe na chave ``None``).
+
+    Vazias são separador sobrando no fim da linha. Com texto, as colunas podem
+    estar todas deslocadas ("Silva, João" sem aspas): a linha sai marcada.
+    """
+    sobras = [str(celula).strip() for celula in row.pop(None, None) or []]
+    if any(sobras):
+        texto = delimiter.join(sobras)
+        row[LINE_ERROR] = (
+            f'a linha tem mais células que o cabeçalho (sobrou "{texto}"); '
+            f'texto com "{delimiter}" precisa vir entre aspas'
+        )
+    return row
+
+
+def line_error(row: Mapping[str, Any]) -> str:
+    """Por que a linha lida por ``csv_records`` não pode ser importada (vazio = pode)."""
+    return str(row.get(LINE_ERROR) or "")

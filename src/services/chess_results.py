@@ -16,11 +16,10 @@ persistência/efeitos ficam no `ChessResultsService`.
 
 from __future__ import annotations
 
-import csv
-import io
 from typing import Any
 
 from src.services.numeric_fields import rating_cell
+from src.services.text_files import csv_records, line_error
 
 # Formulário público de "registro de torneio" (organizador solicita a criação).
 CHESS_RESULTS_REGISTER_URL = "https://chess-results.com/anmeldung.aspx?lan=1"
@@ -134,24 +133,19 @@ def parse_entries_csv(content: str) -> tuple[list[dict[str, Any]], list[str]]:
     Devolve ``(payloads, erros)``. Cada payload usa as chaves aceitas por
     ``Database.create_player`` (name, surname, rating, federation_id, fide_id,
     sex, title, club, birth_date...). Linha sem nome ou com rating ilegível não
-    entra e é reportada como erro.
+    entra e é reportada como erro; arquivo sem cabeçalho levanta ``AppError``.
     """
     text = content or ""
     if not text.strip():
         return [], ["Arquivo vazio."]
 
-    sample = text[:4096]
-    try:
-        dialect: Any = csv.Sniffer().sniff(sample, delimiters=",;\t")
-    except csv.Error:
-        dialect = csv.excel
-    reader = csv.DictReader(io.StringIO(text), dialect=dialect)
-    if not reader.fieldnames:
-        return [], ["CSV sem cabeçalho."]
-
+    _headers, records = csv_records(text, delimiters=",;\t")
     payloads: list[dict[str, Any]] = []
     errors: list[str] = []
-    for line_number, raw_row in enumerate(reader, start=2):
+    for line_number, raw_row in records:
+        if problem := line_error(raw_row):
+            errors.append(f"Linha {line_number}: {problem}.")
+            continue
         row = {_normalize_header(key): (value or "") for key, value in raw_row.items() if key}
         name = _pick(row, "name")
         surname = _pick(row, "surname")

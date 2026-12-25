@@ -16,7 +16,7 @@ from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.access_export import access_driver_available, write_accdb, write_csv_bundle
 from src.services.constants import *
 from src.services.spreadsheet_safety import unguard_csv_cell
-from src.services.text_files import csv_records, download_text, read_text_file
+from src.services.text_files import LINE_ERROR, csv_records, download_text, line_error, read_text_file
 from src.services.import_headers import normalize_key, normalize_text, suggest_mapping
 from src.services.numeric_fields import rating_cell
 from src.services.fide_norms import build_norm_report
@@ -153,7 +153,9 @@ class ImportService:
         )
         return result
 
+    @atomic
     def _persist_ready_rows(self, tournament_id: int, preview: dict[str, Any]) -> dict[str, Any]:
+        """Grava as inscrições prontas, todas ou nenhuma: uma falha no meio desfaz as anteriores."""
         imported = 0
         skipped = 0
         imported_player_ids: list[int] = []
@@ -205,7 +207,8 @@ class ImportService:
         return suggest_mapping(headers, REGISTRATION_IMPORT_FIELDS)
 
     def _apply_mapping(self, row: dict[str, Any], mapping: Mapping[str, str]) -> dict[str, Any]:
-        mapped: dict[str, Any] = {}
+        # A linha recusada na leitura continua recusada: o mapeamento só troca colunas.
+        mapped: dict[str, Any] = {LINE_ERROR: row[LINE_ERROR]} if LINE_ERROR in row else {}
         for field_key, header in mapping.items():
             if not header or header not in row:
                 continue
@@ -557,6 +560,8 @@ class ImportService:
         """``(payload, erros, avisos)``: erro recusa a linha; aviso a importa e fica na lista."""
         errors: list[str] = []
         warnings: list[str] = []
+        if problem := line_error(row):
+            return {}, [problem], []
         full_name = self._pick(row, "name", "nome", "membro", "aluno", "jogador", "nome completo")
         surname = self._pick(row, "surname", "sobrenome")
         name = full_name
@@ -756,12 +761,14 @@ class ImportService:
         }
         return mapping.get(normalized, normalized if normalized in MEMBER_STATUSES else "active")
 
+    @atomic
     def _import_player_rows(
         self,
         tournament_id: int,
         rows: list[tuple[int, dict[str, Any]]],
         path: Path,
     ) -> dict[str, Any]:
+        """Grava os jogadores das linhas, todos ou nenhum: uma falha no meio desfaz os anteriores."""
         imported = 0
         errors: list[str] = []
 
@@ -927,6 +934,8 @@ class ImportService:
         """
         errors: list[str] = []
         name = self._pick(row, *FIELD_SYNONYMS["name"])
+        if problem := line_error(row):
+            return {"name": name, "payload": {}, "errors": [problem]}
         if not name:
             return {"name": "", "payload": {}, "errors": ["nome vazio"]}
 

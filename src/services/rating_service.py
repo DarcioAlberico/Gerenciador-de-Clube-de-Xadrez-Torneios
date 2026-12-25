@@ -18,7 +18,7 @@ from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.export_service import ImportService
 from src.services.numeric_fields import rating_cell
-from src.services.text_files import csv_records, download_text, read_text_file
+from src.services.text_files import csv_records, download_text, line_error, read_text_file
 from src.services.fide_list import parse_rating_list as parse_fide_rating_list
 from src.services import friendly_mode
 from src.services.fide_norms import build_norm_report
@@ -91,6 +91,9 @@ class OfficialRatingService:
         payloads: list[dict[str, Any]] = []
         errors: list[str] = []
         for label, row in rows:
+            if problem := line_error(row):
+                errors.append(f"{label}: {problem}.")
+                continue
             payload = OfficialRatingService._official_payload(row, source)
             if not payload["name"]:
                 errors.append(f"{label}: nome vazio.")
@@ -166,6 +169,9 @@ class OfficialRatingService:
         payloads: list[dict[str, Any]] = []
         _headers, records = csv_records(content, "Lista LBX")
         for line_number, row in records:
+            if problem := line_error(row):
+                errors.append(f"Linha {line_number}: {problem}.")
+                continue
             payload = self._official_payload(row, "LBX")
             if not payload["name"] or not payload["external_id"]:
                 errors.append(f"Linha {line_number}: jogador LBX incompleto.")
@@ -440,6 +446,9 @@ class OfficialRatingService:
         payloads: list[dict[str, Any]] = []
         errors: list[str] = []
         for line_number, row in enumerate(rows, start=2):
+            if problem := line_error(row):
+                errors.append(f"Linha {line_number}: {problem}.")
+                continue
             try:
                 payload = map_row(row, federation, mapping)
             except AppError as exc:
