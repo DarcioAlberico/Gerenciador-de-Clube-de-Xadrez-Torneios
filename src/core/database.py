@@ -425,6 +425,10 @@ APP_SETTING_KEYS: frozenset[str] = frozenset({
     # RG2-41: chave que assina os QR de resultado e quando ela nasceu.
     "qr_hmac_key",
     "qr_hmac_key_created_at",
+    # Padrões de fábrica que este banco já recebeu (nomes, em JSON): renomear um
+    # deles não o traz de volta na próxima abertura.
+    "seeded_learning_levels",
+    "seeded_certificate_templates",
 })
 
 # Gravadas protegidas pela DPAPI; lidas já decifradas (RG2-41).
