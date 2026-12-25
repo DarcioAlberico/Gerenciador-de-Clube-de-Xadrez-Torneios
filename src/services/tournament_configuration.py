@@ -37,6 +37,9 @@ STRUCTURAL_SETTINGS: tuple[str, ...] = (
     "team_tiebreak_sequence",
 )
 
+# As que mudam a posição das equipes, que pesa na escolha dos confrontos seguintes.
+_POSICAO_DAS_EQUIPES = frozenset({"tiebreak_engine", "team_tiebreak_sequence"})
+
 _ROTULOS_ESTRUTURAIS = {
     "initial_order": "ordem inicial",
     "acceleration_method": "aceleração",
@@ -184,12 +187,18 @@ def plan_tournament_configuration(
         mudancas = mudancas_estruturais(ajustes_atuais, ajustes_pedidos, ajustes_validados)
         if mudancas:
             campos = ", ".join(_ROTULOS_ESTRUTURAIS.get(campo, campo) for campo in mudancas)
+            emparceira = (
+                "Em torneio por equipes, a posição entra no emparceiramento: os confrontos da "
+                "próxima rodada também podem mudar. "
+                if not _POSICAO_DAS_EQUIPES.isdisjoint(mudancas)
+                else ""
+            )
             confirmacoes.append(
                 Confirmacao(
                     tipo=TIPO_MUDANCA_ESTRUTURAL,
                     mensagem=(
                         f"O torneio já tem rodada gerada e você está mudando: {campos}. "
-                        "Isso muda a classificação já publicada. Informe o motivo da mudança "
+                        f"Isso muda a classificação já publicada. {emparceira}Informe o motivo da mudança "
                         "para registrar na auditoria."
                     ),
                     exige_motivo=True,

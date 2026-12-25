@@ -173,6 +173,18 @@ class PlanoPuroTest(unittest.TestCase):
             with self.subTest(depois=depois):
                 self.assertEqual([TIPO_MUDANCA_ESTRUTURAL], plano(antes, depois))
 
+    def test_troca_do_motor_avisa_que_o_emparceiramento_de_equipes_pode_mudar(self) -> None:
+        def aviso(campo: str, valor: str) -> str:
+            (item,) = self._plano(rodadas_geradas=1, ajustes_pedidos={campo: valor}, ajustes_validados={campo: valor})
+            return item.mensagem
+
+        for campo, valor in (
+            ("tiebreak_engine", "albericus"),
+            ("team_tiebreak_sequence", _extenso("game_points", "wins")),
+        ):
+            self.assertIn("os confrontos da próxima rodada também podem mudar", aviso(campo, valor))
+        self.assertNotIn("confrontos", aviso("tiebreak_sequence", _extenso("wins")))
+
     def test_campo_que_a_tela_nao_enviou_nao_conta_como_mudanca(self) -> None:
         plano = self._plano(
             rodadas_geradas=1,
