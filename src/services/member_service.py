@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
 
-from src.domain.dates import Data, parse_date
+from src.domain.dates import Ano, Data, parse_date
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.constants import *
 from src.services.categories import normalized_sex
@@ -122,13 +122,15 @@ class GuardianService:
 
     @staticmethod
     def _is_minor(birth_date: str) -> bool:
-        value = birth_date.strip()
-        if not value:
+        nascimento = parse_date(birth_date, permite_ano=True)
+        if isinstance(nascimento, Ano):
+            # Só com o ano, conta como menor quem PODE ser menor: vale o último
+            # dia do ano. Avisar à toa custa menos que calar sobre um menor.
+            born = date(nascimento.valor, 12, 31)
+        elif isinstance(nascimento, Data):
+            born = nascimento.valor
+        else:
             return False
-        nascimento = parse_date(value)
-        if not isinstance(nascimento, Data):
-            return False
-        born = nascimento.valor
         today = date.today()
         age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
         return age < 18
@@ -291,6 +293,10 @@ class MemberService:
             "player_ids": registered_player_ids,
         }
 
+    _INDIVIDUAL_RESULT_KEYS = (
+        "points", "position", "performance", "rounds_played", "wins", "draws", "losses", "byes", "last_result",
+    )
+
     def tournament_history(self, member_id: int) -> list[dict[str, Any]]:
         if not self.db.get_member(member_id):
             raise AppError("Membro não encontrado.")
@@ -299,6 +305,21 @@ class MemberService:
         history = []
         for registration in self.db.list_member_tournament_players(member_id):
             tournament_id = int(registration["tournament_id"])
+            entry = {
+                "tournament_id": tournament_id,
+                "player_id": registration["id"],
+                "name": registration["tournament_name"],
+                "status": registration["tournament_status"],
+                "start_date": registration["tournament_start_date"],
+                "player_rating": int(registration.get("rating") or 0),
+                "player_status": registration.get("player_status", ""),
+            }
+            tournament = self.db.get_tournament(tournament_id) or {}
+            if tournament.get("competition_type") == "team":
+                # As mesas das equipes não passam pela classificação individual,
+                # que daria 0 ponto e uma posição a quem talvez tenha vencido.
+                history.append({**entry, **dict.fromkeys(self._INDIVIDUAL_RESULT_KEYS, "")})
+                continue
             standing = next(
                 (
                     item
@@ -316,13 +337,7 @@ class MemberService:
 
             history.append(
                 {
-                    "tournament_id": tournament_id,
-                    "player_id": registration["id"],
-                    "name": registration["tournament_name"],
-                    "status": registration["tournament_status"],
-                    "start_date": registration["tournament_start_date"],
-                    "player_rating": int(registration.get("rating") or 0),
-                    "player_status": registration.get("player_status", ""),
+                    **entry,
                     "points": standing["points"] if standing else 0.0,
                     "position": standing["position"] if standing else "",
                     "performance": standing["performance"] if standing else "",

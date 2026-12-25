@@ -210,13 +210,15 @@ def form_texts(member: Mapping[str, Any]) -> dict[str, str]:
 
 
 def history_row(item: Mapping[str, Any]) -> tuple[Any, ...]:
-    campanha = f"{item.get('wins', 0)}/{item.get('draws', 0)}/{item.get('losses', 0)}/{item.get('byes', 0)}"
+    # Torneio por equipes vem com os números em branco: não há campanha a mostrar.
+    rodadas = item.get("rounds_played", 0)
+    campanha = "" if rodadas == "" else "/".join(str(item.get(k, 0)) for k in ("wins", "draws", "losses", "byes"))
     return (
         item.get("name") or "",
         item.get("status") or "",
         item.get("points") if item.get("points") is not None else "",
         item.get("position") or "",
-        item.get("rounds_played") or 0,
+        rodadas,
         campanha,
         item.get("last_result") or "",
     )
