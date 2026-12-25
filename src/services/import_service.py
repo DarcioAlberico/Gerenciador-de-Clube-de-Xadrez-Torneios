@@ -767,15 +767,14 @@ class ImportService:
         }
         return mapping.get(normalized, normalized if normalized in MEMBER_STATUSES else "active")
 
-    @atomic
     def _import_player_rows(
         self,
         tournament_id: int,
         rows: list[tuple[int, dict[str, Any]]],
         path: Path,
     ) -> dict[str, Any]:
-        """Grava os jogadores das linhas, todos ou nenhum: uma falha no meio desfaz os anteriores."""
-        imported = 0
+        """Lê todas as linhas antes de gravar: a transação não segura o banco durante a leitura."""
+        payloads: list[dict[str, Any]] = []
         errors: list[str] = []
 
         for line_number, row in rows:
@@ -783,10 +782,16 @@ class ImportService:
             if parsed["errors"]:
                 errors.extend(f"Linha {line_number}: {error}." for error in parsed["errors"])
                 continue
-            self.db.create_player(tournament_id=tournament_id, **parsed["payload"])
-            imported += 1
+            payloads.append(parsed["payload"])
 
-        return {"imported": imported, "errors": errors}
+        self._create_players(tournament_id, payloads)
+        return {"imported": len(payloads), "errors": errors}
+
+    @atomic
+    def _create_players(self, tournament_id: int, payloads: list[dict[str, Any]]) -> None:
+        """Grava os jogadores, todos ou nenhum: uma falha no meio desfaz os anteriores."""
+        for payload in payloads:
+            self.db.create_player(tournament_id=tournament_id, **payload)
 
     def _read_tabular(self, source: str | Path) -> dict[str, Any]:
         """Lê CSV/XLS/XLSX (arquivo ou URL CSV publicada) e devolve
