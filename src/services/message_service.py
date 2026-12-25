@@ -11,7 +11,7 @@ import webbrowser
 
 from src.domain.phone import whatsapp_number
 from src.services.constants import AppError
-from src.services.mail_failure import MailConnectionError, failure_reason, stops_the_batch
+from src.services.mail_failure import MailConnectionError, connection_failure_reason, failure_reason, stops_the_batch
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +61,9 @@ class MessageService:
         msg.attach(MIMEText(body, 'plain'))
 
         with self:
+            connection = self._live_connection()
             try:
-                self._live_connection().send_message(msg)
+                connection.send_message(msg)
             except Exception as exc:
                 logger.warning("E-mail não enviado: %r", exc)
                 texto = f"Erro ao enviar e-mail: {failure_reason(exc)}"
@@ -81,7 +82,11 @@ class MessageService:
                 if self._connection.rset()[0] == 250:
                     return self._connection
             self._drop_connection()
-        self._connection = self._connect()
+        try:
+            self._connection = self._connect()
+        except Exception as exc:
+            logger.warning("Conexão de e-mail não aberta: %r", exc)
+            raise MailConnectionError(f"Erro ao enviar e-mail: {connection_failure_reason(exc)}") from exc
         return self._connection
 
     def _connect(self) -> smtplib.SMTP:

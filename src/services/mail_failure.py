@@ -18,6 +18,7 @@ class MailConnectionError(AppError):
 
 
 def stops_the_batch(error: Exception) -> bool:
+    """Para a falha ao mandar a mensagem; a de abrir a conexão para o lote sempre."""
     if isinstance(
         error,
         (
@@ -52,7 +53,26 @@ def failure_reason(error: Exception) -> str:
         return f"o servidor recusou este endereço{_quoted(*answer)}; confira o e-mail no cadastro"
     if isinstance(error, smtplib.SMTPDataError):
         return f"o servidor recusou a mensagem{_quoted(error.smtp_code, error.smtp_error)}"
-    return next((text for kind, text in _REASONS if isinstance(error, kind)), str(error))
+    if isinstance(error, smtplib.SMTPNotSupportedError):
+        return "o servidor não aceita acento no endereço"
+    return _known_reason(error) or str(error)
+
+
+def connection_failure_reason(error: Exception) -> str:
+    """O motivo de não abrir a conexão; o mesmo tipo de erro, na mensagem, é outra coisa."""
+    if isinstance(error, smtplib.SMTPNotSupportedError):
+        return "o servidor não oferece conexão segura com senha nesta porta (confira a porta: 465 ou 587)"
+    if isinstance(error, UnicodeError):
+        return "o servidor, o usuário ou a senha tem um caractere que o servidor não aceita"
+    if known := _known_reason(error):
+        return known
+    if isinstance(error, smtplib.SMTPResponseException):
+        return f"não foi possível abrir a conexão{_quoted(error.smtp_code, error.smtp_error)}"
+    return f"não foi possível abrir a conexão ({error})"
+
+
+def _known_reason(error: Exception) -> str:
+    return next((text for kind, text in _REASONS if isinstance(error, kind)), "")
 
 
 def _quoted(code: int, answer: bytes | str) -> str:
