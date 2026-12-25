@@ -440,7 +440,11 @@ class OfficialRatingService:
         payloads: list[dict[str, Any]] = []
         errors: list[str] = []
         for line_number, row in enumerate(rows, start=2):
-            payload = map_row(row, federation, mapping)
+            try:
+                payload = map_row(row, federation, mapping)
+            except AppError as exc:
+                errors.append(f"Linha {line_number}: {exc}.")
+                continue
             if payload is None or not payload.get("name"):
                 errors.append(f"Linha {line_number}: jogador sem nome.")
                 continue

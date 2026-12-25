@@ -6,7 +6,7 @@ em vez de embutir o formato de dezenas de federações, mantemos um registro
 semeado (extensível pelo usuário) e um mapeador de linhas que aceita aliases
 comuns ou um mapa explícito campo→coluna.
 
-Módulo **puro** (só stdlib). O rating nacional da federação entra em
+Módulo **puro** (sem banco nem arquivo). O rating nacional da federação entra em
 ``national_rating``/``standard_rating`` (espelho), mantendo o mesmo shape de
 payload de :meth:`OfficialRatingService._official_payload`.
 """
@@ -14,6 +14,9 @@ payload de :meth:`OfficialRatingService._official_payload`.
 from __future__ import annotations
 
 from typing import Any
+
+from src.services.constants import AppError
+from src.services.numeric_fields import rating_cell
 
 # Registro semeado de federações estrangeiras (código FIDE de 3 letras).
 # ``url`` opcional habilita o download direto; vazio = só import por arquivo.
@@ -63,16 +66,6 @@ def seed_federations() -> dict[str, dict[str, str]]:
     return {code: dict(info) for code, info in FOREIGN_FEDERATIONS.items()}
 
 
-def _parse_int(value: Any) -> int:
-    text = str(value or "").strip()
-    if not text:
-        return 0
-    try:
-        return int(float(text))
-    except ValueError:  # silencioso: número ilegível da lista estrangeira vale 0 (a importação trata 0 como sem rating)
-        return 0
-
-
 def _pick(row: dict[str, str], field: str, mapping: dict[str, str] | None) -> str:
     if mapping and mapping.get(field):
         header = str(mapping[field]).strip().lower()
@@ -91,7 +84,8 @@ def map_row(
     """Mapeia uma linha (cabeçalhos já em minúsculas) para o payload oficial.
 
     ``mapping`` opcional é campo→cabeçalho explícito; sem ele, usa ``COLUMN_ALIASES``.
-    Devolve ``None`` quando não há nome reconhecível.
+    Devolve ``None`` quando não há nome reconhecível; rating ilegível levanta
+    ``AppError``, para a linha não entrar como se o jogador não tivesse rating.
     """
     normalized = {str(key).strip().lower(): ("" if value is None else str(value)) for key, value in row.items()}
     fed_code = normalize_federation_code(federation) or normalize_federation_code(_pick(normalized, "federation", mapping))
@@ -106,7 +100,9 @@ def map_row(
     if not name:
         return None
 
-    rating = _parse_int(_pick(normalized, "rating", mapping))
+    rating, rating_error = rating_cell(_pick(normalized, "rating", mapping), "rating")
+    if rating_error:
+        raise AppError(rating_error)
     external_id = _pick(normalized, "external_id", mapping) or _pick(normalized, "fide_id", mapping)
 
     return {
