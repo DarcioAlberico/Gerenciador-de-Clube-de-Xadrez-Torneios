@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from unittest import mock
 
 from src.core.database import Database
 from src.domain.dates import DateError
@@ -134,6 +135,25 @@ class AvisoDoMuralTest(_Caso):
         with self.db.connect() as conexao:
             validades = {linha[0] for linha in conexao.execute("SELECT expiration_date FROM announcements")}
         self.assertEqual({"2026-11-05", "10/2026"}, validades)
+
+
+class EventosIguaisNoMesmoInstanteTest(_Caso):
+    """O relógio do Windows repete a hora por vários instantes: ela não distingue dois eventos."""
+
+    def test_correcao_e_relogio_repetidos_gravam_os_dois(self) -> None:
+        torneio = self.db.create_tournament("Torneio")
+        agora = datetime(2026, 12, 25, 10, 0, 0)
+        with mock.patch(
+            "src.core.database_sync_audit.datetime", create=True
+        ) as relogio, mock.patch.object(
+            self.db, "now", return_value="2026-12-25 10:00:00"
+        ):
+            relogio.now.return_value = agora
+            for _ in range(2):
+                self.db.create_audit_event("result_corrected", tournament_id=torneio, after={"r": "1-0"})
+                self.db.create_clock_event(torneio, "time_warning", board_number=1)
+        self.assertEqual(2, len(self.db.list_audit_events(torneio, action="result_corrected")))
+        self.assertEqual(2, len(self.db.list_clock_events(torneio)))
 
 
 class ApagarApostilaTest(_Caso):

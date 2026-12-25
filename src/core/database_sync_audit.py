@@ -10,8 +10,8 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
-from datetime import datetime
 from typing import Any, Mapping
+from uuid import uuid4
 
 from ._database_base import _DatabaseInfra
 from .operator import SYSTEM_ACTOR
@@ -135,19 +135,7 @@ class AuditMixin(_DatabaseInfra):
     ) -> int:
         payload_json = self._canonical_json(payload)
         now = self.now()
-        event_seed = self._canonical_json(
-            {
-                "tournament_id": tournament_id,
-                "round_id": round_id,
-                "pairing_id": pairing_id,
-                "event_type": event_type,
-                "device_id": device_id,
-                "source": source,
-                "occurred_at": occurred_at or now,
-                "payload_hash": self._hash_payload(payload_json),
-            }
-        )
-        event_id = self._hash_payload(f"{event_seed}:{datetime.now().timestamp()}")
+        event_id = uuid4().hex  # a hora repete por vários instantes no Windows
         with self.connect() as connection:
             cursor = connection.execute(
                 """
@@ -232,20 +220,7 @@ class AuditMixin(_DatabaseInfra):
         resolved_actor, resolved_role = (actor.strip(), role.strip())
         if not resolved_actor and not resolved_role:
             resolved_actor, resolved_role = self._operator_context()
-        event_seed = self._canonical_json(
-            {
-                "action": action,
-                "tournament_id": tournament_id,
-                "round_id": round_id,
-                "entity_type": entity_type,
-                "entity_id": entity_id,
-                "before": before,
-                "after": after,
-                "metadata": metadata,
-                "created_at": self.now(),
-            }
-        )
-        event_id = self._hash_payload(f"{event_seed}:{datetime.now().timestamp()}")
+        event_id = uuid4().hex  # a hora repete por vários instantes no Windows
         with self.connect() as connection:
             cursor = connection.execute(
                 """
