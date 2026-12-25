@@ -5,7 +5,7 @@ desfazer (RGS-21). Os métodos continuam no app com o mesmo nome.
 """
 from __future__ import annotations
 
-from src.services.pairing.bye_policy import bye_restore_error
+from src.services.pairing.bye_policy import BYE_BOARD_SUGGESTION, bye_board_result_error, bye_restore_error
 
 from ...components import (
     choice_dialog,
@@ -60,6 +60,11 @@ class ResultEntryMixin:
                 raise AppError("Resultado inválido.")
                 
             if pairing_detail and pairing_detail.get("row_type") == "individual_pairing" and pairing_detail.get("is_bye"):
+                erro = bye_board_result_error(result)
+                if erro:
+                    # Antes do aviso: "Realmente editar" ofereceria o que o serviço recusa.
+                    self.result_option.set(pairing_detail.get("result") or "")
+                    raise AppError(erro, suggestion=BYE_BOARD_SUGGESTION)
                 # Determine default bye result
                 round_data = self.db.get_round(int(pairing_detail["round_id"]))
                 round_number = int(round_data["number"]) if round_data else 1

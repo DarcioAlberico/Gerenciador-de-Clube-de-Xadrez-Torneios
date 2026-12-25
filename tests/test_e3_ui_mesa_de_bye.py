@@ -73,3 +73,19 @@ class ResultadoAntigoTest(_MesaDeByeTestCase):
         self.assertEqual([], dialogo.revert_buttons)
         textos = [w.cget("text") for w in descendentes(dialogo) if isinstance(w, ctk.CTkLabel)]
         self.assertTrue(any("não cabe em mesa de bye" in str(texto) for texto in textos), textos)
+
+
+class ResultadoRecusadoTest(_MesaDeByeTestCase):
+    def test_recusa_antes_de_perguntar_e_devolve_o_campo(self) -> None:
+        self.app.show_pairings()
+        with mock.patch.object(self.app, "_prompt_bye_edit_warning", return_value="edit") as pergunta:
+            for resultado in ("0-1", "1/2-1/2", "0F-0F", "0F-1F"):
+                self._lanca(self.bye, resultado)
+                self.assertIn("mesa é de bye", self.erros[-1])
+                self.assertEqual("BYE", self.app.result_option.get())
+            pergunta.assert_not_called()
+            self.assertEqual("BYE", self.db.get_pairing(self.bye)["result"])
+            # O que a mesa aceita continua perguntando.
+            self._lanca(self.bye, "1-0")
+            pergunta.assert_called_once_with("BYE", "1-0")
+        self.assertEqual("1-0", self.db.get_pairing(self.bye)["result"])
