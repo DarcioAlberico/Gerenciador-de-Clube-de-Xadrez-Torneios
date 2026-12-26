@@ -8,13 +8,18 @@ import secrets
 import shutil
 import sqlite3
 import unicodedata
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Mapping, TYPE_CHECKING
 
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
+from src.domain.dates import normalize_date
 from src.services.constants import *
 from src.services.permissions import requires
+from src.services.scheduled_outcome import ScheduledOutcome, outcome_notices
+from src.services.security_service import SecurityService
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -25,7 +30,6 @@ if TYPE_CHECKING:
     from src.services.event_service import EventService, CalendarService
     from src.services.education_service import TrainingService, ExerciseService, LibraryService, LearningLevelService
     from src.services.inventory_service import InventoryService
-    from src.services.security_service import SecurityService
     from src.services.export_service import ExportService, ImportService, CertificateService
     from src.services.rating_service import OfficialRatingService, InternalRatingService
     from src.services.dashboard_service import DashboardService, CommunicationService
@@ -72,6 +76,16 @@ class DashboardService:
             "defaulters_count": len(defaulters)
         }
 
+@dataclass
+class _Batch:
+    """O que aconteceu com um lote de e-mails."""
+
+    sent_count: int = 0
+    failed: list[dict[str, Any]] = field(default_factory=list)
+    connection_error: str = ""
+    interrupted: bool = False
+
+
 class CommunicationService:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -88,7 +102,7 @@ class CommunicationService:
             "title": title,
             "content": content,
             "category": str(data.get("category", "general")).strip(),
-            "expiration_date": str(data.get("expiration_date", "")).strip()
+            "expiration_date": normalize_date(data.get("expiration_date"))
         }
 
         if announcement_id:
@@ -133,6 +147,24 @@ class CommunicationService:
         )
 
     @requires("member_write")
+    def send_single_email(self, message_service: Any, to_email: str, subject: str, body: str) -> None:
+        """E-mail avulso pela conta do clube, com o rastro que o disparo em massa deixa.
+
+        Enviado, entra na auditoria (o destinatário pode não ser membro) e no
+        histórico de cada membro que tem esse e-mail. Falha de envio sobe.
+        """
+        to_email, subject, body = to_email.strip(), subject.strip(), body.strip()
+        if not to_email or not subject or not body:
+            raise ValueError("Destinatário, assunto e mensagem são obrigatórios.")
+        message_service.send_email(to_email, subject, body)
+        SecurityService(self.db).audit(
+            "email_sent", entity_type="communication", description=f"E-mail avulso para {to_email}: {subject}"
+        )
+        for member in self.db.list_members(active_only=False):
+            if str(member.get("email") or "").strip().casefold() == to_email.casefold():
+                self._log_communication(int(member["id"]), subject, body)
+
+    @requires("member_write")
     def bulk_email_members(
         self,
         message_service: Any,
@@ -144,43 +176,49 @@ class CommunicationService:
         class_id: int | None = None,
         member_type: str = "",
     ) -> dict[str, Any]:
-        """Disparo pedido na tela. Ver `_send_to_members`, que devolve o resumo."""
-        return self._send_to_members(
-            message_service, subject, body,
-            active_only=active_only, club_id=club_id, class_id=class_id, member_type=member_type,
-        )
-
-    def _send_to_members(
-        self,
-        message_service: Any,
-        subject: str,
-        body: str,
-        *,
-        active_only: bool = True,
-        club_id: int | None = None,
-        class_id: int | None = None,
-        member_type: str = "",
-    ) -> dict[str, Any]:
         """Dispara o mesmo e-mail para um publico-alvo de membros e registra cada
-        envio bem-sucedido em `communication_logs`.
+        entrega em `communication_logs` assim que ela acontece.
 
-        O publico vem de `list_members` (filtros `active_only`/`club_id`/
-        `class_id`) e pode ser refinado por `member_type`. Membros sem e-mail são
-        contados em `skipped_no_email` e nunca contam como falha de envio. Devolve
-        um resumo com `sent_count`, `failed_count`, `skipped_no_email`,
-        `recipients_total` e a lista `failed` (motivo por destinatário)."""
+        O público é o de `_resolve_recipients`. Membros sem e-mail são contados em
+        `skipped_no_email` e nunca contam como falha de envio. Devolve um resumo
+        com `sent_count`, `failed_count`, `skipped_no_email`, `recipients_total` e
+        a lista `failed` (motivo por destinatário)."""
         subject = (subject or "").strip()
         body = (body or "").strip()
         if not subject or not body:
             raise ValueError("Assunto e mensagem são obrigatórios.")
 
-        members = self.db.list_members(
-            active_only=active_only, club_id=club_id, class_id=class_id
+        recipients, skipped_no_email = self._resolve_recipients(
+            active_only=active_only, club_id=club_id, class_id=class_id, member_type=member_type
         )
+        batch = self._deliver(
+            message_service, recipients, subject, body,
+            on_sent=lambda member_id: self._log_communication(member_id, subject, body),
+        )
+        return {
+            "sent_count": batch.sent_count,
+            "failed_count": len(batch.failed),
+            "skipped_no_email": skipped_no_email,
+            "recipients_total": len(recipients),
+            "failed": batch.failed,
+        }
+
+    def _resolve_recipients(
+        self,
+        *,
+        active_only: bool = True,
+        club_id: int | None = None,
+        class_id: int | None = None,
+        member_type: str = "",
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Os membros do público que têm e-mail, e quantos ficaram de fora por não ter.
+
+        O público vem de `list_members` (filtros `active_only`/`club_id`/
+        `class_id`) e pode ser refinado por `member_type`."""
         member_type = (member_type or "").strip()
         recipients: list[dict[str, Any]] = []
         skipped_no_email = 0
-        for member in members:
+        for member in self.db.list_members(active_only=active_only, club_id=club_id, class_id=class_id):
             if member_type and str(member.get("member_type") or "") != member_type:
                 continue
             email = str(member.get("email") or "").strip()
@@ -190,27 +228,40 @@ class CommunicationService:
             recipients.append(
                 {"member_id": int(member["id"]), "email": email, "name": member.get("name", "")}
             )
+        return recipients, skipped_no_email
 
-        if not recipients:
-            return {
-                "sent_count": 0,
-                "failed_count": 0,
-                "skipped_no_email": skipped_no_email,
-                "recipients_total": 0,
-                "failed": [],
-            }
+    @staticmethod
+    def _deliver(
+        message_service: Any,
+        recipients: list[dict[str, Any]],
+        subject: str,
+        body: str,
+        *,
+        on_sent: Callable[[int], object],
+        keep_going: Callable[[], bool] = lambda: True,
+    ) -> _Batch:
+        """Um destinatário por vez, gravando a entrega antes de sair a próxima.
 
-        result = message_service.send_bulk_email(recipients, subject, body)
-        for recipient in result["sent"]:
-            self._log_communication(int(recipient["member_id"]), subject, body)
-
-        return {
-            "sent_count": result["sent_count"],
-            "failed_count": result["failed_count"],
-            "skipped_no_email": skipped_no_email,
-            "recipients_total": len(recipients),
-            "failed": result["failed"],
-        }
+        Se o programa cai no meio, o que foi entregue está gravado. Quem quer uma
+        conexão só para o lote abre o carteiro com ``with``.
+        """
+        batch = _Batch()
+        for index, recipient in enumerate(recipients):
+            if not keep_going():
+                batch.interrupted = True
+                break
+            result = message_service.send_bulk_email([recipient], subject, body)
+            for sent in result["sent"]:
+                on_sent(int(sent["member_id"]))
+                batch.sent_count += 1
+            batch.failed.extend(result["failed"])
+            batch.connection_error = str(result.get("connection_error") or "")
+            if batch.connection_error:
+                batch.failed.extend(
+                    {"recipient": waiting, "error": batch.connection_error} for waiting in recipients[index + 1 :]
+                )
+                break
+        return batch
 
     # --- Mensagens agendadas ---------------------------------------------
     # Atenção: num desktop offline, mensagens agendadas só disparam enquanto o
@@ -276,59 +327,89 @@ class CommunicationService:
 
     @requires("member_write")
     def cancel_scheduled_message(self, message_id: int) -> None:
-        self.db._update("scheduled_messages", int(message_id), {"status": "cancelled"})
+        if not self.db.cancel_scheduled_message(int(message_id)):
+            raise AppError("Esta mensagem já saiu ou já foi cancelada.")
+
+    @requires("member_write")
+    def retry_scheduled_message(self, message_id: int) -> None:
+        """Devolve à fila uma mensagem que falhou; quem já recebeu não recebe de novo."""
+        if not self.db.reopen_scheduled_message(int(message_id)):
+            raise AppError("Esta mensagem não está mais entre as que falharam.")
+
+    def due_scheduled_message_ids(self) -> set[int]:
+        return {int(message["id"]) for message in self.db.list_due_scheduled_messages(self.db.now())}
 
     def dispatch_due_scheduled_messages(
-        self, message_service: Any, now: str | None = None
+        self,
+        message_service: Any,
+        now: str | None = None,
+        *,
+        keep_going: Callable[[], bool] = lambda: True,
     ) -> list[dict[str, Any]]:
         """Envia as mensagens pendentes cujo horário já chegou (`scheduled_at <=
-        now`). Cada mensagem e marcada como `sent` (com resumo) ou `failed` (com
-        erro, inclusive quando nenhum destinatário recebeu); uma falha numa
-        mensagem não impede as demais.
+        now`), pulando quem já recebeu cada uma. O desfecho (`sent` só quando não
+        faltou ninguém) é o de `ScheduledOutcome`; a falha de uma mensagem não
+        impede as demais, e o que o operador precisa saber vai para `db.notices`.
+
+        `keep_going` é consultado antes de cada destinatário. Quando diz não (o
+        programa está fechando), a mensagem segue pendente e a próxima abertura
+        continua dali. O mesmo vale para a que foi cancelada no meio.
 
         Sem `@requires`: quem chama é o relógio do app, não o operador logado —
         a permissão foi conferida em `schedule_email`."""
-        now = now or self.db.now()
-        due = self.db._fetch_all(
-            "SELECT * FROM scheduled_messages "
-            "WHERE status = 'pending' AND scheduled_at <= ? ORDER BY scheduled_at ASC",
-            (now,),
-        )
         dispatched: list[dict[str, Any]] = []
-        for message in due:
-            kwargs: dict[str, Any] = {"active_only": True}
-            kind = str(message.get("audience_kind") or "all_active")
-            value = str(message.get("audience_value") or "")
-            if kind == "class" and value:
-                kwargs["class_id"] = int(value)
-            elif kind == "member_type" and value:
-                kwargs["member_type"] = value
+        outcomes: list[ScheduledOutcome] = []
+        for message in self.db.list_due_scheduled_messages(now or self.db.now()):
+            message_id = int(message["id"])
+
+            def still_wanted(message_id: int = message_id) -> bool:
+                return keep_going() and self.db.is_scheduled_message_pending(message_id)
+
             try:
-                summary = self._send_to_members(
-                    message_service, message["subject"], message["body"], **kwargs
-                )
-                nobody_got_it = summary["failed"] and not summary["sent_count"]
-                status = "failed" if nobody_got_it else "sent"
-                self.db._update(
-                    "scheduled_messages",
-                    int(message["id"]),
-                    {
-                        "status": status,
-                        "error": str(summary["failed"][0]["error"]) if nobody_got_it else "",
-                        "sent_at": self.db.now(),
-                        "result_summary": (
-                            f"enviados={summary['sent_count']} "
-                            f"falhas={summary['failed_count']} "
-                            f"sem_email={summary['skipped_no_email']}"
-                        ),
-                    },
-                )
-                dispatched.append({"id": int(message["id"]), "status": status, "summary": summary})
+                outcome = self._dispatch_scheduled(message_service, message, still_wanted)
             except Exception as exc:
-                self.db._update(
-                    "scheduled_messages",
-                    int(message["id"]),
-                    {"status": "failed", "error": str(exc), "sent_at": self.db.now()},
-                )
-                dispatched.append({"id": int(message["id"]), "status": "failed", "error": str(exc)})
+                logger.exception("Mensagem agendada %s interrompida", message_id)
+                reached = len(self.db.list_scheduled_deliveries(message_id))
+                outcome = ScheduledOutcome(message["subject"], reached, stopped_by=str(exc) or repr(exc))
+            if outcome is None or not self.db.close_scheduled_message(
+                message_id, outcome.status, outcome.error, outcome.summary
+            ):
+                continue
+            outcomes.append(outcome)
+            dispatched.append({"id": message_id, "status": outcome.status, "summary": asdict(outcome)})
+        for notice in outcome_notices(outcomes):
+            self.db.notices.add(notice)
         return dispatched
+
+    def _dispatch_scheduled(
+        self, message_service: Any, message: dict[str, Any], keep_going: Callable[[], bool]
+    ) -> ScheduledOutcome | None:
+        """O desfecho desta mensagem, ou ``None`` se o disparo parou antes do fim."""
+        message_id, subject, body = int(message["id"]), str(message["subject"]), str(message["body"])
+        audience: dict[str, Any] = {}
+        kind, value = str(message.get("audience_kind") or "all_active"), str(message.get("audience_value") or "")
+        if kind == "class" and value:
+            audience["class_id"] = int(value)
+        elif kind == "member_type" and value:
+            audience["member_type"] = value
+        recipients, skipped_no_email = self._resolve_recipients(**audience)
+        already = self.db.list_scheduled_deliveries(message_id)
+
+        def record(member_id: int) -> None:
+            with self.db.transaction():
+                self.db.create_scheduled_delivery(message_id, member_id)
+                self._log_communication(member_id, subject, body)
+
+        batch = self._deliver(
+            message_service,
+            [recipient for recipient in recipients if recipient["member_id"] not in already],
+            subject,
+            body,
+            on_sent=record,
+            keep_going=keep_going,
+        )
+        if batch.interrupted:
+            return None
+        return ScheduledOutcome(
+            subject, len(already) + batch.sent_count, skipped_no_email, batch.failed, batch.connection_error
+        )

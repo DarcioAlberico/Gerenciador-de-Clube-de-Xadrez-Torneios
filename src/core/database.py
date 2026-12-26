@@ -24,6 +24,7 @@ from .database_inventory import InventoryMixin
 from .database_learning_levels import LearningLevelMixin
 from .database_members import MemberMixin
 from .database_referees import RefereesMixin
+from .database_scheduled_messages import ScheduledMessagesMixin
 from .database_schema import CREATE_INDEXES_SQL, CREATE_TABLES_SQL
 from .database_sync_audit import AuditMixin
 from .database_tournament_core import TournamentCoreMixin
@@ -425,6 +426,10 @@ APP_SETTING_KEYS: frozenset[str] = frozenset({
     # RG2-41: chave que assina os QR de resultado e quando ela nasceu.
     "qr_hmac_key",
     "qr_hmac_key_created_at",
+    # Padrões de fábrica que este banco já recebeu (nomes, em JSON): renomear um
+    # deles não o traz de volta na próxima abertura.
+    "seeded_learning_levels",
+    "seeded_certificate_templates",
 })
 
 # Gravadas protegidas pela DPAPI; lidas já decifradas (RG2-41).
@@ -446,9 +451,10 @@ class Database(
     LearningLevelMixin,
     InventoryMixin,
     RefereesMixin,
+    ScheduledMessagesMixin,
     UiPrefsMixin,
 ):
-    SCHEMA_VERSION = 63
+    SCHEMA_VERSION = 64
 
     def __init__(
         self,

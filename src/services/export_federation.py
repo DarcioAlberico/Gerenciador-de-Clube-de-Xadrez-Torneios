@@ -34,6 +34,7 @@ from src.services.norms.it3 import build_certificate as build_it3_certificate
 from src.services.norms.it3_pdf import write_it3_pdf
 from src.services.norms.report import norm_candidates
 from src.services.pairing.tiebreak_engine import legacy_engine_note
+from src.services.podium_poster import write_podium_poster
 from src.services.prizes import PRIZE_KINDS, PRIZE_POLICIES, allocate_prizes
 from src.services.text_ascii import headers_to_ascii
 from src.services.trf_layout import (
@@ -402,7 +403,7 @@ class FederationReportsMixin:
         path = Path(file_path)
         if path.suffix.lower() != ".pdf":
             raise AppError("Pôster do pódio deve ser exportado em PDF.")
-        self._write_podium_poster_pdf(path, self._podium_data(tournament_id))
+        write_podium_poster(path, self._podium_data(tournament_id))
         logger.info("Poster do podio gerado: %s", path)
 
     def export_tiebreak_report(self, tournament_id: int, file_path: str | Path) -> None:

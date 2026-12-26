@@ -100,3 +100,4 @@ class ComunicacaoTest(JanelaTestCase):
         self.clica("Enviar E-mail")
         self.assertEqual([], self.erros)
         self.assertEqual([("pai@exemplo.org", "smtp.exemplo.org", 465)], self.enviados)
+        self.assertEqual(1, len(self.db.list_audit_logs(action="email_sent")), "o avulso passa pelo serviço")

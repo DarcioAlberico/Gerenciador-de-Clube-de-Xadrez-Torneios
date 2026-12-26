@@ -16,8 +16,10 @@ from ..support import (
 )
 from src.services.rating.history import rating_history_lines
 from ..components import Dialog, FormStack, WrapRow, actions_bar, danger_button, debounce, while_alive
+from .shared.filters import add_date_filter, add_labeled_date_filter, on_period_change
 from .shared.options import OptionMenuState, club_label
-from .shared.tables import reload_id_options, select_row
+from .shared.record_form import after_save
+from .shared.tables import reload_id_options
 
 
 # Sub-mixin de Admin: calendário, ranking interno e comunicações.
@@ -91,12 +93,8 @@ class CalendarRankingMixin:
             width=240,
             grow=True,
         )
-        start_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text="Início", width=120), width=120
-        )
-        end_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text="Fim", width=120), width=120
-        )
+        start_filter = add_date_filter(self, controls, "Início")
+        end_filter = add_date_filter(self, controls, "Fim")
         status_filter = controls.add(
             ctk.CTkOptionMenu(
                 controls.frame,
@@ -242,10 +240,12 @@ class CalendarRankingMixin:
             load_tournament_options(event.get("tournament_id"))
 
         def save_event() -> None:
+            editing = selected_event_id["value"]
             try:
-                event_id = self.event_service.save_event(event_payload(), selected_event_id["value"])
+                event_id = self.event_service.save_event(event_payload(), editing)
                 load_events()
-                select_row(events_tree, event_id, on_event_select, clear_form)
+                after_save(events_tree, event_id, editing=editing, reopen=on_event_select, clear=clear_form)
+                self._show_toast("Evento salvo.", kind="success")
             except Exception as exc:
                 self._show_error(exc)
 
@@ -256,7 +256,9 @@ class CalendarRankingMixin:
                     raise AppError("Selecione um torneio.")
                 event_id = self.event_service.sync_tournament_event(tournament_id)
                 load_events()
-                select_row(events_tree, event_id, on_event_select, clear_form)
+                # O evento do torneio não fica aberto: o próximo cadastro o trocaria.
+                after_save(events_tree, event_id, editing=None, reopen=on_event_select, clear=clear_form)
+                self._show_toast("Torneio sincronizado com o calendário.", kind="success")
             except Exception as exc:
                 self._show_error(exc)
 
@@ -273,8 +275,7 @@ class CalendarRankingMixin:
         controls.bind_to(self.content)
         events_tree.bind("<<TreeviewSelect>>", on_event_select)
         search_entry.bind("<KeyRelease>", debounce(search_entry, load_events))
-        start_filter.bind("<KeyRelease>", debounce(start_filter, load_events))
-        end_filter.bind("<KeyRelease>", debounce(end_filter, load_events))
+        on_period_change((start_filter, end_filter), load_events)
         status_filter.configure(command=lambda _value: load_events())
 
         clear_form()
@@ -337,16 +338,8 @@ class CalendarRankingMixin:
             width=240,
             grow=True,
         )
-        start_filter = toolbar.add_field(
-            "Início",
-            lambda parent: ctk.CTkEntry(parent, placeholder_text="AAAA-MM-DD", width=115),
-            width=115,
-        )
-        end_filter = toolbar.add_field(
-            "Fim",
-            lambda parent: ctk.CTkEntry(parent, placeholder_text="AAAA-MM-DD", width=115),
-            width=115,
-        )
+        start_filter = add_labeled_date_filter(self, toolbar, "Início")
+        end_filter = add_labeled_date_filter(self, toolbar, "Fim")
         status_option = toolbar.add_field(
             "Situação",
             lambda parent: ctk.CTkOptionMenu(parent, values=["Ativos", "Todos"], width=120),
@@ -434,32 +427,22 @@ class CalendarRankingMixin:
             value = category_option.get()
             return "" if value == "Todas" else value
 
+        def ranking_filters() -> dict[str, Any]:
+            """Os filtros da tela: os mesmos na tabela, no arquivo e na impressão."""
+            return {
+                "category": selected_category(),
+                "active_only": status_option.get() == "Ativos",
+                "club_id": selected_club_id(),
+                "class_id": selected_class_id(),
+                "start_date": start_filter.get(),
+                "end_date": end_filter.get(),
+                "query": search_entry.get(),
+            }
+
         def load_ranking() -> None:
             tree.delete(*tree.get_children())
             ranking_member_map.clear()
-            query = search_entry.get().strip().casefold()
-            ranking = self.internal_rating_service.ranking(
-                category=selected_category(),
-                active_only=status_option.get() == "Ativos",
-                club_id=selected_club_id(),
-                class_id=selected_class_id(),
-                start_date=start_filter.get(),
-                end_date=end_filter.get(),
-            )
-            for item in ranking:
-                searchable = " ".join(
-                    [
-                        str(item.get("name") or ""),
-                        str(item.get("club_name") or ""),
-                        str(item.get("class_name") or ""),
-                        str(item.get("category") or ""),
-                        str(item.get("age_category") or ""),
-                        str(item.get("rating_category") or ""),
-                        str(item.get("prize_tags") or ""),
-                    ]
-                ).casefold()
-                if query and query not in searchable:
-                    continue
+            for item in self.internal_rating_service.ranking(**ranking_filters()):
                 delta = int(item["last_delta"] or 0)
                 row_id = tree.insert(
                     "",
@@ -532,8 +515,8 @@ class CalendarRankingMixin:
 
         def export_ranking() -> None:
             try:
-                category = selected_category()
-                safe_category = self._safe_filename(category or "geral", "geral")
+                filters = ranking_filters()  # lidos aqui: a tarefa roda fora da thread da tela
+                safe_category = self._safe_filename(filters["category"] or "geral", "geral")
                 file_path = filedialog.asksaveasfilename(
                     title="Exportar ranking interno",
                     initialdir=str(self._default_export_dir()),
@@ -552,14 +535,7 @@ class CalendarRankingMixin:
                 if path.suffix.lower() not in {".csv", ".xlsx", ".pdf"}:
                     path = path.with_suffix(".xlsx")
                 self._run_background(
-                    lambda: self.export_service.export_internal_ranking_report(
-                        path,
-                        category=category,
-                        club_id=selected_club_id(),
-                        class_id=selected_class_id(),
-                        start_date=start_filter.get(),
-                        end_date=end_filter.get(),
-                    ),
+                    lambda: self.export_service.export_internal_ranking_report(path, **filters),
                     lambda _result: self._show_info(f"Relatório exportado:\n{path}"),
                     "Exportando ranking interno...",
                     busy_widget=ranking_buttons.get("export"),
@@ -571,20 +547,13 @@ class CalendarRankingMixin:
             try:
                 import tempfile
                 import os
-                category = selected_category()
+                filters = ranking_filters()  # lidos aqui: a tarefa roda fora da thread da tela
                 fd, temp_path_str = tempfile.mkstemp(suffix=".pdf")
                 os.close(fd)
                 path = Path(temp_path_str)
 
                 self._run_background(
-                    lambda: self.export_service.export_internal_ranking_report(
-                        path,
-                        category=category,
-                        club_id=selected_club_id(),
-                        class_id=selected_class_id(),
-                        start_date=start_filter.get(),
-                        end_date=end_filter.get(),
-                    ),
+                    lambda: self.export_service.export_internal_ranking_report(path, **filters),
                     lambda _result: self._print_document(path),
                     "Preparando impressão...",
                     busy_widget=ranking_buttons.get("print"),
@@ -616,8 +585,7 @@ class CalendarRankingMixin:
         class_option.configure(command=lambda _value: load_ranking())
         status_option.configure(command=lambda _value: load_ranking())
         search_entry.bind("<KeyRelease>", debounce(search_entry, load_ranking))
-        start_filter.bind("<KeyRelease>", debounce(start_filter, load_ranking))
-        end_filter.bind("<KeyRelease>", debounce(end_filter, load_ranking))
+        on_period_change((start_filter, end_filter), load_ranking)
         tree.bind("<Double-1>", lambda _event: show_rating_history())
         category_option.set("Todas")
         status_option.set("Ativos")

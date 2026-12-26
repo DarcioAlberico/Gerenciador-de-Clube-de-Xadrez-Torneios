@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.services.pdf_fonts import fit_line
+
 from .layout import CM, compute_zones
 from .palettes import Palette
-from .renderer import CertificateContent, _wrap, footer_font_size
+from .renderer import MIN_NAME_SIZE, CertificateContent, _wrap, footer_font_size
 from .surface import DrawingSurface
 
 
@@ -26,7 +28,8 @@ def render_overlay(surface: DrawingSurface, palette: Palette, content: Certifica
     if content.intro:
         surface.text(cx, zones.hero_y + 1.1 * CM, content.intro,
                      font="Times-Italic", size=12, fill=palette.muted, anchor="middle")
-    surface.text(cx, zones.hero_y, content.name, font="Times-Roman", size=30, fill=palette.ink, anchor="middle")
+    name, size = fit_line(content.name, zones.safe_width, "Times-Roman", 30, min_size=MIN_NAME_SIZE)
+    surface.text(cx, zones.hero_y, name, font="Times-Roman", size=size, fill=palette.ink, anchor="middle")
 
     max_chars = max(20, int(zones.content_width / (12 * 0.52)))
     line_y = zones.hero_y - 1.35 * CM

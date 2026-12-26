@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from src.core.services import PairingService
+from src.domain.numbers import format_brl
 from src.ui.components import tree as tabela
 from tests.support.janela import JanelaTestCase
 
@@ -22,6 +23,19 @@ def test_ordem_numerica_texto_e_vazias_ao_fim() -> None:
     assert ["a", "c", "b"] == tabela.sorted_rows(linhas, reverse=True)
     assert ["y", "x"] == tabela.sorted_rows([("bia", "x"), ("Ana", "y")], reverse=False)
     assert [] == tabela.sorted_rows([], reverse=False)
+
+
+def test_porcentagem_ordena_por_valor() -> None:
+    linhas = [("100.0%", "cem"), ("9.5%", "nove"), ("62,5%", "sessenta"), ("0.0%", "zero")]
+    assert ["zero", "nove", "sessenta", "cem"] == tabela.sorted_rows(linhas, reverse=False)
+
+
+def test_dinheiro_ordena_por_valor() -> None:
+    valores = [90, 1500, -45.5, 120, 0]
+    linhas = [(format_brl(valor), str(valor)) for valor in valores]
+    assert ["-45.5", "0", "90", "120", "1500"] == tabela.sorted_rows(linhas, reverse=False)
+    # Coluna com um texto no meio continua por texto, sem perder linha.
+    assert 6 == len(tabela.sorted_rows([*linhas, ("R$ a combinar", "x")], reverse=False))
 
 
 @pytest.mark.gui

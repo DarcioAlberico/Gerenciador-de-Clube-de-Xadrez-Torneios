@@ -17,11 +17,12 @@ from src.services.pairing import (
     PLAYER_TIEBREAKS,
     TEAM_TIEBREAKS,
     parse_player_tiebreak_sequence,
-    parse_team_tiebreak_sequence,
     serialize_tiebreak_sequence,
 )
 from src.services.pairing.acceleration import acceleration_spec
+from src.services.pairing.tiebreak_criteria import effective_team_sequence
 from src.services.pairing.tiebreak_engine import LEGACY_ENGINE_CHOICE_HINT
+from src.services.pairing.tiebreak_engine_limits import informative_notes
 
 from ...components import form_of
 from ...i18n import t
@@ -99,8 +100,7 @@ class RulesTab:
                    TIEBREAK_ENGINES, s("tiebreak_engine", "gacrux"), "gacrux",
                    help_text=LEGACY_ENGINE_CHOICE_HINT)
 
-        # Bye SOLICITADO (ARB-04): vale para o individual. A ajuda quebra à mão —
-        # `note()` não tem `wraplength` e texto longo alarga o painel (B-8).
+        # Bye SOLICITADO (ARB-04): vale para o individual.
         pilha.section(t("tournament_settings.section.requested_byes"), help_text=t("tournament_settings.help.requested_byes"))
         for chave, rotulo, dica in requested_bye_fields():
             entrada = pilha.text(rotulo, placeholder=dica)
@@ -162,15 +162,17 @@ class RulesTab:
         self.tiebreak_editor = TiebreakSequenceEditor(
             tab, PLAYER_TIEBREAKS, DEFAULT_PLAYER_TIEBREAKS,
             [item["code"] for item in individual], {item["code"]: item.get("params", {}) for item in individual},
+            informative_notes(),
         )
         self.host._settings_stack(
             tab, self.tiebreak_editor, label=t("tournament_settings.section.tiebreaks"), section=True,
             help_text=t("tournament_settings.help.tiebreaks"),
         )
-        equipes = parse_team_tiebreak_sequence(settings.get("team_tiebreak_sequence"))
+        equipes = effective_team_sequence(settings)
         self.team_tiebreak_editor = TiebreakSequenceEditor(
             tab, TEAM_TIEBREAKS, DEFAULT_TEAM_TIEBREAKS,
             [item["code"] for item in equipes], {item["code"]: item.get("params", {}) for item in equipes},
+            informative_notes(team=True),
         )
         self.host._settings_stack(
             tab, self.team_tiebreak_editor, label=t("tournament_settings.section.team_tiebreaks"), section=True,

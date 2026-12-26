@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from ..support import (
     ACCENT_PRESET_LABELS,
     BG_COLOR_PRESET_LABELS,
@@ -29,6 +31,8 @@ from ..support import (
 )
 from ..components import clear_field_error, form_of, secondary_button, set_field_error, while_alive
 
+from src.services.official_records import official_import_text
+
 from .settings_certificates_ui import SettingsCertificatesMixin
 from .settings_reports_ui import SettingsReportsMixin
 from .settings_users_ui import SettingsUsersMixin
@@ -46,6 +50,18 @@ def _cloud_status_label(status: str) -> str:
     if status.startswith("error:"):
         return f"falha ao copiar ({status[len('error:'):].strip()})."
     return status or "sem informação."
+
+
+# O que pinta a tela inteira quando muda, com o valor de quem nunca escolheu.
+_THEME_DEFAULTS = {
+    "accent_preset": "blue", "bg_preset": "slate", "frame_bg_preset": "slate", "appearance_mode": "System",
+}
+
+
+def theme_changed(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
+    return any(
+        (before.get(chave) or padrao) != (after.get(chave) or padrao) for chave, padrao in _THEME_DEFAULTS.items()
+    )
 
 
 class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, SettingsUsersMixin):
@@ -167,14 +183,7 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                 # As linhas ignoradas entram no resultado (FED-05): antes elas
                 # eram descartadas em silêncio, e um arquivo truncado parecia uma
                 # importação completa.
-                on_success=lambda res: self._show_info(
-                    f"{res['imported']} jogadores da FIDE importados."
-                    + (
-                        "\n\nLinhas ignoradas:\n" + "\n".join(res["errors"])
-                        if res.get("errors")
-                        else ""
-                    )
-                ),
+                on_success=lambda res: self._show_info(official_import_text("FIDE", res)),
                 busy_message="Baixando lista da FIDE...",
                 busy_widget=fide_button,
             )
@@ -206,7 +215,7 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                 return
             self._run_background(
                 lambda: _import_cbx_file(path),
-                on_success=lambda res: self._show_info(f"{res['imported']} jogadores CBX importados!"),
+                on_success=lambda res: self._show_info(official_import_text("CBX", res)),
                 busy_message="Importando lista CBX...",
                 busy_widget=cbx_button,
             )
@@ -337,6 +346,9 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                 # Só a pasta nova é conferida: com a antiga fora do lugar, as
                 # outras configurações e o backup manual continuam funcionando.
                 backup_dir.mkdir(parents=True, exist_ok=True)
+            # Lido agora, e não quando a tela abriu: a segunda gravação na mesma
+            # tela compara com a primeira, e voltar ao tema original também repinta.
+            antes = self.db.get_app_settings()
             self.db.save_app_settings(
                 {
                     "appearance_mode": appearance_values[appearance_option.get()],
@@ -355,20 +367,15 @@ class SettingsPagesMixin(SettingsReportsMixin, SettingsCertificatesMixin, Settin
                     "backup_retention_count": retention_entry.get(),
                 }
             )
-            ctk.set_appearance_mode(appearance_values[appearance_option.get()])
-            self._apply_app_settings()
-            self._configure_tree_style(register_callback=False)
-
-            _needs_rebuild = (
-                settings.get("accent_preset", "blue") != _new_accent
-                or settings.get("bg_preset", "slate") != _new_bg
-                or settings.get("frame_bg_preset", "slate") != _new_frame_bg
-                or settings.get("appearance_mode", "System") != appearance_values[appearance_option.get()]
-            )
-            if _needs_rebuild:
+            if theme_changed(antes, self.db.get_app_settings()):
                 # Algum preset de cor mudou: reestiliza o que já é na tela.
                 # Nada é destruído, então a tela continua onde estava (F1.2).
+                # Só ele: aplicar o tema antes estragava o retrato que diz quais
+                # botões seguiam o tema anterior, e eles ficavam na cor velha.
                 self._rebuild_ui_after_theme_change()
+            else:
+                self._apply_app_settings()
+                self._configure_tree_style(register_callback=False)
 
             self.status_label.configure(text=f"Banco: {Path(self.db.db_path).name}")
             load_backups()

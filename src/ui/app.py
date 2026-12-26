@@ -107,7 +107,7 @@ from .ctk_patches import aplicar_patches_ctk
 from .form_layout import FORM_PANEL_WIDTH
 from .navigation import by_group as nav_by_group
 from .layout import wrap_positions
-from .mail_settings import mail_service
+from .scheduled_dispatch import ScheduledEmailDispatch
 from .shell import AppShell
 from .screens.tournaments import TournamentPagesMixin
 from .screens.reports import ReportPagesMixin
@@ -237,6 +237,7 @@ class AlbericusApp(
         self.pairing_row_map: dict[str, int] = {}
         self.pairing_detail_map: dict[str, dict[str, Any]] = {}
         self.local_result_server: LocalResultServer | None = None
+        self._scheduled_dispatch = ScheduledEmailDispatch(self.db, self.communication_service)
         self._scheduled_dispatch_job: str | None = None
         self._arbitration_refresh_job: str | None = None
         self._notice_pump = OperatorNoticePump(self)
@@ -266,6 +267,7 @@ class AlbericusApp(
             logger.exception("Falha ao revisar as datas legadas na abertura")
 
     def _on_closing(self) -> None:
+        self._scheduled_dispatch.stop()
         try:
             # RG2-44: fluxo do sistema; o árbitro também sai com backup.
             self.security_service.shutdown_backup()
@@ -287,11 +289,15 @@ class AlbericusApp(
         if self.local_result_server is not None:
             self.local_result_server.stop()
         self.destroy()
+        # Com a janela já fechada: dá tempo de gravar o destinatário da vez.
+        self._scheduled_dispatch.wait(self._SCHEDULED_DISPATCH_CLOSING_SECONDS)
 
     # Intervalo do tick de mensagens agendadas (5 min). Num desktop offline, o
     # disparo só ocorre com o app aberto; a fila persistida garante que nada se
-    # perde, mas o envio fica para a próxima vez que o app estiver rodando.
+    # perde, mas o envio fica para a próxima vez que o app estiver rodando. A que
+    # falha fica na tela Comunicação, com o motivo, até alguém tentar de novo.
     _SCHEDULED_DISPATCH_INTERVAL_MS = 5 * 60 * 1000
+    _SCHEDULED_DISPATCH_CLOSING_SECONDS = 5.0
 
     def _start_scheduled_dispatch(self) -> None:
         """Dispara as mensagens agendadas vencidas na inicialização e reagenda um
@@ -337,15 +343,12 @@ class AlbericusApp(
         )
 
     def _dispatch_scheduled_messages_once(self) -> None:
-        """Roda o despacho da fila de mensagens agendadas. Nunca propaga erro: uma
-        falha de envio não pode derrubar a interface."""
+        """Começa o despacho da fila em segundo plano, se há o que mandar e nenhum
+        outro corre. Nunca propaga erro: não pode derrubar a interface."""
         try:
-            mailer = mail_service(self.db.get_app_settings())
-            results = self.communication_service.dispatch_due_scheduled_messages(mailer)
-            if results:
-                logger.info("Mensagens agendadas despachadas: %s", len(results))
-        except Exception as exc:
-            logger.error("Falha no despacho de mensagens agendadas: %s", exc)
+            self._scheduled_dispatch.start_if_due()
+        except Exception:
+            logger.exception("Falha ao iniciar o despacho de mensagens agendadas")
 
     # Login em duas faixas: marca a esquerda, formulário a direita (P2-6). A
     # janela antiga era 420x400 — o formulário ficava espremido e não sobrava
@@ -1330,14 +1333,15 @@ class AlbericusApp(
         start_row: int,
         padx: int = 16,
         required_action: str = "",
-    ) -> None:
-        """Empilha as ações do formulário em coluna.
+    ) -> list[Any]:
+        """Empilha as ações do formulário em coluna e devolve os botões, na mesma ordem.
 
         Aceita ``(rótulo, comando)`` como sempre e, desde a F5.6, também
         ``ActionGroup`` (vira menu recolhido) e ``DangerAction`` (cor de perigo,
         posição isolada). Chamadas antigas com lista plana seguem idênticas.
         """
         autorizado = not required_action or self.security_service.has_permission(required_action)
+        criados: list[Any] = []
         for offset, acao in enumerate(buttons):
             # O widget que dispara a ação (o botão, ou o gatilho do menu) fica
             # registrado enquanto ela roda: é ele o ``busy_widget`` natural (F5.9).
@@ -1358,6 +1362,7 @@ class AlbericusApp(
                 # o que existe, acinzentado. Desabilitar o gatilho esconderia a
                 # razão atrás de um botão morto.
                 widget.grid(row=start_row + offset, column=0, padx=padx, pady=pady, sticky="ew")
+                criados.append(widget)
                 continue
             if isinstance(acao, DangerAction):
                 widget = danger_button(
@@ -1370,5 +1375,7 @@ class AlbericusApp(
                 widget = ctk.CTkButton(parent, text=label, command=self._with_action_trigger(gatilho, command))
                 gatilho["widget"] = widget
             widget.grid(row=start_row + offset, column=0, padx=padx, pady=pady, sticky="ew")
+            criados.append(widget)
             if required_action:
                 self._disable_if_unauthorized(widget, required_action)
+        return criados

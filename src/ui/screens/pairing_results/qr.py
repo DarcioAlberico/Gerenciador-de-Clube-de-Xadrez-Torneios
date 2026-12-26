@@ -196,7 +196,7 @@ def choose_network_address(host: Any, server: LocalResultServer) -> bool:
         "Esta máquina está em mais de uma rede. Qual endereço os celulares devem usar? "
         "Escolha o da Wi-Fi do torneio.",
         options=[*opcoes, ("Cancelar", None, "secondary")],
-        default=enderecos[0],
+        default=None,  # Esc e o X cancelam: ninguém escolheu
     )
     if not escolha:
         return False

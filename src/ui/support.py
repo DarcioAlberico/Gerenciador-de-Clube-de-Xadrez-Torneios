@@ -566,6 +566,11 @@ def _unbind_exact(widget: Any, sequence: str, funcid: str) -> None:
 _DATA_INCOMPLETA = "data incompleta; use dd/mm/aaaa."
 _LARGURA_BOTAO_CALENDARIO = 22
 
+# O usuário mudou a data de um ``MaskedDateEntry``, por qualquer caminho: tecla,
+# colar, calendário, Hoje ou Limpar. Só sai quando o valor de ``get()`` muda, e
+# nunca quando é a tela que preenche o campo (``insert``/``delete``).
+DATE_CHANGED = "<<DateChanged>>"
+
 
 class MaskedDateEntry(ctk.CTkEntry):
     """Campo de data com máscara DD/MM/AAAA, seguindo o tema do app.
@@ -596,6 +601,7 @@ class MaskedDateEntry(ctk.CTkEntry):
         # Texto exibido como veio, fora da máscara: valor inválido gravado, ou
         # o ano sozinho. Qualquer edição recomeça a digitação do zero.
         self._literal = False
+        self._announced = ""  # o último valor que as telas conhecem
         self.calendar_button: ctk.CTkButton | None = None
         super().__init__(master, **kwargs)
         self._cal_popup: Toplevel | None = None
@@ -607,6 +613,7 @@ class MaskedDateEntry(ctk.CTkEntry):
         attach_field_states(self)
         try:
             self._entry.bind("<KeyPress>", self._on_key)
+            self._entry.bind("<KeyRelease>", self._announce_change)
             self._entry.bind("<Alt-KeyPress-Down>", self._on_alt_down)
             self._entry.bind("<FocusOut>", self._on_blur, add="+")
             self._entry.bind("<<Paste>>", self._on_paste)
@@ -703,6 +710,13 @@ class MaskedDateEntry(ctk.CTkEntry):
         self._set_text(text)
         self._refresh_error()
 
+    def _announce_change(self, _event: Any = None) -> None:
+        """Avisa ``DATE_CHANGED`` se o que o usuário fez mudou a data."""
+        valor = self.get()
+        if valor != self._announced:
+            self._announced = valor
+            self._entry.event_generate(DATE_CHANGED)
+
     def _show_value(self, raw: Any) -> None:
         resultado = parse_date(raw, permite_ano=self._permite_ano)
         if isinstance(resultado, Data):
@@ -764,11 +778,13 @@ class MaskedDateEntry(ctk.CTkEntry):
             return None
         if event.keysym in ("BackSpace", "Delete"):
             self._render("" if self._literal else self._current_digits()[:-1])
+            self._announce_change()
             return "break"
         char = event.char or (event.keysym if len(event.keysym) == 1 else "")
         if char and char.isdigit():
             base = "" if self._literal else self._current_digits()
             self._render(self._limit(base + char))
+            self._announce_change()
             return "break"
         if char and char.isprintable():
             return "break"  # bloqueia letras e simbolos
@@ -784,6 +800,7 @@ class MaskedDateEntry(ctk.CTkEntry):
         except Exception:
             text = ""
         self._show_value(text)
+        self._announce_change()
         return "break"
 
     def _on_blur(self, _event: Any = None) -> None:
@@ -910,6 +927,13 @@ class MaskedDateEntry(ctk.CTkEntry):
                     self._entry.focus_set()
                 except Exception:
                     pass  # silencioso: campo destruído antes do foco (nada a tratar)
+                self._announce_change()
+
+            def clear() -> None:
+                self._render("")
+                self._close_calendar()
+                self._entry.focus_set()
+                self._announce_change()
 
             cal.bind("<<CalendarSelected>>", choose)
 
@@ -922,7 +946,7 @@ class MaskedDateEntry(ctk.CTkEntry):
             ctk.CTkButton(
                 footer, text="Limpar", width=70, height=26,
                 fg_color=THEME_NEUTRAL, hover_color=THEME_NEUTRAL_HOVER,
-                command=lambda: (self.delete(0, "end"), self._close_calendar(), self._entry.focus_set()),
+                command=clear,
             ).pack(side="right")
 
             popup.update_idletasks()
@@ -951,11 +975,13 @@ class MaskedDateEntry(ctk.CTkEntry):
     # -- API compatível com CTkEntry --------------------------------------
     def insert(self, index: Any, value: Any) -> None:  # type: ignore[override]
         self._show_value(value)
+        self._announced = self.get()
 
     def delete(self, first_index: Any = 0, last_index: Any = None) -> None:  # type: ignore[override]
         self._literal = False
         super().delete(0, "end")
         self._set_valid(True)
+        self._announced = ""
 
     def get(self) -> str:  # type: ignore[override]
         resultado = self.value()

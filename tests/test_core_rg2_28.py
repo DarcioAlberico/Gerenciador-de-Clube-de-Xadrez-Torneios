@@ -10,6 +10,7 @@ import json
 import unittest
 from unittest import mock
 
+from src.core.operator import Operator
 from tests.support.core_service_base import CoreServiceTestCase
 
 
@@ -32,6 +33,12 @@ class ExcluirTorneioTest(CoreServiceTestCase):
         dados = json.loads(registro["metadata_json"])
         self.assertEqual({"players": 4, "rounds": 1, "closed_rounds": 1}, {k: dados[k] for k in ("players", "rounds", "closed_rounds")})
         self.assertIsNone(self.db.get_tournament(self.tournament_id))
+
+    def test_o_registro_diz_quem_excluiu(self) -> None:
+        self.db.set_operator(Operator(user_id=7, name="dora", role="admin"))
+        self.tournament_service.delete_tournament(self.tournament_id)
+        (registro,) = self.db.list_audit_logs(action="tournament_deleted")
+        self.assertEqual(("dora", "admin"), (registro["actor"], registro["role"]))
 
     def test_falha_no_backup_nao_exclui(self) -> None:
         with mock.patch.object(self.db, "backup", side_effect=OSError("disco cheio")):

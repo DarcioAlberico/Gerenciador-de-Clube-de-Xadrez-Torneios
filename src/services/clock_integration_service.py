@@ -5,6 +5,7 @@ from typing import Any, Protocol
 
 from src.core.database import Database
 from src.services.constants import AppError
+from src.services.pairing.arbitration import is_critical_time_warning
 from src.services.permissions import requires
 
 
@@ -53,6 +54,7 @@ class ClockIntegrationService:
             for plugin in sorted(self._plugins.values(), key=lambda item: item.plugin_id)
         ]
 
+    @requires("tournament_write")
     def record_manual_event(
         self,
         tournament_id: int,
@@ -79,6 +81,7 @@ class ClockIntegrationService:
             source="manual",
         )
 
+    @requires("tournament_write")
     def record_plugin_event(self, plugin_id: str, raw_event: dict[str, Any]) -> dict[str, Any]:
         settings = self.db.get_app_settings()
         if str(settings.get("device_integrations_enabled") or "0") not in {"1", "true", "True", "sim"}:
@@ -126,7 +129,7 @@ class ClockIntegrationService:
                 alerts.append(self._alert(event, "Queda de seta registrada. Conferir a mesa antes de lançar resultado."))
             elif event_type == "absence":
                 alerts.append(self._alert(event, "Ausência registrada. Confirmar regra de WO antes de lançar resultado."))
-            elif event_type == "time_warning" and int(event.get("seconds_remaining") or 999999) <= 60:
+            elif is_critical_time_warning(event):
                 alerts.append(self._alert(event, "Jogador com menos de 60 segundos informado pelo relógio."))
         return alerts
 

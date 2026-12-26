@@ -46,6 +46,8 @@ class DateColumn:
     # Coluna que identifica a linha para quem lê o relatório (nome do jogador,
     # do torneio...). Vazio = só o número da linha.
     name_column: str = ""
+    # Falso: converte, mas não cobra correção, porque nenhuma tela edita o valor.
+    reviewable: bool = True
 
 
 # A base oficial (`official_players`, `official_rating_snapshots`) fica de
@@ -66,6 +68,9 @@ DATE_COLUMNS: tuple[DateColumn, ...] = (
     DateColumn("round_schedule", "date", "Agenda de rodadas: data"),
     DateColumn("players", "birth_date", "Jogador: nascimento", True, "name"),
     DateColumn("members", "birth_date", "Sócio: nascimento", True, "name"),
+    DateColumn("members", "departure_date", "Sócio: saída", name_column="name"),
+    DateColumn("member_presences", "presence_date", "Presença de sócio: data"),
+    DateColumn("member_titles", "date_earned", "Título de sócio: data", True, "title_name"),
     DateColumn("member_class_enrollments", "start_date", "Matrícula: início"),
     DateColumn("member_class_enrollments", "end_date", "Matrícula: fim"),
     DateColumn("training_lists", "target_date", "Lista de treino: data alvo", name_column="name"),
@@ -73,7 +78,9 @@ DATE_COLUMNS: tuple[DateColumn, ...] = (
     DateColumn("exercise_attempts", "attempt_date", "Tentativa de exercício: data"),
     DateColumn("payments", "due_date", "Pagamento: vencimento", name_column="description"),
     DateColumn("payments", "payment_date", "Pagamento: data de pagamento", name_column="description"),
+    DateColumn("financial_transactions", "transaction_date", "Caixa: data do lançamento", name_column="description"),
     DateColumn("club_events", "event_date", "Evento: data", name_column="title"),
+    DateColumn("announcements", "expiration_date", "Aviso do mural: validade", name_column="title", reviewable=False),
     DateColumn("inventory_items", "acquisition_date", "Inventário: aquisição", name_column="name"),
     DateColumn("inventory_loans", "loan_date", "Empréstimo: data"),
     DateColumn("inventory_loans", "due_date", "Empréstimo: devolução prevista"),
@@ -135,6 +142,8 @@ def _scan(db: Any) -> tuple[list[DateToReview], list[_Conversion]]:
                 row_id, bruto = int(linha[0]), str(linha[1])
                 resultado = parse_date(bruto, permite_ano=spec.allows_year)
                 if isinstance(resultado, DataInvalida):
+                    if not spec.reviewable:
+                        continue
                     revisar.append(
                         DateToReview(
                             spec.table,

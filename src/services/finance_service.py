@@ -59,10 +59,22 @@ class FinanceService:
     @requires("finance_write")
     def save_payment(self, data: dict[str, Any], payment_id: int | None = None) -> int:
         payload = self._validated_payment_payload(data)
+        if payment_id and self._is_reversal(self.db.get_payment(payment_id), payload):
+            payload["payment_date"] = ""
         return save_record(
             payload, payment_id,
             get=self.db.get_payment, create=self.db.create_payment, update=self.db.update_payment,
             not_found="Pagamento não encontrado.", label="payment",
+        )
+
+    @staticmethod
+    def _is_reversal(saved: dict[str, Any] | None, payload: dict[str, Any]) -> bool:
+        """Pago que volta a dever com a mesma data: ela era do pagamento desfeito, e pagar de novo a repetiria."""
+        return bool(
+            saved
+            and saved["status"] == "paid"
+            and payload["status"] in {"pending", "late"}
+            and payload["payment_date"] == saved["payment_date"]
         )
 
     def mark_payment_paid(
@@ -206,10 +218,9 @@ class FinanceService:
         summary["net_balance"] = round(
             summary["paid_amount"] + summary["income_amount"] - summary["expense_amount"], 2
         )
-        summary["paid_amount"] = round(summary["paid_amount"], 2)
-        summary["income_amount"] = round(summary["income_amount"], 2)
-        summary["expense_amount"] = round(summary["expense_amount"], 2)
-        
+        for total in [chave for chave in summary if chave.endswith("_amount")]:
+            summary[total] = round(summary[total], 2)
+
         return summary
 
     def member_financial_status(self, member_id: int) -> dict[str, Any]:

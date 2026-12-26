@@ -46,9 +46,35 @@ def _ja_semeado(connection: sqlite3.Connection, tabela: str, nome: str) -> bool:
         is not None
     )
 
+
+def _padroes_a_semear(connection: sqlite3.Connection, tabela: str, nomes: list[str]) -> set[str]:
+    """Os padrões que este banco nunca recebeu, já anotados como recebidos.
+
+    As migrações rodam de novo a cada abertura. Sem a anotação, o padrão que o
+    usuário renomeou ("Iniciante" para "Peão") voltava na abertura seguinte. O
+    padrão que uma versão futura acrescentar não está na lista, e entra.
+    """
+    chave = f"seeded_{tabela}"
+    linha = connection.execute("SELECT value FROM app_settings WHERE key = ?", (chave,)).fetchone()
+    recebidos = set(json.loads(linha[0])) if linha else set()
+    novos = set(nomes) - recebidos
+    if novos:
+        connection.execute(
+            """
+            INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """,
+            (chave, json.dumps(sorted(recebidos | novos), ensure_ascii=False), datetime.now().isoformat(" ", "seconds")),
+        )
+    return {nome for nome in novos if not _ja_semeado(connection, tabela, nome)}
+
+
 class LegacyMigrations:
     def __init__(self, db) -> None:
         self.db = db
+        # Verdadeiro quando as migrações rodam só para conferir um banco que já
+        # passou por elas (toda abertura do programa).
+        self._reabertura = False
 
     def _schema_migrations(self) -> dict[int, Callable[[sqlite3.Connection], None]]:
         return {
@@ -115,9 +141,11 @@ class LegacyMigrations:
             61: self._migrate_to_v61,
             62: self._migrate_to_v62,
             63: self._migrate_to_v63,
+            64: self._migrate_to_v64,
         }
 
     def _ensure_current_schema(self, connection: sqlite3.Connection) -> None:
+        self._reabertura = True
         if self.db.SCHEMA_VERSION >= 1:
             self._migrate_to_v1(connection)
         if self.db.SCHEMA_VERSION >= 2:
@@ -244,6 +272,8 @@ class LegacyMigrations:
             self._migrate_to_v62(connection)
         if self.db.SCHEMA_VERSION >= 63:
             self._migrate_to_v63(connection)
+        if self.db.SCHEMA_VERSION >= 64:
+            self._migrate_to_v64(connection)
 
     def _migrate_to_v1(self, connection: sqlite3.Connection) -> None:
         now = self.db.now()
@@ -313,7 +343,12 @@ class LegacyMigrations:
         connection.execute("CREATE INDEX IF NOT EXISTS idx_players_official_ids ON players(fide_id, cbx_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_pairings_white_player ON pairings(white_player_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_pairings_black_player ON pairings(black_player_id)")
-        self._refresh_competition_categories(connection)
+        # A idade do sócio muda com o ano, então a dele é refeita a cada abertura. A
+        # do jogador é do torneio: `refresh_player_categories` a refaz quando o
+        # edital muda, e abrir o programa não altera torneio encerrado.
+        self._refresh_member_categories(connection)
+        if not self._reabertura:
+            self._refresh_player_categories(connection)
 
         for tournament in connection.execute("SELECT id, rounds_count FROM tournaments").fetchall():
             self._ensure_tournament_settings(connection, int(tournament["id"]))
@@ -927,8 +962,11 @@ class LegacyMigrations:
             """,
             (now, now),
         )
+        a_semear = _padroes_a_semear(
+            connection, "certificate_templates", [str(modelo["name"]) for modelo in DEFAULT_CERTIFICATE_TEMPLATES]
+        )
         for template in DEFAULT_CERTIFICATE_TEMPLATES:
-            if _ja_semeado(connection, "certificate_templates", template["name"]):
+            if template["name"] not in a_semear:
                 continue
             connection.execute(
                 """
@@ -1060,8 +1098,9 @@ class LegacyMigrations:
                 ON members(learning_level_id, status, name)
             """
         )
+        a_semear = _padroes_a_semear(connection, "learning_levels", [nome for nome, _ in DEFAULT_LEARNING_LEVELS])
         for index, (name, description) in enumerate(DEFAULT_LEARNING_LEVELS, start=1):
-            if _ja_semeado(connection, "learning_levels", name):
+            if name not in a_semear:
                 continue
             connection.execute(
                 """
@@ -1222,7 +1261,7 @@ class LegacyMigrations:
                 (tournament_id, round_number, now),
             )
 
-    def _refresh_competition_categories(self, connection: sqlite3.Connection) -> None:
+    def _refresh_member_categories(self, connection: sqlite3.Connection) -> None:
         member_rows = connection.execute(
             """
             SELECT m.*, c.name AS club_name, c.city AS club_city
@@ -1256,6 +1295,7 @@ class LegacyMigrations:
                 ),
             )
 
+    def _refresh_player_categories(self, connection: sqlite3.Connection) -> None:
         player_rows = connection.execute("SELECT * FROM players").fetchall()
         for player_row in player_rows:
             player = dict(player_row)
@@ -2604,6 +2644,24 @@ class LegacyMigrations:
               )
             """,
             (self.db.now(),),
+        )
+
+    def _migrate_to_v64(self, connection: sqlite3.Connection) -> None:
+        """Quem já recebeu cada mensagem agendada, gravado na hora da entrega.
+
+        ``communication_logs`` não serve: não guarda de qual agendamento veio.
+        """
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS scheduled_message_deliveries (
+                message_id INTEGER NOT NULL,
+                member_id INTEGER NOT NULL,
+                sent_at TEXT NOT NULL,
+                PRIMARY KEY (message_id, member_id),
+                FOREIGN KEY (message_id) REFERENCES scheduled_messages(id) ON DELETE CASCADE,
+                FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+            )
+            """
         )
 
     def _acentuar_semeado(

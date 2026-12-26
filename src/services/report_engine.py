@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.core.database import Database
+from src.domain.dates import date_text_br
+from src.domain.numbers import format_brl
 from src.services.constants import AppError
 from src.services.pdf_fonts import install_pdf_fonts
 
@@ -85,7 +87,7 @@ class ReportEngine:
             c.setFont("Helvetica-Bold", 16)
             c.drawString(50, 800, "DEMONSTRATIVO DO RESULTADO DO EXERCÍCIO (DRE)")
             c.setFont("Helvetica", 12)
-            c.drawString(50, 780, f"Período: {start_date or 'Início'} a {end_date or 'Hoje'}")
+            c.drawString(50, 780, f"Período: {date_text_br(start_date) or 'Início'} a {date_text_br(end_date) or 'Hoje'}")
             
             y = 740
             c.setFont("Helvetica-Bold", 14)
@@ -94,7 +96,7 @@ class ReportEngine:
             c.setFont("Helvetica", 12)
             for cat, amount in sorted(income_by_cat.items(), key=lambda x: -x[1]):
                 c.drawString(70, y, f"- {cat}")
-                c.drawRightString(500, y, f"R$ {amount:,.2f}")
+                c.drawRightString(500, y, format_brl(amount))
                 y -= 20
                 if y < 100:
                     c.showPage()
@@ -102,7 +104,7 @@ class ReportEngine:
                     
             c.setFont("Helvetica-Bold", 12)
             c.drawString(70, y, "TOTAL DE RECEITAS")
-            c.drawRightString(500, y, f"R$ {total_income:,.2f}")
+            c.drawRightString(500, y, format_brl(total_income))
             y -= 40
             
             c.setFont("Helvetica-Bold", 14)
@@ -111,7 +113,7 @@ class ReportEngine:
             c.setFont("Helvetica", 12)
             for cat, amount in sorted(expense_by_cat.items(), key=lambda x: -x[1]):
                 c.drawString(70, y, f"- {cat}")
-                c.drawRightString(500, y, f"R$ {amount:,.2f}")
+                c.drawRightString(500, y, format_brl(amount))
                 y -= 20
                 if y < 100:
                     c.showPage()
@@ -119,14 +121,14 @@ class ReportEngine:
                     
             c.setFont("Helvetica-Bold", 12)
             c.drawString(70, y, "TOTAL DE DESPESAS")
-            c.drawRightString(500, y, f"R$ {total_expense:,.2f}")
+            c.drawRightString(500, y, format_brl(total_expense))
             y -= 40
             
             c.line(50, y, 500, y)
             y -= 25
             c.setFont("Helvetica-Bold", 14)
             c.drawString(50, y, "RESULTADO LÍQUIDO")
-            c.drawRightString(500, y, f"R$ {net_balance:,.2f}")
+            c.drawRightString(500, y, format_brl(net_balance))
             
             c.save()
             logger.info("DRE gerado: %s", output_path)

@@ -10,6 +10,7 @@ from ..support import (
     ttk,
 )
 from ..components import Dialog, FormStack, actions_bar
+from src.config.permissions import ROLES_AWAITING_OWN_DATA_FILTER
 
 
 class SettingsUsersMixin:
@@ -174,13 +175,16 @@ class SettingsUsersMixin:
             # texto limpo, num diálogo aberto na tela do clube.
             pwd_entry = pilha.text("Senha Provisória", placeholder="Senha inicial", show="*")
             role_var = ctk.StringVar(value="teacher")
-            pilha.select("Perfil", list(OPERATOR_ROLE_VALUES.keys()), variable=role_var)
+            oferecidos = [
+                label for label, role in OPERATOR_ROLE_VALUES.items() if role not in ROLES_AWAITING_OWN_DATA_FILTER
+            ]
+            pilha.select("Perfil", oferecidos, variable=role_var)
 
             def save():
                 try:
                     self.security_service.create_user(
                         username=user_entry.get().strip(),
-                        password_raw=pwd_entry.get().strip(),
+                        password_raw=pwd_entry.get(),  # sem strip: o login compara como foi digitada (RG2-37)
                         role=OPERATOR_ROLE_VALUES.get(role_var.get(), "teacher")
                     )
                     load_users()
@@ -195,6 +199,14 @@ class SettingsUsersMixin:
             if not selected:
                 return
             uid = user_ids[selected[0]]
+            nome = users_tree.item(selected[0], "values")[0]
+            if not self._confirm_action(
+                "Excluir usuário",
+                f"Excluir o usuário {nome}?\n\nEle deixa de entrar no programa, e isso não se desfaz: "
+                "para voltar, é preciso criar outro com nova senha.",
+                danger=True,
+            ):
+                return
             try:
                 self.security_service.delete_user(uid)
                 load_users()
@@ -214,7 +226,7 @@ class SettingsUsersMixin:
 
             def save():
                 try:
-                    self.security_service.update_user_password(uid, pwd_entry.get().strip())
+                    self.security_service.update_user_password(uid, pwd_entry.get())  # sem strip (RG2-37)
                     pwd_dlg.close()
                     self._show_toast("Senha atualizada.", kind="success")
                 except Exception as e:

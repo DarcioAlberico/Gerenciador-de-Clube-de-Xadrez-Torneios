@@ -12,7 +12,25 @@ src.core.database_tournament_core.default_pairing_system /
 default_tiebreak_engine, então basta defini-las aqui, antes de qualquer torneio
 ser criado.
 """
+import atexit
+import logging
 import os
+import shutil
+import tempfile
+
+# Antes de importar o programa: as pastas padrão (banco, backups, logs) nascem
+# daqui. Sem isto, todo teste que cria um Database sem dizer a pasta de backups
+# gravava as cópias na pasta REAL de quem roda a suíte (19 mil arquivos, 17 GB).
+_DADOS = tempfile.mkdtemp(prefix="albericus_testes_")
+os.environ["ALBERICUS_DATA_DIR"] = _DADOS
+
+
+def _apagar_dados() -> None:
+    logging.shutdown()  # o app.log aberto prenderia a pasta no Windows
+    shutil.rmtree(_DADOS, ignore_errors=True)
+
+
+atexit.register(_apagar_dados)
 
 os.environ.setdefault("ALBERICUS_DEFAULT_PAIRING_SYSTEM", "fide_dutch")
 os.environ.setdefault("ALBERICUS_DEFAULT_TIEBREAK_ENGINE", "albericus")

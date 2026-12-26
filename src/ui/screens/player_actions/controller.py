@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from src.services.constants import AppError
+from src.services.official_records import merge_official_records
 from src.services.pairing.participation import STATUS_ACTIVE
 
 from .state import SCOPE_ROUND
@@ -127,14 +128,14 @@ class PlayerActionsController:
         return self.service.late_entry_plan(int(tournament_id), per_round_points)
 
     def official_lookup(self, identifier: str) -> dict[str, Any] | None:
-        """Registro da base oficial (FIDE, depois CBX) para o ID digitado."""
+        """O jogador nas listas oficiais, pelo ID digitado (FIDE, depois CBX)."""
         limpo = (identifier or "").strip()
         if not limpo:
             return None
         for chave in ("fide_id", "cbx_id"):
-            achado = self.db.find_latest_official_player(**{chave: limpo})
+            achado = merge_official_records(self.db.list_official_matches(**{chave: limpo}))
             if achado:
-                return dict(achado)
+                return achado
         return None
 
     def register_late_entry(

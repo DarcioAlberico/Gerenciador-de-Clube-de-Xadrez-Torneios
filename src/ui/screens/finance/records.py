@@ -16,7 +16,8 @@ import customtkinter as ctk
 
 from ...components import DangerAction, FormStack
 from .controller import FinanceController
-from ..shared.tables import fill_entries, make_tree, select_row, selected_id
+from ..shared.record_form import after_save
+from ..shared.tables import fill_entries, make_tree, selected_id
 from .state import FinanceState
 
 FIELD_WIDTH = 260
@@ -154,13 +155,14 @@ class RecordTab:
     # ---- Ações ------------------------------------------------------------ #
 
     def _save(self) -> None:
+        editando = self.selected
         try:
             record_id = self.save()
         except Exception as exc:
             self.host._show_error(exc)
             return
         self._changed()
-        select_row(self.tree, record_id, self._on_select, self.clear_form)
+        after_save(self.tree, record_id, editing=editando, reopen=self._on_select, clear=self.clear_form)
         self.host._show_toast(self.messages()["saved"], kind="success")
 
     def _delete(self) -> None:

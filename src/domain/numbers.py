@@ -153,6 +153,16 @@ def format_brl(valor: object) -> str:
     return f"{sinal}R$ {milhar},{centavos}"
 
 
+def parse_brl(texto: str) -> float | None:
+    """O valor de um texto de ``format_brl`` ("-R$ 1.234,56"); ``None`` se não é um."""
+    if "R$" not in texto:
+        return None
+    try:
+        return parse_decimal_br(texto.replace("R$", "", 1).replace("- ", "-", 1))
+    except NumberError:  # silencioso: texto com R$ que não é valor vale "não é dinheiro" (a coluna ordena por texto)
+        return None
+
+
 def _br(numero: float) -> str:
     return str(int(numero)) if float(numero).is_integer() else f"{numero:g}".replace(".", ",")
 

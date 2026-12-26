@@ -31,7 +31,9 @@ from ...support import (
     THEME_TEXT_SUB,
     font_kpi_value,
 )
+from ..shared.filters import add_date_filter, on_period_change
 from ..shared.options import OptionMenuState
+from ..shared.record_form import after_save
 from ..shared.tables import button_column, fill_entries, make_tree, select_row, selected_id
 from .controller import FinanceController
 from .state import (
@@ -160,12 +162,8 @@ class MembershipsTab:
         self.search_entry = controls.add(
             ctk.CTkEntry(controls.frame, placeholder_text=t("finance.filter.search")), width=240, grow=True
         )
-        self.start_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text=t("finance.filter.start"), width=120), width=120
-        )
-        self.end_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text=t("finance.filter.end"), width=120), width=120
-        )
+        self.start_filter = add_date_filter(host, controls, t("finance.filter.start"))
+        self.end_filter = add_date_filter(host, controls, t("finance.filter.end"))
         self.status_filter = controls.add(
             ctk.CTkOptionMenu(
                 controls.frame,
@@ -187,8 +185,8 @@ class MembershipsTab:
 
         self.plans_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_plan_select())
         self.payments_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_payment_select())
-        for filtro in (self.search_entry, self.start_filter, self.end_filter):
-            filtro.bind("<KeyRelease>", debounce(filtro, self.reload_payments))
+        self.search_entry.bind("<KeyRelease>", debounce(self.search_entry, self.reload_payments))
+        on_period_change((self.start_filter, self.end_filter), self.reload_payments)
 
     # ---- Leitura ---------------------------------------------------------- #
 
@@ -230,7 +228,7 @@ class MembershipsTab:
             linhas = self.controller.payment_rows(
                 self.search_entry.get(), self.start_filter.get(), self.end_filter.get(), self.status_filter_value()
             )
-        except Exception as exc:  # data de filtro inválida: o serviço recusa e a tela avisa
+        except Exception as exc:
             self.host._show_error(exc)
             return
         for valores, marcas in linhas:
@@ -308,35 +306,41 @@ class MembershipsTab:
             return None
 
     def _save_plan(self) -> None:
-        plan_id = self._attempt(lambda: self.controller.save_plan(self.current_plan_form(), self.state.plan_id))
+        editando = self.state.plan_id
+        plan_id = self._attempt(lambda: self.controller.save_plan(self.current_plan_form(), editando))
         if plan_id:
-            self._after_plan_change(plan_id)
+            self._after_plan_change(plan_id, editando)
+            self.host._show_toast(t("finance.plan.toast.saved"), kind="success")
 
     def _toggle_plan(self) -> None:
         plan_id = self._attempt(lambda: self.controller.toggle_plan(self.state.plan_id))
         if plan_id:
-            self._after_plan_change(plan_id)
+            self._after_plan_change(plan_id, plan_id)
 
-    def _after_plan_change(self, plan_id: int) -> None:
+    def _after_plan_change(self, plan_id: int, editando: int | None) -> None:
         # O plano do lançamento aberto continua escolhido: recarregar o menu sem
         # dizer qual é o trocava por "Sem plano", e o próximo salvar gravava isso.
         plano_do_lancamento = self.plans.id_for(self.plan_option.get())
         self.reload_plans()
         self.reload_plan_options(plano_do_lancamento)
-        select_row(self.plans_tree, plan_id, self._on_plan_select, self.clear_plan_form)
+        after_save(
+            self.plans_tree, plan_id, editing=editando, reopen=self._on_plan_select, clear=self.clear_plan_form
+        )
 
-    def _after_payment_change(self, payment_id: int | None) -> None:
+    def _reload_payment_tables(self) -> None:
         self.reload_payments()
         self.reload_plans()
-        if payment_id:
-            select_row(self.payments_tree, payment_id, self._on_payment_select, self.clear_payment_form)
 
     def _save_payment(self) -> None:
-        payment_id = self._attempt(
-            lambda: self.controller.save_payment(self.current_payment_form(), self.state.payment_id)
-        )
+        editando = self.state.payment_id
+        payment_id = self._attempt(lambda: self.controller.save_payment(self.current_payment_form(), editando))
         if payment_id:
-            self._after_payment_change(payment_id)
+            self._reload_payment_tables()
+            after_save(
+                self.payments_tree, payment_id, editing=editando,
+                reopen=self._on_payment_select, clear=self.clear_payment_form,
+            )
+            self.host._show_toast(t("finance.payment.toast.saved"), kind="success")
 
     def _mark_paid(self) -> None:
         def marcar() -> int:
@@ -350,7 +354,8 @@ class MembershipsTab:
 
         payment_id = self._attempt(marcar)
         if payment_id:
-            self._after_payment_change(payment_id)
+            self._reload_payment_tables()
+            select_row(self.payments_tree, payment_id, self._on_payment_select, self.clear_payment_form)
 
     def _generate_recurring(self) -> None:
         def preparar() -> int:
@@ -363,17 +368,19 @@ class MembershipsTab:
             return
         if not self.host._confirm_action(t("finance.recurring.title"), t("finance.recurring.confirm")):
             return
+        lote = {chave: self.payment_entries[chave].get() for chave in ("reference_period", "due_date")}
         resultado = self._attempt(
-            lambda: self.controller.generate_recurring(
-                plan_id,
-                self.payment_entries["reference_period"].get(),
-                self.payment_entries["due_date"].get(),
-            )
+            lambda: self.controller.generate_recurring(plan_id, lote["reference_period"], lote["due_date"])
         )
         if resultado is None:
             return
-        ids = resultado.get("payment_ids") or []
-        self._after_payment_change(int(ids[0]) if ids else None)
+        self._reload_payment_tables()
+        if resultado.get("payment_ids"):
+            # As geradas não abrem no formulário: a próxima avulsa trocaria uma
+            # delas. Plano, referência e vencimento ficam, para o lote seguinte.
+            self.clear_payment_form()
+            self.reload_plan_options(plan_id)
+            fill_entries(self.payment_entries, lote)
         self.host._show_info(recurring_message(resultado))
 
     def _export_receipt(self) -> None:

@@ -7,6 +7,7 @@ nome saíam com link quebrado.
 """
 from __future__ import annotations
 
+import ftplib
 import re
 import socket
 import tempfile
@@ -111,6 +112,51 @@ class AlbumTest(_Base):
             self._publicar()
         self.assertEqual("<h1>Site do torneio</h1>", pagina.read_text(encoding="utf-8"))
         self.cliente.storbinary.assert_not_called()
+
+    def _remoto(self, pagina: bytes | None, *, listado: bool | None = None) -> None:
+        """O servidor tem (ou não) um ``index.html`` na pasta do álbum."""
+
+        def baixa(_comando, recebe):
+            if pagina is None:
+                raise ftplib.error_perm("550 index.html: no such file")
+            recebe(pagina)
+
+        self.cliente.retrbinary.side_effect = baixa
+        tem = pagina is not None if listado is None else listado
+        self.cliente.nlst.return_value = ["index.html"] if tem else []
+
+    def test_index_de_outro_site_no_servidor_nao_e_trocado(self) -> None:
+        (self.fotos / "a.jpg").write_bytes(b"jpg")
+        self._remoto("<h1>Página do clube</h1>".encode())
+        with self.assertRaisesRegex(AppError, "servidor já tem um index.html"):
+            self._publicar()
+        self.cliente.storbinary.assert_not_called()
+        self.cliente.quit.assert_called_once()
+
+    def test_index_do_servidor_que_nao_se_consegue_ler_tambem_barra(self) -> None:
+        (self.fotos / "a.jpg").write_bytes(b"jpg")
+        self._remoto(None, listado=True)
+        with self.assertRaisesRegex(AppError, "não deixou conferir"):
+            self._publicar()
+        self.cliente.storbinary.assert_not_called()
+
+    def test_pasta_remota_vazia_ou_com_o_nosso_album_publica(self) -> None:
+        (self.fotos / "a.jpg").write_bytes(b"jpg")
+        nosso = build_gallery_html(["velha.jpg"], "Fotos").encode()
+        for nome, pagina in (("sem index", None), ("nosso", nosso), ("vazio", b"")):
+            with self.subTest(nome):
+                self._remoto(pagina)
+                self.assertEqual(2, self._publicar()["total"])
+
+    def test_a_conferencia_e_feita_na_pasta_do_album(self) -> None:
+        (self.fotos / "a.jpg").write_bytes(b"jpg")
+        self.album.save_config({"host": "ftp.exemplo.com", "user": "u", "remote_dir": "public/fotos"})
+        self._remoto(None)
+        self._publicar()
+        ordem = [str(c[1][0]) for c in self.cliente.mock_calls if c[0] in ("cwd", "retrbinary", "storbinary")]
+        self.assertEqual(
+            ["public", "fotos", "RETR index.html", "STOR a.jpg", "STOR index.html"], ordem
+        )
 
     def test_publicar_de_novo_atualiza_a_galeria_inclusive_a_de_versao_anterior(self) -> None:
         (self.fotos / "a.jpg").write_bytes(b"jpg")

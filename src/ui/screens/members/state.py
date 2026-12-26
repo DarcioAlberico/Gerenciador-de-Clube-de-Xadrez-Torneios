@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.domain.numbers import format_brl
+from src.domain.phone import whatsapp_number
 
 from ...i18n import t
 
@@ -210,13 +211,15 @@ def form_texts(member: Mapping[str, Any]) -> dict[str, str]:
 
 
 def history_row(item: Mapping[str, Any]) -> tuple[Any, ...]:
-    campanha = f"{item.get('wins', 0)}/{item.get('draws', 0)}/{item.get('losses', 0)}/{item.get('byes', 0)}"
+    # Torneio por equipes vem com os números em branco: não há campanha a mostrar.
+    rodadas = item.get("rounds_played", 0)
+    campanha = "" if rodadas == "" else "/".join(str(item.get(k, 0)) for k in ("wins", "draws", "losses", "byes"))
     return (
         item.get("name") or "",
         item.get("status") or "",
         item.get("points") if item.get("points") is not None else "",
         item.get("position") or "",
-        item.get("rounds_played") or 0,
+        rodadas,
         campanha,
         item.get("last_result") or "",
     )
@@ -254,13 +257,9 @@ def financial_alert(status: Mapping[str, Any]) -> str:
 
 
 def whatsapp_url(phone: str) -> str | None:
-    """Link do WhatsApp para o telefone (com 55 do Brasil se faltar); ``None`` sem dígitos."""
-    numero = "".join(ch for ch in phone if ch.isdigit())
-    if not numero:
-        return None
-    if not numero.startswith("55"):
-        numero = "55" + numero
-    return f"https://wa.me/{numero}"
+    """Link do WhatsApp para o telefone; ``None`` sem dígitos."""
+    numero = whatsapp_number(phone)
+    return f"https://wa.me/{numero}" if numero else None
 
 
 def mailto_url(email: str) -> str | None:

@@ -137,7 +137,25 @@ class LibraryService:
 
     @requires("education_write")
     def delete_collection(self, collection_id: int) -> None:
+        """Apaga a apostila e guarda, item a item, o que cada turma recebeu por ela.
+
+        O histórico da apostila cai com ela (``ON DELETE CASCADE``); sem as linhas
+        por item, a turma perdia o registro e o aviso de repetição.
+        """
         with self.db.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO library_history (class_id, item_id, sent_date, notes)
+                SELECT h.class_id, ci.item_id, h.sent_date,
+                       'Apostila: ' || c.name || CASE WHEN COALESCE(h.notes, '') = '' THEN '' ELSE '. ' || h.notes END
+                FROM library_history h
+                JOIN library_collections c ON c.id = h.collection_id
+                JOIN library_collection_items ci ON ci.collection_id = h.collection_id
+                WHERE h.collection_id = ?
+                ORDER BY h.id, ci.display_order
+                """,
+                (collection_id,),
+            )
             conn.execute("DELETE FROM library_collections WHERE id = ?", (collection_id,))
 
     def export_collection_html(self, collection_id: int, export_dir: Path, for_student: bool = True) -> Path:

@@ -12,6 +12,7 @@ from typing import Any
 import customtkinter as ctk
 
 from ..theme import THEME_ACCENT
+from .alive import while_alive
 
 _PIX_KEY = "30436841843"
 _LIVEPIX_URL = "https://livepix.gg/darcioalberico"
@@ -55,7 +56,9 @@ def show_donation_modal(app: Any) -> ctk.CTkToplevel:
         app.clipboard_append(_PIX_KEY)
         app.update()
         copy_btn.configure(text="Copiado!", fg_color=_WHATSAPP_GREEN)
-        app.after(2000, lambda: copy_btn.configure(text="Copiar Chave PIX", fg_color=THEME_ACCENT))
+        # O diálogo pode já ter fechado quando os 2 s passarem.
+        volta = while_alive(copy_btn, copy_btn.configure)
+        app.after(2000, lambda: volta(text="Copiar Chave PIX", fg_color=THEME_ACCENT))
 
     copy_btn = ctk.CTkButton(modal, text="Copiar Chave PIX", command=copy_pix, fg_color=THEME_ACCENT)
     copy_btn.pack(pady=10)

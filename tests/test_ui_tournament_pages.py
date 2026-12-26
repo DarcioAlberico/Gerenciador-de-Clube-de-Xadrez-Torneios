@@ -164,6 +164,9 @@ class _Banco:
     def get_team(self, team_id: int) -> dict[str, Any] | None:
         return next((t for t in self.teams if t["id"] == team_id), None)
 
+    def get_latest_round(self, _tid: int) -> dict[str, Any]:
+        return {"number": 1, "status": "closed"}  # os TPN acima são os gravados por ela
+
 
 class _Servico:
     def __init__(self) -> None:

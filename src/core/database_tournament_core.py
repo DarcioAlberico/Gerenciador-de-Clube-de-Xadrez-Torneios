@@ -856,6 +856,17 @@ class TournamentCoreMixin(_DatabaseInfra):
         cbx_id: str = "",
         lbx_id: str = "",
     ) -> dict[str, Any] | None:
+        """O registro mais novo, seja de que lista for (para ler ratings, use ``official_records``)."""
+        achados = self.list_official_matches(fide_id=fide_id, cbx_id=cbx_id, lbx_id=lbx_id)
+        return achados[0] if achados else None
+
+    def list_official_matches(
+        self,
+        fide_id: str = "",
+        cbx_id: str = "",
+        lbx_id: str = "",
+    ) -> list[dict[str, Any]]:
+        """Os registros das listas oficiais com um desses IDs, do mais novo para o mais velho."""
         conditions = []
         params: list[Any] = []
         if fide_id:
@@ -869,9 +880,9 @@ class TournamentCoreMixin(_DatabaseInfra):
             conditions.append("(op.source = 'LBX' AND op.external_id = ?)")
             params.append(lbx_id.strip())
         if not conditions:
-            return None
+            return []
         with self.connect() as connection:
-            row = connection.execute(
+            rows = connection.execute(
                 f"""
                 SELECT
                     op.*,
@@ -882,11 +893,10 @@ class TournamentCoreMixin(_DatabaseInfra):
                 JOIN official_rating_snapshots ors ON ors.id = op.snapshot_id
                 WHERE {" OR ".join(conditions)}
                 ORDER BY ors.imported_at DESC, op.id DESC
-                LIMIT 1
                 """,
                 params,
-            ).fetchone()
-            return dict(row) if row else None
+            ).fetchall()
+            return self.rows_to_dicts(rows)
 
     def search_official_players(
         self,
@@ -1356,6 +1366,17 @@ class TournamentCoreMixin(_DatabaseInfra):
                     (int(number), int(seed_ratings.get(team_id, 0)), now, int(team_id))
                     for team_id, number in numbers.items()
                 ],
+            )
+
+    def clear_team_pairing_numbers(self, tournament_id: int) -> None:
+        """Esquece TPN e semente das equipes: a R1 a gerar dá os dela (EQ-01)."""
+        with self.connect() as connection:
+            connection.execute(
+                """
+                UPDATE teams SET pairing_number = NULL, seed_rating = NULL, updated_at = ?
+                WHERE tournament_id = ? AND pairing_number IS NOT NULL
+                """,
+                (self.now(), int(tournament_id)),
             )
 
     def swap_team_pairing_numbers(self, team_a_id: int, team_b_id: int) -> None:
@@ -3012,6 +3033,12 @@ class TournamentCoreMixin(_DatabaseInfra):
         connection: sqlite3.Connection,
         tournament_id: int,
     ) -> None:
+        # Consulta antes: quem só lê o torneio passa por aqui, e um INSERT, mesmo
+        # sem nada a gravar, espera a escrita de outra conexão (RGS-08).
+        if connection.execute(
+            "SELECT 1 FROM tournament_settings WHERE tournament_id = ?", (tournament_id,)
+        ).fetchone():
+            return
         connection.execute(
             """
             INSERT OR IGNORE INTO tournament_settings
@@ -3035,8 +3062,14 @@ class TournamentCoreMixin(_DatabaseInfra):
         tournament_id: int,
         rounds_count: int,
     ) -> None:
+        existentes = {
+            int(row["round_number"])
+            for row in connection.execute(
+                "SELECT round_number FROM round_schedule WHERE tournament_id = ?", (tournament_id,)
+            )
+        }
         now = self.now()
-        for round_number in range(1, max(rounds_count, 0) + 1):
+        for round_number in sorted(set(range(1, rounds_count + 1)) - existentes):
             connection.execute(
                 """
                 INSERT OR IGNORE INTO round_schedule (

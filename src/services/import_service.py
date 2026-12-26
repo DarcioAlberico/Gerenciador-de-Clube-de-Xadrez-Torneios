@@ -16,7 +16,7 @@ from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
 from src.services.access_export import access_driver_available, write_accdb, write_csv_bundle
 from src.services.constants import *
 from src.services.spreadsheet_safety import unguard_csv_cell
-from src.services.text_files import csv_records, download_text, read_text_file
+from src.services.text_files import LINE_ERROR, csv_records, download_text, line_error, one_line, read_text_file
 from src.services.import_headers import normalize_key, normalize_text, suggest_mapping
 from src.services.numeric_fields import rating_cell
 from src.services.fide_norms import build_norm_report
@@ -138,9 +138,11 @@ class ImportService:
         }
         return {"rows": rows, **summary}
 
+    @requires("tournament_write")
     def import_online_registrations_csv(self, tournament_id: int, file_path: str | Path) -> dict[str, Any]:
         return self.import_online_registrations(tournament_id, file_path)
 
+    @requires("tournament_write")
     def import_online_registrations(self, tournament_id: int, file_path: str | Path) -> dict[str, Any]:
         preview = self.preview_online_registrations(tournament_id, file_path)
         result = self._persist_ready_rows(tournament_id, preview)
@@ -153,7 +155,9 @@ class ImportService:
         )
         return result
 
+    @atomic
     def _persist_ready_rows(self, tournament_id: int, preview: dict[str, Any]) -> dict[str, Any]:
+        """Grava as inscrições prontas, todas ou nenhuma: uma falha no meio desfaz as anteriores."""
         imported = 0
         skipped = 0
         imported_player_ids: list[int] = []
@@ -205,7 +209,8 @@ class ImportService:
         return suggest_mapping(headers, REGISTRATION_IMPORT_FIELDS)
 
     def _apply_mapping(self, row: dict[str, Any], mapping: Mapping[str, str]) -> dict[str, Any]:
-        mapped: dict[str, Any] = {}
+        # A linha recusada na leitura continua recusada: o mapeamento só troca colunas.
+        mapped: dict[str, Any] = {LINE_ERROR: row[LINE_ERROR]} if LINE_ERROR in row else {}
         for field_key, header in mapping.items():
             if not header or header not in row:
                 continue
@@ -260,6 +265,7 @@ class ImportService:
         }
         return {"rows": rows, **summary}
 
+    @requires("tournament_write")
     def import_mapped_registrations(
         self, tournament_id: int, source: str | Path, mapping: Mapping[str, str]
     ) -> dict[str, Any]:
@@ -331,6 +337,7 @@ class ImportService:
                 {self.MAPPING_PROFILES_SETTING: json.dumps(profiles, ensure_ascii=False)}
             )
 
+    @requires("tournament_write")
     def import_players_csv(self, tournament_id: int, file_path: str | Path) -> dict[str, Any]:
         path = Path(file_path)
         rows = self._player_rows_from_csv(path)
@@ -491,6 +498,7 @@ class ImportService:
             criadas += 1
         return criadas
 
+    @requires("tournament_write")
     def import_players(self, tournament_id: int, file_path: str | Path) -> dict[str, Any]:
         path = Path(file_path)
         extension = path.suffix.lower()
@@ -503,6 +511,7 @@ class ImportService:
             return result
         raise AppError("Formato não suportado. Use .csv, .xls ou .xlsx.")
 
+    @requires("member_write")
     def import_members(self, file_path: str | Path) -> dict[str, Any]:
         path = Path(file_path)
         extension = path.suffix.lower()
@@ -557,8 +566,10 @@ class ImportService:
         """``(payload, erros, avisos)``: erro recusa a linha; aviso a importa e fica na lista."""
         errors: list[str] = []
         warnings: list[str] = []
-        full_name = self._pick(row, "name", "nome", "membro", "aluno", "jogador", "nome completo")
-        surname = self._pick(row, "surname", "sobrenome")
+        if problem := line_error(row):
+            return {}, [problem], []
+        full_name = one_line(self._pick(row, "name", "nome", "membro", "aluno", "jogador", "nome completo"))
+        surname = one_line(self._pick(row, "surname", "sobrenome"))
         name = full_name
         if not surname and "," in full_name:
             surname, name = [part.strip() for part in full_name.split(",", maxsplit=1)]
@@ -762,7 +773,8 @@ class ImportService:
         rows: list[tuple[int, dict[str, Any]]],
         path: Path,
     ) -> dict[str, Any]:
-        imported = 0
+        """Lê todas as linhas antes de gravar: a transação não segura o banco durante a leitura."""
+        payloads: list[dict[str, Any]] = []
         errors: list[str] = []
 
         for line_number, row in rows:
@@ -770,10 +782,16 @@ class ImportService:
             if parsed["errors"]:
                 errors.extend(f"Linha {line_number}: {error}." for error in parsed["errors"])
                 continue
-            self.db.create_player(tournament_id=tournament_id, **parsed["payload"])
-            imported += 1
+            payloads.append(parsed["payload"])
 
-        return {"imported": imported, "errors": errors}
+        self._create_players(tournament_id, payloads)
+        return {"imported": len(payloads), "errors": errors}
+
+    @atomic
+    def _create_players(self, tournament_id: int, payloads: list[dict[str, Any]]) -> None:
+        """Grava os jogadores, todos ou nenhum: uma falha no meio desfaz os anteriores."""
+        for payload in payloads:
+            self.db.create_player(tournament_id=tournament_id, **payload)
 
     def _read_tabular(self, source: str | Path) -> dict[str, Any]:
         """Lê CSV/XLS/XLSX (arquivo ou URL CSV publicada) e devolve
@@ -926,7 +944,9 @@ class ImportService:
         conhecia menos cabeçalhos e descartava a coluna sem avisar.
         """
         errors: list[str] = []
-        name = self._pick(row, *FIELD_SYNONYMS["name"])
+        name = one_line(self._pick(row, *FIELD_SYNONYMS["name"]))
+        if problem := line_error(row):
+            return {"name": name, "payload": {}, "errors": [problem]}
         if not name:
             return {"name": "", "payload": {}, "errors": ["nome vazio"]}
 
@@ -947,7 +967,7 @@ class ImportService:
             "birth_date": birth_date,
             "national_rating": national_rating,
             "international_rating": international_rating,
-            **{field: self._pick(row, *FIELD_SYNONYMS[field]) for field in TEXT_FIELDS},
+            **{field: one_line(self._pick(row, *FIELD_SYNONYMS[field])) for field in TEXT_FIELDS},
         }
         return {"name": name, "payload": payload, "errors": errors}
 

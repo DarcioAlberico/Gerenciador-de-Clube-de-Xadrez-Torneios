@@ -8,6 +8,7 @@ quebra — é um passo de publicação opcional. A fábrica de cliente é injet�
 
 from __future__ import annotations
 
+import ftplib
 import logging
 from pathlib import Path
 from typing import Any, Callable
@@ -17,9 +18,11 @@ from src.services.constants import AppError
 from src.services.permissions import requires
 from src.services.ftp_publish import (
     build_gallery_html,
+    enter_remote_dir,
     is_our_gallery,
     list_images,
     make_ftp_client,
+    read_remote_page,
     upload_files,
 )
 
@@ -115,7 +118,10 @@ class PhotoAlbumService:
 
         client = make_ftp_client(config, client_factory)
         try:
-            uploaded = upload_files(client, files, config.get("remote_dir", ""), progress_cb=progress_cb)
+            enter_remote_dir(client, config.get("remote_dir", ""))
+            if gallery:
+                self._refuse_foreign_remote_index(client)
+            uploaded = upload_files(client, files, progress_cb=progress_cb)
         finally:
             try:
                 client.quit()
@@ -124,3 +130,19 @@ class PhotoAlbumService:
 
         logger.info("%s arquivos publicados por FTP de %s", len(uploaded), directory)
         return {"uploaded": uploaded, "total": len(uploaded), "gallery": gallery}
+
+    @staticmethod
+    def _refuse_foreign_remote_index(client: Any) -> None:
+        """O ``index.html`` do servidor só é trocado se for de um álbum nosso (ou vazio)."""
+        try:
+            pagina = read_remote_page(client, "index.html")
+        except ftplib.error_perm as exc:
+            raise AppError(
+                "A pasta do servidor já tem um index.html e o servidor não deixou conferir se ele é de um "
+                f"álbum do Albericus ({exc}). Configure uma pasta remota só para as fotos."
+            ) from exc
+        if pagina and pagina.strip() and not is_our_gallery(pagina):
+            raise AppError(
+                "A pasta do servidor já tem um index.html que não é de um álbum do Albericus, e ele seria "
+                "substituído. Configure uma pasta remota só para as fotos."
+            )

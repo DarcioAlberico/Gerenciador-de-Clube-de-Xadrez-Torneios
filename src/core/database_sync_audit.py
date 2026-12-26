@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime
+from collections.abc import Sequence
 from typing import Any, Mapping
+from uuid import uuid4
 
 from ._database_base import _DatabaseInfra
 from .operator import SYSTEM_ACTOR
@@ -55,7 +56,9 @@ class AuditMixin(_DatabaseInfra):
         entity_type: str = "",
         start_date: str = "",
         end_date: str = "",
+        actors: Sequence[str] | None = None,
     ) -> list[dict[str, Any]]:
+        """Registros do mais novo para o mais antigo. ``actors``: só estes operadores (``None``, todos)."""
         conditions = []
         params: list[Any] = []
         if action:
@@ -70,6 +73,9 @@ class AuditMixin(_DatabaseInfra):
         if end_date:
             conditions.append("created_at <= ?")
             params.append(f"{end_date.strip()} 23:59:59")
+        if actors is not None:
+            conditions.append(f"actor IN ({', '.join('?' * len(actors))})")
+            params.extend(actors)
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         safe_limit = max(1, min(int(limit or 200), 5000))
         with self.connect() as connection:
@@ -84,6 +90,12 @@ class AuditMixin(_DatabaseInfra):
                 [*params, safe_limit],
             ).fetchall()
             return self.rows_to_dicts(rows)
+
+    def list_audit_actors(self) -> list[str]:
+        """Os operadores que aparecem na auditoria, sem repetir."""
+        with self.connect() as connection:
+            rows = connection.execute("SELECT DISTINCT actor FROM audit_log WHERE actor <> '' ORDER BY actor")
+            return [str(row["actor"]) for row in rows]
 
     @staticmethod
     def _canonical_json(data: Mapping[str, Any] | list[Any] | None) -> str:
@@ -123,19 +135,7 @@ class AuditMixin(_DatabaseInfra):
     ) -> int:
         payload_json = self._canonical_json(payload)
         now = self.now()
-        event_seed = self._canonical_json(
-            {
-                "tournament_id": tournament_id,
-                "round_id": round_id,
-                "pairing_id": pairing_id,
-                "event_type": event_type,
-                "device_id": device_id,
-                "source": source,
-                "occurred_at": occurred_at or now,
-                "payload_hash": self._hash_payload(payload_json),
-            }
-        )
-        event_id = self._hash_payload(f"{event_seed}:{datetime.now().timestamp()}")
+        event_id = uuid4().hex  # a hora repete por vários instantes no Windows
         with self.connect() as connection:
             cursor = connection.execute(
                 """
@@ -220,20 +220,7 @@ class AuditMixin(_DatabaseInfra):
         resolved_actor, resolved_role = (actor.strip(), role.strip())
         if not resolved_actor and not resolved_role:
             resolved_actor, resolved_role = self._operator_context()
-        event_seed = self._canonical_json(
-            {
-                "action": action,
-                "tournament_id": tournament_id,
-                "round_id": round_id,
-                "entity_type": entity_type,
-                "entity_id": entity_id,
-                "before": before,
-                "after": after,
-                "metadata": metadata,
-                "created_at": self.now(),
-            }
-        )
-        event_id = self._hash_payload(f"{event_seed}:{datetime.now().timestamp()}")
+        event_id = uuid4().hex  # a hora repete por vários instantes no Windows
         with self.connect() as connection:
             cursor = connection.execute(
                 """
@@ -727,21 +714,6 @@ class AuditMixin(_DatabaseInfra):
         created = []
         with self.connect() as connection:
             for token in tokens:
-                previous = connection.execute(
-                    """
-                    SELECT id
-                    FROM public_tokens
-                    WHERE pairing_id = ? AND status = 'active' AND expires_at > ?
-                    ORDER BY id DESC
-                    LIMIT 1
-                    """,
-                    (int(token["pairing_id"]), now),
-                ).fetchone()
-                if previous:
-                    connection.execute(
-                        "UPDATE public_tokens SET status = 'revoked', used_at = '' WHERE id = ?",
-                        (int(previous["id"]),),
-                    )
                 cursor = connection.execute(
                     """
                     INSERT INTO public_tokens (
@@ -760,13 +732,7 @@ class AuditMixin(_DatabaseInfra):
                         now,
                     ),
                 )
-                created.append(
-                    {
-                        **token,
-                        "id": int(cursor.lastrowid),
-                        "revoked_previous_token_id": int(previous["id"]) if previous else None,
-                    }
-                )
+                created.append({**token, "id": int(cursor.lastrowid)})
         return created
 
     def get_public_token_by_hash(self, token_hash: str) -> dict[str, Any] | None:
@@ -801,6 +767,15 @@ class AuditMixin(_DatabaseInfra):
             cursor = connection.execute(
                 "UPDATE public_tokens SET status = 'revoked', used_at = '' WHERE purpose = ? AND status = 'active'",
                 (purpose,),
+            )
+            return int(cursor.rowcount)
+
+    def close_active_public_tokens(self, pairing_id: int, status: str, used_at: str = "") -> int:
+        """Encerra TODOS os tokens ativos da mesa com esse ``status``; devolve quantos eram."""
+        with self.connect() as connection:
+            cursor = connection.execute(
+                "UPDATE public_tokens SET status = ?, used_at = ? WHERE pairing_id = ? AND status = 'active'",
+                (status.strip(), used_at, int(pairing_id)),
             )
             return int(cursor.rowcount)
 

@@ -11,7 +11,7 @@ quebraria a leitura do menu.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -117,6 +117,15 @@ def session_row(session: Mapping[str, Any]) -> tuple[Any, ...]:
         session.get("present_count") or 0,
         session.get("absent_count") or 0,
     )
+
+
+def all_present_rows(members: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """A chamada de "Todos presentes": quem justificou fica como está; os outros guardam a nota."""
+    return [
+        {"member_id": int(m["id"]), "status": "present", "notes": _texto(m.get("attendance_notes"))}
+        for m in members
+        if m.get("attendance_status") != "justified"
+    ]
 
 
 def attendance_row(member: Mapping[str, Any]) -> tuple[Any, ...]:

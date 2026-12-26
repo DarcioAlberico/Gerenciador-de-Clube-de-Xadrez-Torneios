@@ -126,16 +126,17 @@ class ArbitrationController:
         preencher numa tela que não tem o campo.
         """
         if not clean_reason(reason):
-            pareamento = self.db.get_pairing(int(pairing_id)) or {}
-            if str(pareamento.get("round_status") or "") == "closed":
+            alvo = self.pairing_service.result_target(int(tournament_id), int(pairing_id))
+            if str(alvo.get("round_status") or "") == "closed":
                 raise self._app_error(t("arbitration.error.closed_round_inline"))
         self.pairing_service.update_result(
             int(tournament_id), int(pairing_id), result, reason
         )
 
-    def current_result(self, pairing_id: int) -> str:
-        """O resultado gravado agora na mesa — o "antes" do Desfazer."""
-        return str((self.db.get_pairing(int(pairing_id)) or {}).get("result") or "")
+    def current_result(self, tournament_id: int, pairing_id: int) -> str:
+        """O resultado gravado agora na mesa (ou tabuleiro) — o "antes" do Desfazer."""
+        alvo = self.pairing_service.result_target(int(tournament_id), int(pairing_id))
+        return str(alvo.get("result") or "")
 
     def postpone_pairing(self, tournament_id: int, pairing_id: int, note: str = "") -> None:
         """Marca a mesa como adiada (ARB-02). Quem valida é o serviço."""

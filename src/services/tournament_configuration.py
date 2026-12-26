@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from src.services.constants import RESERVE_ENGINE_LABEL, RESERVE_PAIRING_SYSTEMS
+from src.services.pairing.tiebreak_criteria import effective_player_sequence, effective_team_sequence
 
 # Tipos de confirmação. São estáveis: a tela devolve ao serviço os tipos que o
 # árbitro confirmou, e o serviço recusa se faltar algum.
@@ -31,13 +32,18 @@ TIPO_RECALCULO_CATEGORIAS = "category_recalculation"
 STRUCTURAL_SETTINGS: tuple[str, ...] = (
     "initial_order",
     "acceleration_method",
+    "tiebreak_engine",
     "tiebreak_sequence",
     "team_tiebreak_sequence",
 )
 
+# As que mudam a posição das equipes, que pesa na escolha dos confrontos seguintes.
+_POSICAO_DAS_EQUIPES = frozenset({"tiebreak_engine", "team_tiebreak_sequence"})
+
 _ROTULOS_ESTRUTURAIS = {
     "initial_order": "ordem inicial",
     "acceleration_method": "aceleração",
+    "tiebreak_engine": "motor de desempate",
     "tiebreak_sequence": "sequência de desempates",
     "team_tiebreak_sequence": "sequência de desempates por equipe",
 }
@@ -86,8 +92,21 @@ def mudancas_estruturais(
         campo: (ajustes_atuais.get(campo), ajustes_validados.get(campo))
         for campo in STRUCTURAL_SETTINGS
         if campo in ajustes_pedidos
-        and str(ajustes_atuais.get(campo) or "") != str(ajustes_validados.get(campo) or "")
+        and _significado(campo, ajustes_atuais) != _significado(campo, ajustes_validados)
     }
+
+
+def _significado(campo: str, ajustes: Mapping[str, Any]) -> Any:
+    """O que o ajuste quer dizer, e não como está escrito.
+
+    Sequência de desempates vazia vale o padrão, e a tela a devolve por extenso:
+    comparar os textos pedia motivo a quem só salvou (torneio importado de TRF).
+    """
+    if campo == "tiebreak_sequence":
+        return effective_player_sequence(ajustes)
+    if campo == "team_tiebreak_sequence":
+        return effective_team_sequence(ajustes)
+    return str(ajustes.get(campo) or "")
 
 
 def liga_mudancas_perigosas(
@@ -168,12 +187,18 @@ def plan_tournament_configuration(
         mudancas = mudancas_estruturais(ajustes_atuais, ajustes_pedidos, ajustes_validados)
         if mudancas:
             campos = ", ".join(_ROTULOS_ESTRUTURAIS.get(campo, campo) for campo in mudancas)
+            emparceira = (
+                "Em torneio por equipes, a posição entra no emparceiramento: os confrontos da "
+                "próxima rodada também podem mudar. "
+                if not _POSICAO_DAS_EQUIPES.isdisjoint(mudancas)
+                else ""
+            )
             confirmacoes.append(
                 Confirmacao(
                     tipo=TIPO_MUDANCA_ESTRUTURAL,
                     mensagem=(
                         f"O torneio já tem rodada gerada e você está mudando: {campos}. "
-                        "Isso muda a classificação já publicada. Informe o motivo da mudança "
+                        f"Isso muda a classificação já publicada. {emparceira}Informe o motivo da mudança "
                         "para registrar na auditoria."
                     ),
                     exige_motivo=True,

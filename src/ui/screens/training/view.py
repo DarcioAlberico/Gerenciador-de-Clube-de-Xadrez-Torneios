@@ -21,7 +21,9 @@ from ...support import (
     TRAINING_STATUS_VALUES,
     TRAINING_TYPE_VALUES,
 )
+from ..shared.filters import add_date_filter, on_period_change
 from ..shared.options import OptionMenuState, club_label, id_name_label
+from ..shared.record_form import SaveLabel
 from ..shared.tables import make_tree, select_row
 from .controller import TrainingController
 from .state import (
@@ -107,7 +109,8 @@ class TrainingView:
             (t("training.action.new"), self.clear_form),
             (t("training.action.save"), self._save_session),
         ]
-        host._grid_form_buttons(form, acoes, pilha.row)
+        _novo, salvar = host._grid_form_buttons(form, acoes, pilha.row)
+        self.save_label = SaveLabel(salvar, t("training.action.save"))
 
     def _build_right(self, body: ctk.CTkFrame) -> None:
         host = self.host
@@ -122,12 +125,8 @@ class TrainingView:
         self.search_entry = controls.add(
             ctk.CTkEntry(controls.frame, placeholder_text=t("training.filter.search")), width=240, grow=True
         )
-        self.start_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text=t("training.filter.start"), width=120), width=120
-        )
-        self.end_filter = controls.add(
-            ctk.CTkEntry(controls.frame, placeholder_text=t("training.filter.end"), width=120), width=120
-        )
+        self.start_filter = add_date_filter(host, controls, t("training.filter.start"))
+        self.end_filter = add_date_filter(host, controls, t("training.filter.end"))
         controls.add(
             secondary_button(controls.frame, t("training.action.filter"), self.reload_sessions, width=100),
             width=100,
@@ -169,8 +168,8 @@ class TrainingView:
 
         self.sessions_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_session_select())
         self.attendance_tree.bind("<<TreeviewSelect>>", lambda _e: self._on_attendance_select())
-        for filtro in (self.search_entry, self.start_filter, self.end_filter):
-            filtro.bind("<KeyRelease>", debounce(filtro, self.reload_sessions))
+        self.search_entry.bind("<KeyRelease>", debounce(self.search_entry, self.reload_sessions))
+        on_period_change((self.start_filter, self.end_filter), self.reload_sessions)
 
     # ---- Menus ------------------------------------------------------------ #
 
@@ -216,6 +215,7 @@ class TrainingView:
 
     def clear_form(self) -> None:
         self.state.select_session(None)
+        self.save_label.show(None)
         for entrada in self.entries.values():
             entrada.delete(0, "end")
         self.type_option.set(TRAINING_SESSION_TYPES[DEFAULT_TYPE])
@@ -257,6 +257,7 @@ class TrainingView:
         if not sessao:
             return
         self.state.select_session(int(sessao["id"]))
+        self.save_label.show(str(sessao.get("title") or ""))
         for chave, entrada in self.entries.items():
             entrada.delete(0, "end")
             entrada.insert(0, str(sessao.get(chave) or ""))
@@ -312,9 +313,7 @@ class TrainingView:
 
     def _mark_all(self) -> None:
         try:
-            session_id = self.controller.mark_all_present(
-                self.state.session_id, list(self.state.attendance_members.values())
-            )
+            session_id = self.controller.mark_all_present(self.state.session_id)
         except Exception as exc:
             self.host._show_error(exc)
             return

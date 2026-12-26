@@ -13,7 +13,7 @@ from __future__ import annotations
 import ftplib
 import html
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 from urllib.parse import quote
 
@@ -127,7 +127,8 @@ def _open_session(settings: FtpSettings) -> Any:
     return client
 
 
-def _ensure_remote_dir(client: Any, remote_dir: str) -> None:
+def enter_remote_dir(client: Any, remote_dir: str) -> None:
+    """Entra em ``remote_dir``, criando o que faltar no caminho."""
     remote = (remote_dir or "").strip().strip("/")
     if not remote:
         return
@@ -141,6 +142,30 @@ def _ensure_remote_dir(client: Any, remote_dir: str) -> None:
             client.cwd(part)
 
 
+def read_remote_page(client: Any, name: str) -> str | None:
+    """A página que já está na pasta atual do servidor, ou ``None`` se não há nenhuma.
+
+    O FTP responde 550 tanto para "não existe" quanto para "não pode ler": a
+    listagem da pasta separa os dois, e a página que existe mas não se lê sobe
+    como ``error_perm``.
+    """
+    pedacos: list[bytes] = []
+    try:
+        client.retrbinary(f"RETR {name}", pedacos.append)
+    except ftplib.error_perm:
+        if name in _remote_names(client):
+            raise
+        return None
+    return b"".join(pedacos).decode("utf-8", errors="ignore")
+
+
+def _remote_names(client: Any) -> set[str]:
+    try:
+        return {PurePosixPath(item).name for item in client.nlst()}
+    except ftplib.error_perm:
+        return set()  # silencioso: vários servidores respondem 550 ao listar pasta vazia
+
+
 def upload_files(
     client: Any,
     files: list[Path],
@@ -149,7 +174,7 @@ def upload_files(
     progress_cb: Callable[[str], None] | None = None,
 ) -> list[str]:
     """Envia os arquivos para ``remote_dir`` (criado se preciso). Devolve os nomes enviados."""
-    _ensure_remote_dir(client, remote_dir)
+    enter_remote_dir(client, remote_dir)
     uploaded: list[str] = []
     for file_path in files:
         path = Path(file_path)

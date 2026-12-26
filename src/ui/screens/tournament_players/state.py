@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.services.constants import player_full_name
+from src.services.official_records import working_rating
 
 from ...i18n import t
 
@@ -272,12 +273,7 @@ def autofill_updates(
         "national_rating",
     ):
         oferecer(campo, official.get(campo))
-    oferecer(
-        "rating",
-        official.get("standard_rating")
-        or official.get("international_rating")
-        or official.get("national_rating"),
-    )
+    oferecer("rating", working_rating(official))
     if source_key == "fide_id":
         oferecer("cbx_id", official.get("cbx_id"))
         oferecer("lbx_id", official.get("lbx_id"))

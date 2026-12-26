@@ -30,9 +30,13 @@ VERBO = re.compile(
 )
 NAO_CONTA = {"backup", "backup_before"}
 # Método que não pode ficar numa transação (rede entre gravações, por exemplo),
-# com o motivo. A lista só encolhe. (O envio da sincronização era o único; saiu
-# com ela, RG2-38.)
-ISENTOS: dict[str, str] = {}
+# com o motivo. A lista só encolhe.
+ISENTOS: dict[str, str] = {
+    "dashboard_service.py::CommunicationService.dispatch_due_scheduled_messages": (
+        "há SMTP entre as gravações, e cada mensagem se encerra sozinha: numa transação só, "
+        "a queda no meio apagaria o registro de quem já recebeu"
+    ),
+}
 
 
 def _e_transacao(no: ast.With) -> bool:

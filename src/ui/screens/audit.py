@@ -7,7 +7,11 @@ import customtkinter as ctk
 
 from src.services.constants import OPERATOR_ROLES
 
-from ..components import report_dialog
+from ..components import WrapRow, primary_button, report_dialog
+from ..i18n import t
+
+# Teto de linhas da tabela; quando corta, a tela avisa.
+AUDIT_LIMIT = 1000
 
 
 class AuditPagesMixin:
@@ -26,28 +30,22 @@ class AuditPagesMixin:
 
         filter_panel = ctk.CTkFrame(body, fg_color="transparent")
         filter_panel.grid(row=0, column=0, sticky="ew", pady=(0, 16))
-        for col in range(6):
-            filter_panel.grid_columnconfigure(col, weight=0)
+        filter_panel.grid_columnconfigure(0, weight=1)
+        # Faixa que quebra linha (B-8): em linha rígida, o "Buscar" ficava 24px
+        # fora da janela em 1366x768 com a fonte a 120%.
+        filtros = WrapRow(filter_panel)
+        filtros.grid(row=0, column=0, sticky="ew")
+        start_date = filtros.add_field("Data Inicial", lambda caixa: self._make_date_entry(caixa, width=15), width=150)
+        end_date = filtros.add_field("Data Final", lambda caixa: self._make_date_entry(caixa, width=15), width=150)
 
-        ctk.CTkLabel(filter_panel, text="Data Inicial").grid(row=0, column=0, padx=(0, 8), pady=(0, 4), sticky="w")
-        start_date = self._make_date_entry(filter_panel, width=15)
-        start_date.grid(row=1, column=0, padx=(0, 16), sticky="w")
+        def text_filter(rotulo: str, dica: str) -> Any:
+            return filtros.add_field(
+                rotulo, lambda caixa: ctk.CTkEntry(caixa, width=150, placeholder_text=dica), width=150
+            )
 
-        ctk.CTkLabel(filter_panel, text="Data Final").grid(row=0, column=1, padx=(0, 8), pady=(0, 4), sticky="w")
-        end_date = self._make_date_entry(filter_panel, width=15)
-        end_date.grid(row=1, column=1, padx=(0, 16), sticky="w")
-
-        ctk.CTkLabel(filter_panel, text="Operador").grid(row=0, column=2, padx=(0, 8), pady=(0, 4), sticky="w")
-        operator_entry = ctk.CTkEntry(filter_panel, width=150, placeholder_text="Nome do operador...")
-        operator_entry.grid(row=1, column=2, padx=(0, 16), sticky="w")
-
-        ctk.CTkLabel(filter_panel, text="Ação").grid(row=0, column=3, padx=(0, 8), pady=(0, 4), sticky="w")
-        action_entry = ctk.CTkEntry(filter_panel, width=150, placeholder_text="Ex: login, payment...")
-        action_entry.grid(row=1, column=3, padx=(0, 16), sticky="w")
-
-        ctk.CTkLabel(filter_panel, text="Entidade").grid(row=0, column=4, padx=(0, 8), pady=(0, 4), sticky="w")
-        entity_entry = ctk.CTkEntry(filter_panel, width=150, placeholder_text="Ex: member, backup...")
-        entity_entry.grid(row=1, column=4, padx=(0, 16), sticky="w")
+        operator_entry = text_filter("Operador", "Nome do operador...")
+        action_entry = text_filter("Ação", "Ex: login, payment...")
+        entity_entry = text_filter("Entidade", "Ex: member, backup...")
 
         table_panel = self._make_panel(body)
         table_panel.grid(row=1, column=0, sticky="nsew")
@@ -85,22 +83,20 @@ class AuditPagesMixin:
             metadata_cache.clear()
             try:
                 self._refuse_invalid_dates(start_date, end_date)
-                op = operator_entry.get().strip()
-                act = action_entry.get().strip()
-                ent = entity_entry.get().strip()
-                
+                # Uma linha a mais que o teto: é ela que diz se algo ficou de fora.
                 rows = self.security_service.list_audit_logs(
-                    limit=1000,
-                    action=act,
-                    entity_type=ent,
+                    limit=AUDIT_LIMIT + 1,
+                    action=action_entry.get().strip(),
+                    entity_type=entity_entry.get().strip(),
                     start_date=start_date.get(),
                     end_date=end_date.get(),
+                    actor=operator_entry.get(),
                 )
-                
-                if op:
-                    rows = [r for r in rows if op.lower() in (r.get("actor") or "").lower()]
+                dica.configure(
+                    text=t("audit.limit_reached", total=AUDIT_LIMIT) if len(rows) > AUDIT_LIMIT else t("audit.hint")
+                )
 
-                for row in rows:
+                for row in rows[:AUDIT_LIMIT]:
                     row_id = row["id"]
                     metadata_cache[row_id] = row.get("metadata_json") or "{}"
                     tree.insert(
@@ -142,9 +138,11 @@ class AuditPagesMixin:
 
         tree.bind("<Double-1>", view_metadata)
         
-        btn_search = ctk.CTkButton(filter_panel, text="Buscar", command=load_logs)
-        btn_search.grid(row=1, column=5, padx=(16, 0), sticky="w")
-        
-        ctk.CTkLabel(filter_panel, text="Dica: Clique duplo num registro para inspecionar os dados técnicos.").grid(row=2, column=0, columnspan=6, pady=(8, 0), sticky="w")
+        # Rótulo vazio em cima: o botão alinha com os campos, e não com os rótulos.
+        filtros.add_field("", lambda caixa: primary_button(caixa, "Buscar", load_logs, width=120, height=28), width=120)
+        filtros.bind_to(self.content)
+
+        dica = ctk.CTkLabel(filter_panel, text=t("audit.hint"))
+        dica.grid(row=1, column=0, pady=(4, 0), sticky="w")
 
         load_logs()

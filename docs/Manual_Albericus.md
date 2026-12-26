@@ -674,6 +674,7 @@ Envio de comunicados por e-mail, disparo em massa, WhatsApp e configuração SMT
 - Envia e-mail individual por destinatário, assunto e mensagem.
 - Faz disparo em massa para todos ativos, por turma ou por tipo de membro.
 - Agenda e cancela mensagens pendentes.
+- Mostra a mensagem agendada que falhou, no todo ou em parte, com o motivo, e tenta de novo só com quem ainda não recebeu.
 - Abre mensagem no WhatsApp e salva configuração SMTP.
 
 **Fluxo recomendado:**

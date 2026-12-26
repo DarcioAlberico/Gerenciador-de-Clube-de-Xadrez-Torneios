@@ -14,7 +14,7 @@ from dataclasses import dataclass, field as dataclass_field
 from typing import Any, Iterable, Mapping, Sequence, TYPE_CHECKING
 
 from src.core.database import BASE_DIR, DEFAULT_CERTIFICATE_TEMPLATES, Database
-from src.core.tournament_defaults import default_pairing_system
+from src.core.tournament_defaults import default_pairing_system, default_tiebreak_engine
 from src.domain.dates import Data, DateError, normalize_date, parse_date
 from src.services.constants import *
 from src.domain.numbers import BYE_POINTS, setting_number
@@ -28,6 +28,7 @@ from src.services.pairing import (
 from src.services.pairing.constraints import seeding_order
 from src.services.pairing.pairing_check import tpn_correction_reason_error
 from src.services.pairing.initial_color import normalize_initial_color, resolve_initial_color
+from src.services.pairing.tiebreak_engine_limits import params_refusal
 from src.services import friendly_mode
 from src.services.prizes import PRIZE_POLICIES, PRIZE_TIE_SPLITS
 from src.services.categories import from_row as category_from_row, normalize as normalize_category
@@ -36,6 +37,7 @@ from src.services.rating import SPEED_CHOICES, serialize_regulation_overrides
 from src.services.list_layout_service import validated_columns
 from src.services.prize_service import known_categories, refuse_unknown_categories, validated_prizes
 from src.services.permissions import requires
+from src.services.security_service import SecurityService
 from src.services.tournament_configuration import (
     STRUCTURAL_SETTINGS,
     TIPO_AGENDA_PERDIDA,
@@ -53,6 +55,8 @@ from src.services.tournament_configuration import (
     mudancas_estruturais,
     plan_tournament_configuration,
 )
+from src.services.team_numbers import teams_with_current_numbers
+from src.services.tournament_split import copy_player_decisions
 
 if TYPE_CHECKING:
     from src.services.club_service import ClubService
@@ -63,7 +67,6 @@ if TYPE_CHECKING:
     from src.services.event_service import EventService, CalendarService
     from src.services.education_service import TrainingService, ExerciseService, LibraryService, LearningLevelService
     from src.services.inventory_service import InventoryService
-    from src.services.security_service import SecurityService
     from src.services.export_service import ExportService, ImportService, CertificateService
     from src.services.rating_service import OfficialRatingService, InternalRatingService
     from src.services.dashboard_service import DashboardService, CommunicationService
@@ -254,6 +257,7 @@ class RefereeService:
     def list_referees(self, active_only: bool = True) -> list[dict[str, Any]]:
         return self.db.list_referees(active_only)
 
+    @requires("tournament_write")
     def create_referee(self, data: dict[str, Any]) -> int:
         if not data.get("name"):
             raise AppError("Nome do árbitro é obrigatório.")
@@ -268,9 +272,11 @@ class RefereeService:
     def list_tournament_referees(self, tournament_id: int) -> list[dict[str, Any]]:
         return self.db.list_tournament_referees(tournament_id)
 
+    @requires("tournament_write")
     def assign_tournament_referee(self, tournament_id: int, referee_id: int, role: str) -> None:
         self.db.assign_tournament_referee(tournament_id, referee_id, role)
 
+    @requires("tournament_write")
     def remove_tournament_referee(self, tournament_id: int, referee_id: int) -> None:
         self.db.remove_tournament_referee(tournament_id, referee_id)
 
@@ -294,6 +300,7 @@ class TournamentService:
     ) -> int:
         tournament_payload = self._validated_tournament_payload(tournament_data, {})
         settings_payload = self._validated_settings(settings_data)
+        self._refuse_unsupported_tiebreaks(tournament_payload, settings_payload, None)
         schedule_payload = self._validated_schedule(schedule, tournament_payload["rounds_count"])
         # Torneio, ajustes e agenda entram juntos: falha no meio não deixa
         # torneio sem ajustes nem agenda (RGS-08).
@@ -304,6 +311,7 @@ class TournamentService:
         logger.info("Torneio criado a partir de modelo: %s", tournament_id)
         return tournament_id
 
+    @requires("tournament_write")
     def duplicate_tournament(self, source_tournament_id: int, new_name: str) -> int:
         source = self.db.get_tournament(source_tournament_id)
         if not source:
@@ -465,12 +473,12 @@ class TournamentService:
         resumo = self.deletion_summary(tournament_id)
         backup_path = self.db.backup_before("delete_tournament", tournament_id=tournament_id)
         with self.db.transaction():
-            self.db.create_audit_log(
-                action="tournament_deleted",
+            SecurityService(self.db).audit(
+                "tournament_deleted",
                 entity_type="tournament",
                 entity_id=int(tournament_id),
                 description=f"Torneio excluído: {resumo['name']}",
-                metadata_json=json.dumps({**resumo, "backup": str(backup_path)}, ensure_ascii=False, sort_keys=True),
+                metadata={**resumo, "backup": str(backup_path)},
             )
             self.db.delete_tournament(tournament_id)
         logger.info("Torneio excluido: %s (backup %s)", tournament_id, backup_path)
@@ -673,6 +681,7 @@ class TournamentService:
                 campo for campo in self.SETTINGS_DATE_FIELDS if campo not in settings_data
             ),
         )
+        self._refuse_unsupported_tiebreaks(tournament_payload, settings_payload, current_settings)
         # A perda de agenda não é mais recusa aqui: vira confirmação do plano.
         schedule_payload = self._validated_schedule(
             schedule,
@@ -889,6 +898,8 @@ class TournamentService:
                 )
                 self.db.set_tournament_parent(child_id, tournament_id)
                 self.db.save_tournament_settings(child_id, source_settings)
+                # A marca do Modo Livre tem gravação própria, fora dos ajustes.
+                self.db.set_free_mode(child_id, friendly_mode.is_friendly(source_settings))
                 self.db.save_round_schedule(child_id, source_schedule)
                 # O edital antes dos jogadores: a categoria deles sai dele.
                 self.db.replace_tournament_categories(child_id, source_categories)
@@ -896,8 +907,9 @@ class TournamentService:
                     self.db.replace_tournament_prizes(child_id, source_prizes)
                 if source_standings_layout:
                     self.db.save_report_layout(child_id, "standings", source_standings_layout)
+                child_player_ids: dict[int, int] = {}
                 for player in chunk:
-                    self.db.create_player(
+                    child_player_ids[int(player["id"])] = self.db.create_player(
                         tournament_id=child_id,
                         name=str(player.get("name") or ""),
                         surname=str(player.get("surname") or ""),
@@ -921,6 +933,7 @@ class TournamentService:
                         blitz_rating=int(player.get("blitz_rating") or 0),
                         games_played=int(player.get("games_played") or 0),
                     )
+                copy_player_decisions(self.db, tournament_id, child_id, child_player_ids)
                 child_ids.append(child_id)
 
         logger.info("Torneio %s dividido em %s grupos: %s", tournament_id, groups, child_ids)
@@ -1129,12 +1142,33 @@ class TournamentService:
         payload.update(self._requested_only_settings(data, untouched_dates))
         return payload
 
+    @staticmethod
+    def _refuse_unsupported_tiebreaks(
+        tournament: dict[str, Any], settings: dict[str, Any], stored: dict[str, Any] | None
+    ) -> None:
+        """Recusa o desempate que o motor FIDE calcularia de outro jeito, calado."""
+        if tournament.get("competition_type") == "team":
+            return
+        recusa = params_refusal(settings, stored)
+        if recusa:
+            raise AppError(
+                recusa,
+                suggestion="Ajuste os descartes em \"Regras e desempates\" ou escolha o motor Albericus (próprio).",
+            )
+
     def _requested_only_settings(self, data: dict[str, Any], untouched_dates: frozenset[str]) -> dict[str, Any]:
         """Ajustes que só entram no payload quando o pedido os traz; sem eles, fica o gravado."""
         requested: dict[str, Any] = {}
         if "pairing_method" in data:
             requested["pairing_method"] = _choice_setting(
                 data["pairing_method"] or "swiss", "swiss", PAIRING_METHODS, "Método de pareamento inválido."
+            )
+        if "tiebreak_engine" in data:
+            requested["tiebreak_engine"] = _choice_setting(
+                data["tiebreak_engine"] or default_tiebreak_engine(),
+                default_tiebreak_engine(),
+                TIEBREAK_ENGINES,
+                "Motor de desempate inválido.",
             )
         initial_color = _initial_color_setting(data)
         if initial_color:
@@ -1488,7 +1522,9 @@ class TeamService:
         Só entre rodadas: a rodada aberta foi pareada com os números atuais, e
         corrigir no meio dela deixaria o gravado diferente do que o motor usou.
         No todos-contra-todos o calendário saiu dos TPN da R1: trocar depois
-        repetiria confrontos.
+        repetiria confrontos. Com a R1 excluída, a troca parte dos números que a
+        próxima geração usaria — os que a tela mostra —, e eles são gravados
+        junto: trocar A com D não pode mexer no lugar das outras.
         """
         motivo = " ".join(str(reason or "").split())
         erro_motivo = tpn_correction_reason_error(motivo)
@@ -1502,6 +1538,8 @@ class TeamService:
             raise AppError("Equipe não encontrada no torneio.")
         tournament_id = int(team_a["tournament_id"])
         self._require_team_tournament(tournament_id)
+        current = {int(team["id"]): team for team in teams_with_current_numbers(self.db, tournament_id)}
+        team_a, team_b = current[int(team_a_id)], current[int(team_b_id)]
         if not team_a.get("pairing_number") or not team_b.get("pairing_number"):
             raise AppError(
                 "O TPN é atribuído na geração da 1ª rodada; antes dela, a ordem "
@@ -1525,6 +1563,13 @@ class TeamService:
             int(team_b["id"]): int(team_b["pairing_number"]),
         }
         with self.db.transaction():
+            if not latest_round:
+                numbered = [team for team in current.values() if team.get("pairing_number")]
+                self.db.clear_team_pairing_numbers(tournament_id)
+                self.db.save_team_pairing_numbers(
+                    {int(team["id"]): int(team["pairing_number"]) for team in numbered},
+                    {int(team["id"]): int(team["seed_rating"] or 0) for team in numbered},
+                )
             self.db.swap_team_pairing_numbers(int(team_a["id"]), int(team_b["id"]))
             self.db.create_audit_event(
                 action="team_pairing_number_corrected",

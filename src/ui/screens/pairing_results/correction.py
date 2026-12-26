@@ -291,7 +291,16 @@ class CorrectionDialog(Dialog):
                 justify="left",
                 wraplength=430,
             ).grid(row=linha, column=0, pady=(SPACE_XS, 0), sticky="ew")
-            if linha == 1:
+            if linha == 1 and item.get("revert_error"):
+                ctk.CTkLabel(
+                    caixa,
+                    text=item["revert_error"],
+                    text_color=THEME_TEXT_SUB,
+                    anchor="w",
+                    justify="left",
+                    wraplength=600,
+                ).grid(row=len(historico) + 1, column=0, columnspan=2, pady=(SPACE_XS, 0), sticky="ew")
+            elif linha == 1:
                 # Só a última: desfazer uma do meio reescreveria a história por
                 # baixo das que vieram depois (o serviço recusa igual).
                 botao = secondary_button(
@@ -436,7 +445,7 @@ class ResultCorrectionActions:
     ) -> CorrectionContext:
         host = self.host
         servico = host.pairing_service
-        alvo = servico._result_target(self.tournament_id, int(target_id))
+        alvo = servico.result_target(self.tournament_id, int(target_id))
         round_id = int(alvo["round_id"])
         rodada = host.db.get_round(round_id) or {}
         numero = int(rodada.get("number") or 0)

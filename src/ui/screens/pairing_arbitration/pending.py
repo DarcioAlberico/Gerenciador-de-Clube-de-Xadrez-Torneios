@@ -56,6 +56,13 @@ WALKOVER_INLINE_RESULTS = (
 CONFIRMED_RESULTS = frozenset(code for _rotulo, code in WALKOVER_INLINE_RESULTS)
 
 
+# A margem direita das faixas dentro do painel (o ``padx`` de 14, com folga).
+ROW_MARGIN = 20
+# O que a coluna pede; numa janela menor ela e as "Ações rápidas" cedem 3 para 2.
+PANEL_WIDTH = 760
+PANEL_HEIGHT = 250
+
+
 def confirm_walkover(host: Any, result: str, *, mesa: Any, brancas: Any, pretas: Any) -> bool:
     """A confirmação de W.O. (ARB-02), a mesma no painel e na tela Rodadas (RGS-21).
 
@@ -94,9 +101,12 @@ class PendingTablesSection:
         self, main: ctk.CTkFrame, metrics: dict[str, Any], pending_items: list[dict[str, Any]]
     ) -> None:
         host = self.host
-        painel = host._make_panel(main)
+        # Rolável: numa janela baixa a tabela era espremida e os botões de W.O.
+        # ficavam abaixo da borda.
+        painel = host._make_scrollable_panel(main, width=PANEL_WIDTH)
+        painel.configure(height=PANEL_HEIGHT)
         painel.grid(row=1, column=0, padx=(0, 12), pady=(12, 0), sticky="nsew")
-        painel.grid_columnconfigure(0, weight=1)
+        host.arbitration_pending_panel = painel
 
         self._build_header(painel, metrics, len(pending_items))
         if pending_items:
@@ -134,7 +144,7 @@ class PendingTablesSection:
         # A faixa de busca quebra linha (B-8): campo mais dois botões somam
         # ~400px numa coluna que divide a largura com as "Ações rápidas". Aqui a
         # faixa funciona porque a coluna é larga e sua posição não depende dela.
-        faixa = WrapRow(cabecalho)
+        faixa = WrapRow(cabecalho, margin=ROW_MARGIN)
         faixa.grid(row=1, column=0, columnspan=3, pady=(8, 0), sticky="ew")
         # O campo nasce dentro da faixa: no Tk um widget não troca de pai depois
         # de criado, e um `master` reatribuído à mão mente para o layout.
@@ -161,12 +171,17 @@ class PendingTablesSection:
             120,
         )
         busca.bind("<Return>", self.apply_query)
-        faixa.bind_to(host.content)
+        faixa.bind_to(painel)
 
     def _build_table(self, painel: ctk.CTkFrame, pending_items: list[dict[str, Any]]) -> None:
         host = self.host
+        # A tabela mora num quadro só dela: ``_make_tree`` põe a moldura na linha
+        # 0 do pai, e aqui a linha 0 é o cabeçalho com a busca, que ficava coberto.
+        quadro = ctk.CTkFrame(painel, fg_color="transparent")
+        quadro.grid(row=1, column=0, padx=14, pady=(0, 12), sticky="ew")
+        quadro.grid_columnconfigure(0, weight=1)
         tabela = host._make_tree(
-            painel,
+            quadro,
             list(PENDING_COLUMNS),
             {
                 "board": t("arbitration.pending.column.board"),
@@ -177,7 +192,8 @@ class PendingTablesSection:
             {"board": 70, "context": 100, "white": 320, "black": 320},
             visible_rows=min(6, len(pending_items)),
         )
-        tabela.grid(row=1, column=0, padx=14, pady=(0, 12), sticky="ew")
+        # Os dois nomes cedem juntos: com um só elástico, "Brancas" sumia.
+        tabela.column("black", stretch=True)
         host.arbitration_pending_tree = tabela
         host.arbitration_pending_row_map = {}
         for item in pending_items:
@@ -228,7 +244,7 @@ class PendingTablesSection:
 
     def _build_inline_actions(self, painel: ctk.CTkFrame) -> None:
         host = self.host
-        faixa = WrapRow(painel)
+        faixa = WrapRow(painel, margin=ROW_MARGIN)
         faixa.grid(row=2, column=0, padx=14, pady=(0, 12), sticky="ew")
         faixa.add(
             ctk.CTkLabel(
@@ -263,26 +279,23 @@ class PendingTablesSection:
                 76,
             )
         # Adiar/retomar (ARB-02) fica na mesma faixa: é a terceira coisa que se
-        # faz com uma mesa em aberto, junto de lançar placar e lançar W.O.
-        faixa.add(
-            secondary_button(
-                faixa.frame, t("arbitration.pending.postpone"), self.postpone, width=90
-            ),
-            90,
-        )
-        faixa.add(
-            secondary_button(
-                faixa.frame, t("arbitration.pending.resume"), self.resume, width=90
-            ),
-            90,
-        )
+        # faz com uma mesa em aberto, junto de lançar placar e lançar W.O. Só no
+        # individual: o tabuleiro de equipe não tem adiamento.
+        if not self.controller.is_team(self.controller.tournament(self.tournament_id)):
+            for rotulo, comando in (
+                (t("arbitration.pending.postpone"), self.postpone),
+                (t("arbitration.pending.resume"), self.resume),
+            ):
+                faixa.add(secondary_button(faixa.frame, rotulo, comando, width=90), 90)
         faixa.add(
             ctk.CTkLabel(
                 faixa.frame, text=t("arbitration.pending.shortcuts"), text_color=THEME_TEXT_SUB
             ),
             250,
         )
-        faixa.bind_to(host.content)
+        # Mede o próprio painel, e não a tela: à direita dele estão as "Ações
+        # rápidas", e a conta com a tela inteira punha botões por trás delas.
+        faixa.bind_to(painel)
 
     # ---- Ponte ------------------------------------------------------------ #
 
@@ -326,7 +339,7 @@ class PendingTablesSection:
             if not self._confirmed(tabela, selecionado[0], result):
                 return "break"
             mesa = tabela.item(selecionado[0], "values")[0]
-            anterior = self.controller.current_result(int(pairing_id))
+            anterior = self.controller.current_result(self.tournament_id, int(pairing_id))
             self.controller.save_result(self.tournament_id, int(pairing_id), result)
             host.show_arbitration_panel()
             # O mesmo "Desfazer" da tela Rodadas (RG2-36.3): o dedo torto no

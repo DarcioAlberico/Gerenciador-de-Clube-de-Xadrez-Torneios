@@ -8,6 +8,7 @@ from ..support import (
 )
 from ..i18n import t
 from ..mail_settings import mail_service, parse_port, saved_port
+from .communication_scheduled import ScheduledMessagesList
 from .shared.options import id_name_label
 
 class CommunicationPagesMixin:
@@ -34,7 +35,11 @@ class CommunicationPagesMixin:
         tab_config = tabview.add("Config. SMTP")
 
         self._build_email_tab(tab_email)
-        self._build_bulk_tab(tab_bulk)
+        # Rolável: a mensagem era a única linha elástica da aba, e numa janela
+        # baixa encolhia até sumir.
+        bulk = ctk.CTkScrollableFrame(tab_bulk, fg_color="transparent")
+        bulk.pack(fill="both", expand=True)
+        self._build_bulk_tab(bulk)
         self._build_whatsapp_tab(tab_whatsapp)
         self._build_smtp_config_tab(tab_config, settings)
 
@@ -66,7 +71,7 @@ class CommunicationPagesMixin:
 
             servico = mail_service(self.db.get_app_settings())
             self._run_background(
-                lambda: servico.send_email(to_email, subject, body_text),
+                lambda: self.communication_service.send_single_email(servico, to_email, subject, body_text),
                 on_success=lambda _result: self._show_toast("E-mail enviado com sucesso!", kind="success"),
                 busy_message="Enviando e-mail...",
                 busy_widget=btn,
@@ -115,8 +120,7 @@ class CommunicationPagesMixin:
 
         ctk.CTkLabel(parent, text="Mensagem:").grid(row=5, column=0, padx=16, pady=(8, 4), sticky="w")
         body_entry = ctk.CTkTextbox(parent, height=140)
-        body_entry.grid(row=6, column=0, padx=16, pady=(0, 12), sticky="nsew")
-        parent.grid_rowconfigure(6, weight=1)
+        body_entry.grid(row=6, column=0, padx=16, pady=(0, 12), sticky="ew")
 
         ctk.CTkLabel(
             parent, text="Agendar para (AAAA-MM-DD HH:MM, opcional):"
@@ -129,35 +133,8 @@ class CommunicationPagesMixin:
             text_color=THEME_TEXT_SUB,
         ).grid(row=9, column=0, padx=16, pady=(0, 8), sticky="w")
 
-        # Lista de agendamentos pendentes, com cancelamento.
-        pending_holder = ctk.CTkScrollableFrame(parent, height=120, label_text="Agendados pendentes")
-        pending_holder.grid(row=11, column=0, padx=16, pady=(8, 12), sticky="nsew")
-        pending_holder.grid_columnconfigure(0, weight=1)
-
-        def load_pending() -> None:
-            for child in pending_holder.winfo_children():
-                child.destroy()
-            pending = self.communication_service.list_scheduled_messages(status="pending")
-            if not pending:
-                ctk.CTkLabel(pending_holder, text="Nenhum agendamento pendente.", text_color=THEME_TEXT_SUB).grid(
-                    row=0, column=0, sticky="w", padx=4, pady=4
-                )
-                return
-            for idx, item in enumerate(pending):
-                row = ctk.CTkFrame(pending_holder, fg_color="transparent")
-                row.grid(row=idx, column=0, sticky="ew", pady=2)
-                row.grid_columnconfigure(0, weight=1)
-                ctk.CTkLabel(
-                    row, anchor="w",
-                    text=f"{item['scheduled_at']} - {item['subject']}",
-                ).grid(row=0, column=0, sticky="ew", padx=(4, 8))
-                ctk.CTkButton(
-                    row, text="Cancelar", width=80,
-                    command=lambda mid=int(item["id"]): (
-                        self.communication_service.cancel_scheduled_message(mid),
-                        load_pending(),
-                    ),
-                ).grid(row=0, column=1)
+        scheduled = ScheduledMessagesList(self, parent)
+        scheduled.frame.grid(row=11, column=0, padx=16, pady=(8, 12), sticky="nsew")
 
         def resolve_audience() -> tuple[dict, str, str, str]:
             """Devolve (kwargs_imediato, audience_kind, audience_value, descricao)."""
@@ -196,7 +173,7 @@ class CommunicationPagesMixin:
                 except Exception as exc:
                     self._show_error(f"Falha ao agendar: {exc}")
                     return
-                load_pending()
+                scheduled.refresh()
                 self._show_toast(f"Agendado (#{msg_id}) para {schedule_at}.", kind="success")
                 return
 
@@ -206,11 +183,12 @@ class CommunicationPagesMixin:
             ):
                 return
 
-            servico = mail_service(self.db.get_app_settings())
+            def disparar() -> dict:
+                with mail_service(self.db.get_app_settings()) as servico:
+                    return self.communication_service.bulk_email_members(servico, subject, body_text, **kwargs)
+
             self._run_background(
-                lambda: self.communication_service.bulk_email_members(
-                    servico, subject, body_text, **kwargs
-                ),
+                disparar,
                 on_success=lambda summary: self._show_info(
                     "Disparo concluído.\n\n"
                     f"Enviados: {summary['sent_count']}\n"
@@ -223,7 +201,6 @@ class CommunicationPagesMixin:
 
         bulk_button = ctk.CTkButton(parent, text="Enviar / Agendar", command=do_send_bulk)
         bulk_button.grid(row=10, column=0, padx=16, pady=(0, 8), sticky="w")
-        load_pending()
 
     def _build_whatsapp_tab(self, parent: ctk.CTkFrame) -> None:
         parent.grid_columnconfigure(1, weight=1)
